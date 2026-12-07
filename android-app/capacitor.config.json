@@ -1,0 +1,12 @@
+{
+  "appId": "com.vizney.calendar",
+  "appName": "부부 캘린더",
+  "webDir": "www",
+  "server": {
+    "url": "https://calendar.vizney.com/",
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

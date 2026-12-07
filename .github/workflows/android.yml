@@ -1,0 +1,117 @@
+name: 안드로이드 앱
+
+on:
+  push:
+    branches: [main]
+    paths: ['android-app/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: 준비
+        run: |
+          set -o pipefail
+          { npm ci && npx cap sync android; } 2>&1 | tee build.log
+
+      - name: 앱 알림 설정 (google-services.json)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json; fi
+          if [ -f android/app/google-services.json ]; then echo "앱 알림: 켜짐" | tee -a build.log; else echo "앱 알림: google-services.json 이 없어 꺼진 채로 빌드" | tee -a build.log; fi
+
+      # 서명 키: 저장소 비밀 값 ANDROID_KEYSTORE_PASSWORD 가 있으면 그 암호로 잠긴 키를 쓴다.
+      # 키 파일이 아직 없으면 처음 한 번 만들어 저장소에 넣는다(암호 없이는 못 여는 파일).
+      # 비밀 값이 없으면 버리는 키로 시험 빌드만 하고 릴리스는 만들지 않는다.
+      - name: 서명 키 준비
+        id: key
+        env:
+          PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          KS="$PWD/android/app/release.keystore"
+          if [ -z "$PW" ]; then
+            PW=$(openssl rand -hex 16)
+            echo "::add-mask::$PW"
+            KS="$RUNNER_TEMP/trial.keystore"
+            keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias calendar -keyalg RSA -keysize 2048 -validity 36500 -storepass "$PW" -keypass "$PW" -dname "CN=Trial" >/dev/null 2>&1
+            echo "mode=trial" >> "$GITHUB_OUTPUT"
+            echo "서명 키 암호(ANDROID_KEYSTORE_PASSWORD)가 아직 없어 시험 빌드만 해요." | tee -a build.log
+          else
+            if [ ! -f "$KS" ]; then
+              keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias calendar -keyalg RSA -keysize 2048 -validity 36500 -storepass "$PW" -keypass "$PW" -dname "CN=Couple Calendar, O=Vizney, C=KR" >/dev/null 2>&1
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add -f android/app/release.keystore
+              git commit -qm "안드로이드 서명 키 (암호는 저장소 비밀 값에만 있음)"
+              git pull -q --rebase && git push -q
+              echo "새 서명 키를 만들어 저장소에 넣었어요." | tee -a build.log
+            fi
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+          fi
+          HASH=$(keytool -exportcert -alias calendar -keystore "$KS" -storepass "$PW" 2>/dev/null | openssl sha1 -binary | openssl base64)
+          echo "hash=$HASH" >> "$GITHUB_OUTPUT"
+          echo "카카오 키 해시: $HASH" | tee -a build.log
+          echo "KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+
+      - name: APK 만들기
+        working-directory: android-app/android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee -a ../build.log
+
+      - name: 릴리스에 올리기
+        if: steps.key.outputs.mode == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk calendar.apk
+          PRE=""
+          if grep -q '^KAKAO_NATIVE_APP_KEY=0000' android/gradle.properties; then PRE="--prerelease"; fi
+          gh release create "android-${{ github.run_number }}" calendar.apk \
+            --title "부부 캘린더 앱 ${{ github.run_number }}" \
+            --notes "폰에서 calendar.apk 를 받아 설치하세요. 이미 깔려 있으면 그 위에 업데이트돼요. (카카오 키 해시: ${{ steps.key.outputs.hash }})" $PRE
+
+      - name: 빌드 기록 남기기 (ci-logs 브랜치)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "result=${{ job.status }} run=${{ github.run_number }} sha=${{ github.sha }} mode=${{ steps.key.outputs.mode }}"
+            grep -E "카카오 키 해시|앱 알림|서명 키" build.log || true
+            echo "----- 오류로 보이는 줄"
+            grep -nE "error:|FAILED|What went wrong|^e: |Could not|Exception" build.log | head -60 || true
+            echo "----- 끝부분"
+            tail -n 250 build.log 2>/dev/null || echo "기록 없음"
+          } > /tmp/latest.txt
+          cd /tmp && rm -rf logrepo && mkdir logrepo && cd logrepo
+          git init -q -b ci-logs
+          cp /tmp/latest.txt build.log
+          git add build.log
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "build ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" ci-logs
