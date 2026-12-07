@@ -4,5 +4,5 @@ window.APP_CONFIG = {
   // 구글 Apps Script → 배포 → 웹 앱 URL (…/exec 로 끝난다)
   apiUrl: 'https://script.google.com/macros/s/AKfycbxItJFrDjcjk7G3XuG_i9utArjIoIJprh5s1V_enFEHz6NVajiK9TV9VZJcFFQSd3shMA/exec',
   // 카카오 개발자 → 앱 → 플랫폼 키 → REST API 키
-  kakaoRestKey: 'YOUR_KAKAO_REST_KEY',
+  kakaoRestKey: '3dca290e0e34042661571dc38722abde',
 };

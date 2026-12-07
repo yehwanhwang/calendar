@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#111214"/>
+  <!-- 달력: 흰 테두리, 위 고리 두 개 -->
+  <rect x="282" y="318" width="460" height="420" rx="72" fill="none" stroke="#ffffff" stroke-width="44"/>
+  <line x1="282" y1="440" x2="742" y2="440" stroke="#ffffff" stroke-width="44"/>
+  <line x1="402" y1="262" x2="402" y2="360" stroke="#ffffff" stroke-width="44" stroke-linecap="round"/>
+  <line x1="622" y1="262" x2="622" y2="360" stroke="#ffffff" stroke-width="44" stroke-linecap="round"/>
+  <!-- 비즈니 노랑 하트 -->
+  <path d="M512 670 C 452 626 412 592 412 548 C 412 516 436 494 464 494 C 486 494 502 506 512 522 C 522 506 538 494 560 494 C 588 494 612 516 612 548 C 612 592 572 626 512 670 Z" fill="#ffcc00"/>
+</svg>
