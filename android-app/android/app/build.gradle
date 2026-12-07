@@ -13,8 +13,9 @@ android {
     defaultConfig {
         applicationId "com.vizney.calendar"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode (System.getenv("VERSION_CODE") ?: "1").toInteger()
-        versionName "1.0." + (System.getenv("VERSION_CODE") ?: "0")
+        // 빌드 번호(GitHub Actions 실행 번호)가 곧 앱 버전: 새로 받은 APK 가 늘 더 높은 번호라 그 위에 설치된다
+        versionCode = Integer.parseInt(System.getenv("VERSION_CODE") ?: "1")
+        versionName = "1.0." + (System.getenv("VERSION_CODE") ?: "0")
         // 카카오 네이티브 앱 키 (공개 값): gradle.properties 의 KAKAO_NATIVE_APP_KEY
         resValue "string", "kakao_native_app_key", KAKAO_NATIVE_APP_KEY
         manifestPlaceholders = [kakaoNativeAppKey: KAKAO_NATIVE_APP_KEY]
