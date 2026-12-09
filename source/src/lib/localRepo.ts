@@ -1,0 +1,453 @@
+// 미리보기용 저장소: 예시 데이터로 시작하고, 이 기기의 브라우저에만 저장한다.
+import type { Activity, CalEvent, Category, Comment, Member, Memo, Role } from './types';
+import { DEFAULT_CATEGORIES } from './types';
+import type { AuthUser, ImportBundle, Repo, Table } from './repo';
+import { addDays, newId, todayKST, weekday } from './dates';
+import { lunarToSolar, solarToLunar } from './lunar';
+
+const KEY = 'couple-calendar-demo-v3';
+const HUSBAND = 'demo-husband';
+const WIFE = 'demo-wife';
+
+interface DemoData {
+  me: string;
+  members: Member[];
+  categories: Category[];
+  events: CalEvent[];
+  comments: Comment[];
+  memos: Memo[];
+  activity: Activity[];
+}
+
+function stamp(): string {
+  return new Date().toISOString();
+}
+
+const CAT = {
+  both: 'cat-both',
+  husband: 'cat-husband',
+  wife: 'cat-wife',
+  todo: 'cat-todo',
+  workout: 'cat-workout',
+  work: 'cat-work',
+};
+
+function baseEvent(p: Partial<CalEvent> & Pick<CalEvent, 'title' | 'startDate'>): CalEvent {
+  const now = stamp();
+  return {
+    id: newId(),
+    categoryId: CAT.both,
+    endDate: p.startDate,
+    startTime: null,
+    endTime: null,
+    repeat: 'none',
+    repeatDays: [],
+    lunarMonth: null,
+    lunarDay: null,
+    lunarLeap: false,
+    isAnniversary: false,
+    memo: '',
+    checklist: [],
+    sourceUid: null,
+    createdBy: HUSBAND,
+    updatedBy: HUSBAND,
+    createdAt: now,
+    updatedAt: now,
+    ...p,
+  };
+}
+
+function todoList(date: string, items: Array<[string, boolean]>): CalEvent {
+  return baseEvent({
+    title: '할 일',
+    categoryId: CAT.todo,
+    startDate: date,
+    createdBy: WIFE,
+    updatedBy: WIFE,
+    checklist: items.map(([text, done]) => ({ id: newId(), text, done, doneBy: done ? WIFE : null })),
+  });
+}
+
+/** 오늘을 기준으로 한 예시 데이터 — 언제 열어도 이번 달에 볼거리가 있게 */
+export function seed(today = todayKST()): DemoData {
+  const d = (n: number) => addDays(today, n);
+  const ids = [CAT.both, CAT.husband, CAT.wife, CAT.todo];
+  const categories: Category[] = DEFAULT_CATEGORIES.map((c, i) => ({ ...c, id: ids[i] }));
+  categories.push(
+    { id: CAT.workout, name: '운동', color: 'green', owner: 'husband', kind: 'event', notify: false, sort: 4 },
+    { id: CAT.work, name: '출근', color: 'gray', owner: 'wife', kind: 'event', notify: false, sort: 5 },
+  );
+
+  const brunch = baseEvent({ title: '성수동 브런치', startDate: d(2), startTime: '11:00', endTime: '13:00', memo: '11시 예약, 2명', createdBy: WIFE, updatedBy: WIFE });
+  const walk = baseEvent({ title: '망원동 산책', startDate: d(-3), startTime: '14:00', endTime: '17:00' });
+  const trip = baseEvent({
+    title: '제주 여행',
+    startDate: d(21),
+    endDate: d(24),
+    memo: '숙소: 애월\n렌터카 픽업 10시',
+    checklist: [
+      { id: newId(), text: '신분증', done: false, doneBy: null },
+      { id: newId(), text: '충전기', done: false, doneBy: null },
+      { id: newId(), text: '우산', done: true, doneBy: HUSBAND },
+    ],
+  });
+  let tue = d(0);
+  while (weekday(tue) !== 2) tue = addDays(tue, 1);
+  const recycle = baseEvent({ title: '분리수거', startDate: addDays(tue, -14), startTime: '21:00', endTime: '21:30', repeat: 'weekly', repeatDays: [2] });
+
+  // 40일 뒤 날짜를 음력으로 바꿔 '음력 매년' 예시를 만든다
+  const lunarTarget = solarToLunar(d(40));
+  const lunarStart = lunarTarget ? lunarToSolar(lunarTarget.year - 2, lunarTarget.month, lunarTarget.day) : null;
+  const grandma = baseEvent({
+    title: '할머니 생신',
+    startDate: lunarStart ?? d(40),
+    repeat: lunarTarget ? 'lunar_yearly' : 'yearly',
+    lunarMonth: lunarTarget?.month ?? null,
+    lunarDay: lunarTarget?.day ?? null,
+  });
+
+  const met = baseEvent({ title: '처음 만난 날', startDate: addDays(d(17), -365), repeat: 'yearly', isAnniversary: true });
+  const firstTrip = baseEvent({ title: '첫 여행 간 날', startDate: addDays(d(60), -365), repeat: 'yearly', isAnniversary: true });
+  const dinner = baseEvent({ title: '팀 회식', categoryId: CAT.husband, startDate: d(0), startTime: '19:00', endTime: '21:30' });
+  const friends = baseEvent({ title: '친구 모임', categoryId: CAT.wife, startDate: d(5), startTime: '18:30', endTime: '21:00', createdBy: WIFE, updatedBy: WIFE });
+  const gym = baseEvent({ title: '헬스', categoryId: CAT.workout, startDate: d(-30), startTime: '07:00', endTime: '08:00', repeat: 'weekly', repeatDays: [1, 3, 5] });
+  const work = baseEvent({
+    title: '출근',
+    categoryId: CAT.work,
+    startDate: d(-30),
+    startTime: '09:00',
+    endTime: '18:00',
+    repeat: 'weekly',
+    repeatDays: [1, 2, 3, 4, 5],
+    createdBy: WIFE,
+    updatedBy: WIFE,
+  });
+
+  // 지난 일정 몇 개 — 앨범 탭에 쌓이는 모습을 보여 준다
+  const past = [
+    baseEvent({ title: '한강 피크닉', startDate: d(-12), startTime: '13:00', endTime: '17:00', createdBy: WIFE, updatedBy: WIFE }),
+    baseEvent({ title: '회사 워크숍', categoryId: CAT.husband, startDate: d(-8), endDate: d(-7) }),
+    baseEvent({ title: '동창 모임', categoryId: CAT.wife, startDate: d(-16), startTime: '19:00', endTime: '22:00', createdBy: WIFE, updatedBy: WIFE }),
+    baseEvent({ title: '전시회 데이트', startDate: d(-20), startTime: '15:00', endTime: '18:00' }),
+    baseEvent({ title: '가평 캠핑', startDate: d(-45), endDate: d(-44), memo: '장작은 캠핑장에서 구매' }),
+  ];
+
+  const todos = [
+    todoList(d(-1), [['은행 들르기', true]]),
+    todoList(d(0), [['장보기 (우유, 계란)', true], ['세탁소 맡기기', false], ['관리비 납부', false]]),
+    todoList(d(1), [['택배 반품 접수', false]]),
+  ];
+
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const c = (eventId: string, authorId: string, body: string, minutesAgo: number, reactions: Comment['reactions'] = []): Comment => ({
+    id: newId(),
+    eventId,
+    authorId,
+    authorName: null,
+    body,
+    createdAt: ago(minutesAgo),
+    reactions,
+  });
+  const comments = [
+    c(brunch.id, WIFE, '11시에 성수역 3번 출구에서 봐요', 180),
+    c(brunch.id, HUSBAND, '좋아요, 예약해 둘게요', 150, [{ userId: WIFE, emoji: '❤️' }]),
+    c(walk.id, HUSBAND, '다음엔 한강까지 걸어가요', 3000),
+    c(trip.id, WIFE, '렌터카는 내가 예약할게요', 600, [{ userId: HUSBAND, emoji: '👍' }]),
+  ];
+  const memos: Memo[] = [
+    { id: newId(), title: '가고 싶은 곳', body: '양양 서피비치\n강릉 커피거리', createdBy: WIFE, createdAt: ago(4000), updatedAt: ago(30) },
+    { id: newId(), title: '사고 싶은 것', body: '로봇청소기 필터', createdBy: HUSBAND, createdAt: ago(5000), updatedAt: ago(5000) },
+  ];
+  const a = (kind: Activity['kind'], actorId: string, minutesAgo: number, target: CalEvent | Memo, detail = ''): Activity => ({
+    id: newId(),
+    kind,
+    actorId,
+    eventId: 'startDate' in target ? target.id : null,
+    memoId: 'startDate' in target ? null : target.id,
+    title: target.title,
+    detail,
+    eventDate: 'startDate' in target ? target.startDate : null,
+    createdAt: ago(minutesAgo),
+  });
+  // 남편은 2시간 40분 전에 알림 탭을 봤다 — 그 뒤 아내가 한 일 3개가 새 알림으로 보인다
+  const activity: Activity[] = [
+    a('memo_updated', WIFE, 30, memos[0]),
+    a('event_created', WIFE, 90, friends),
+    a('reaction', WIFE, 140, brunch, '❤️ 좋아요, 예약해 둘게요'),
+    a('comment', HUSBAND, 150, brunch, '좋아요, 예약해 둘게요'),
+    a('comment', WIFE, 180, brunch, '11시에 성수역 3번 출구에서 봐요'),
+    a('event_created', WIFE, 200, brunch),
+    a('reaction', HUSBAND, 590, trip, '👍 렌터카는 내가 예약할게요'),
+    a('comment', WIFE, 600, trip, '렌터카는 내가 예약할게요'),
+    a('event_created', HUSBAND, 60 * 26, dinner),
+    a('checklist', HUSBAND, 60 * 30, trip, '1/3 완료'),
+    a('event_updated', HUSBAND, 60 * 50, trip),
+  ];
+
+  return {
+    me: HUSBAND,
+    members: [
+      // 미리보기에서는 '출근'을 가려 둔 상태로 시작 — 카테고리 버튼에서 켜 볼 수 있다
+      { userId: HUSBAND, role: 'husband', name: '남편', prefs: { hidden: [CAT.work], seenAt: ago(160) } },
+      { userId: WIFE, role: 'wife', name: '아내', prefs: {} },
+    ],
+    categories,
+    events: [brunch, walk, trip, recycle, grandma, met, firstTrip, dinner, friends, gym, work, ...past, ...todos],
+    comments,
+    memos,
+    activity,
+  };
+}
+
+// 브라우저 저장소가 막힌 환경(미리보기 등)에서도 돌아가게 메모리로 물러선다
+let memory: DemoData | null = null;
+
+function load(): DemoData {
+  if (memory) return memory;
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      memory = JSON.parse(raw) as DemoData;
+      return memory;
+    }
+  } catch {
+    /* 저장소를 쓸 수 없으면 메모리만 */
+  }
+  memory = seed();
+  persist();
+  return memory;
+}
+
+function persist() {
+  try {
+    if (memory) localStorage.setItem(KEY, JSON.stringify(memory));
+  } catch {
+    /* 무시 */
+  }
+}
+
+export function resetDemo() {
+  memory = seed();
+  persist();
+}
+
+export function switchDemoUser(role: Role) {
+  const data = load();
+  data.me = role === 'husband' ? HUSBAND : WIFE;
+  persist();
+}
+
+// ---- 알림 탭 기록: 서버(server/core.js)와 같은 규칙 ----
+const COLLAPSE_MS = 10 * 60_000;
+
+function log(data: DemoData, entry: Omit<Activity, 'id' | 'actorId' | 'createdAt'>) {
+  const now = Date.now();
+  const target = entry.eventId ?? entry.memoId;
+  // 같은 사람이 10분 안에 같은 걸 또 고치면 한 줄로 합친다
+  if (entry.kind === 'event_updated' || entry.kind === 'checklist' || entry.kind === 'memo_updated') {
+    const i = data.activity.findIndex(
+      (x) => x.actorId === data.me && x.kind === entry.kind && (x.eventId ?? x.memoId) === target && now - Date.parse(x.createdAt) < COLLAPSE_MS,
+    );
+    if (i >= 0) data.activity.splice(i, 1);
+  }
+  data.activity.unshift({ ...entry, id: newId(), actorId: data.me, createdAt: new Date(now).toISOString() });
+  if (data.activity.length > 300) data.activity.length = 300;
+}
+
+/** 알림을 끈 카테고리(출근·운동·할 일 등)는 기록하지 않는다 */
+function notifies(data: DemoData, e: CalEvent): boolean {
+  return data.categories.find((c) => c.id === e.categoryId)?.notify !== false;
+}
+
+function checkSummary(e: CalEvent): string {
+  return e.checklist.length ? `${e.checklist.filter((x) => x.done).length}/${e.checklist.length} 완료` : '';
+}
+
+function sameExceptChecklist(a: CalEvent, b: CalEvent): boolean {
+  const strip = (e: CalEvent) => JSON.stringify({ ...e, checklist: null, updatedAt: null, updatedBy: null, createdAt: null, createdBy: null });
+  return strip(a) === strip(b);
+}
+
+function eventLog(e: CalEvent, kind: Activity['kind'], detail = ''): Omit<Activity, 'id' | 'actorId' | 'createdAt'> {
+  return { kind, eventId: e.id, memoId: null, title: e.title, detail, eventDate: e.startDate };
+}
+
+const listeners = new Set<(t: Table) => void>();
+function changed(t: Table) {
+  persist();
+  listeners.forEach((cb) => cb(t));
+}
+
+export const localRepo: Repo = {
+  mode: 'demo',
+
+  async currentUser(): Promise<AuthUser> {
+    const data = load();
+    const m = data.members.find((x) => x.userId === data.me);
+    return { id: data.me, email: null, name: m?.name ?? null };
+  },
+  async signInWithKakao() {},
+  async signOut() {},
+  onAuthChange() {
+    return () => {};
+  },
+
+  async listMembers() {
+    return load().members.map((m) => ({ ...m, prefs: { ...m.prefs } }));
+  },
+  async takenRoles() {
+    return load().members.map((m) => m.role);
+  },
+  async join() {},
+  async savePrefs(prefs) {
+    const data = load();
+    const m = data.members.find((x) => x.userId === data.me);
+    if (m) m.prefs = { ...prefs };
+    changed('members');
+  },
+
+  async listCategories() {
+    return [...load().categories].sort((a, b) => a.sort - b.sort);
+  },
+  async saveCategory(c) {
+    const data = load();
+    const i = data.categories.findIndex((x) => x.id === c.id);
+    if (i >= 0) data.categories[i] = c;
+    else data.categories.push(c);
+    changed('categories');
+    return c;
+  },
+  async deleteCategory(id, moveTo) {
+    const data = load();
+    data.events = data.events.map((e) => (e.categoryId === id ? { ...e, categoryId: moveTo } : e));
+    data.categories = data.categories.filter((c) => c.id !== id);
+    changed('categories');
+    changed('events');
+  },
+
+  async listEvents() {
+    return [...load().events];
+  },
+  async saveEvent(e) {
+    const data = load();
+    const i = data.events.findIndex((x) => x.id === e.id);
+    const prev = i >= 0 ? data.events[i] : null;
+    const saved = { ...e, updatedAt: stamp(), updatedBy: data.me };
+    if (prev) data.events[i] = saved;
+    else data.events.push({ ...saved, createdBy: data.me, createdAt: stamp() });
+    if (notifies(data, saved)) {
+      if (!prev) log(data, eventLog(saved, 'event_created'));
+      else if (!sameExceptChecklist(prev, saved)) log(data, eventLog(saved, 'event_updated'));
+      else if (JSON.stringify(prev.checklist) !== JSON.stringify(saved.checklist)) log(data, eventLog(saved, 'checklist', checkSummary(saved)));
+    }
+    changed('events');
+    changed('activity');
+    return saved;
+  },
+  async deleteEvent(id) {
+    const data = load();
+    const gone = data.events.find((x) => x.id === id);
+    data.events = data.events.filter((x) => x.id !== id);
+    data.comments = data.comments.filter((x) => x.eventId !== id);
+    if (gone && notifies(data, gone)) log(data, eventLog(gone, 'event_deleted'));
+    changed('events');
+    changed('activity');
+  },
+  async importBundle(b: ImportBundle) {
+    const data = load();
+    const known = new Set(data.events.map((e) => e.sourceUid).filter(Boolean));
+    let events = 0;
+    let skipped = 0;
+    const kept = new Set<string>();
+    for (const e of b.events) {
+      if (e.sourceUid && known.has(e.sourceUid)) {
+        skipped++;
+        continue;
+      }
+      data.events.push({ ...e, createdBy: data.me, updatedBy: data.me });
+      kept.add(e.id);
+      events++;
+    }
+    let comments = 0;
+    for (const c of b.comments) {
+      if (!kept.has(c.eventId)) continue;
+      data.comments.push({ ...c, authorId: null, reactions: [] });
+      comments++;
+    }
+    changed('events');
+    return { events, comments, skipped };
+  },
+
+  async listComments(eventId) {
+    return load()
+      .comments.filter((c) => c.eventId === eventId)
+      .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+  },
+  async addComment(eventId, body) {
+    const data = load();
+    const c: Comment = { id: newId(), eventId, authorId: data.me, authorName: null, body, createdAt: stamp(), reactions: [] };
+    data.comments.push(c);
+    const e = data.events.find((x) => x.id === eventId);
+    if (e) log(data, eventLog(e, 'comment', body.slice(0, 120)));
+    changed('comments');
+    changed('activity');
+    return c;
+  },
+  async deleteComment(id) {
+    const data = load();
+    data.comments = data.comments.filter((c) => c.id !== id);
+    changed('comments');
+  },
+  async toggleReaction(commentId, emoji) {
+    const data = load();
+    const c = data.comments.find((x) => x.id === commentId);
+    if (!c) return;
+    const has = c.reactions.some((r) => r.userId === data.me && r.emoji === emoji);
+    c.reactions = has
+      ? c.reactions.filter((r) => !(r.userId === data.me && r.emoji === emoji))
+      : [...c.reactions, { userId: data.me, emoji }];
+    const e = data.events.find((x) => x.id === c.eventId);
+    if (!has && e) log(data, eventLog(e, 'reaction', `${emoji} ${c.body.slice(0, 60)}`));
+    changed('reactions');
+    changed('activity');
+  },
+  async searchComments(q) {
+    const s = q.trim().toLowerCase();
+    if (!s) return [];
+    return load().comments.filter((c) => c.body.toLowerCase().includes(s));
+  },
+
+  async listMemos() {
+    return [...load().memos].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+  },
+  async saveMemo(m) {
+    const data = load();
+    const saved = { ...m, updatedAt: stamp() };
+    const i = data.memos.findIndex((x) => x.id === m.id);
+    if (i >= 0) data.memos[i] = saved;
+    else data.memos.push({ ...saved, createdBy: data.me, createdAt: stamp() });
+    log(data, { kind: i >= 0 ? 'memo_updated' : 'memo_created', eventId: null, memoId: m.id, title: saved.title, detail: '', eventDate: null });
+    changed('memos');
+    changed('activity');
+    return saved;
+  },
+  async deleteMemo(id) {
+    const data = load();
+    const gone = data.memos.find((x) => x.id === id);
+    data.memos = data.memos.filter((x) => x.id !== id);
+    if (gone) log(data, { kind: 'memo_deleted', eventId: null, memoId: id, title: gone.title, detail: '', eventDate: null });
+    changed('memos');
+    changed('activity');
+  },
+
+  async listActivity() {
+    return [...load().activity].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  },
+
+  async savePushSubscription() {},
+
+  subscribe(cb) {
+    listeners.add(cb);
+    return () => listeners.delete(cb);
+  },
+};

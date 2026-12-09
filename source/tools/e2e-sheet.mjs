@@ -1,0 +1,93 @@
+import { spawn } from 'node:child_process';
+import puppeteer from 'puppeteer-core';
+const port = 8790;
+const base = `http://localhost:${port}/`;
+const srv = spawn('node', ['scripts/dev-server.mjs', String(port), process.argv[2] || 'dist'], { cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'inherit'] });
+await new Promise((r) => srv.stdout.once('data', r));
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], headless: true, env: { ...process.env, LANG: 'ko_KR.UTF-8' } });
+const check = (name, ok, extra = '') => console.log((ok ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : ''));
+const wait = (ms = 400) => new Promise((r) => setTimeout(r, ms));
+const errors = [];
+async function phone(ctx) {
+  const page = await ctx.newPage();
+  await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && !/favicon|404/.test(m.text()) && errors.push(m.text()));
+  return page;
+}
+const text = (p) => p.evaluate(() => document.body.innerText);
+async function clickText(p, sel, t) {
+  for (const h of await p.$$(sel)) if (((await h.evaluate((e) => e.textContent)) || '').includes(t)) { await h.click(); await wait(); return; }
+  throw new Error(`없음 ${sel} ${t}`);
+}
+async function login(p, n, role) {
+  await p.goto(base, { waitUntil: 'networkidle0' });
+  await p.click('.kakao-btn');
+  await p.waitForSelector(`#u${n}`);
+  await Promise.all([p.waitForNavigation(), p.click(`#u${n}`)]);
+  await p.waitForFunction(() => /누구로 들어올까요|이미 두 사람/.test(document.body.innerText));
+  if (!role) return;
+  await clickText(p, '.role', role);
+  await clickText(p, '.big-btn', '시작하기');
+  await p.waitForSelector('.tabbar');
+}
+const poke = (p) => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+const h = await phone(await browser.createBrowserContext());
+await login(h, 1, '남편');
+check('남편 로그인·들어오기', (await text(h)).includes('12월') && !h.url().includes('code='), h.url());
+await h.goto(base + '#/new?date=2026-12-10', { waitUntil: 'networkidle0' });
+await h.type('.title-input', '성수동 브런치');
+await clickText(h, '.nav .tint-btn', '추가');
+await wait(800);
+check('일정 추가 → 바로 보임', (await h.$$eval('.ev-row', (r) => r.map((x) => x.textContent))).some((t) => t.includes('성수동 브런치')));
+await clickText(h, '.ev-row', '성수동 브런치');
+await h.type('.composer textarea', '11시에 봐요');
+await h.keyboard.press('Enter');
+await wait(1200);
+check('엔터로 댓글', (await h.$$eval('.bubble', (b) => b.map((x) => x.textContent))).includes('11시에 봐요'));
+
+const w = await phone(await browser.createBrowserContext());
+await login(w, 2, '아내');
+await w.goto(base + '#/?d=2026-12-10', { waitUntil: 'networkidle0' });
+await wait(800);
+check('아내 폰에 남편 일정', (await w.$$eval('.ev-row', (r) => r.map((x) => x.textContent))).some((t) => t.includes('성수동 브런치')));
+const badge = await w.$eval('.tabbar .badge-num', (e) => e.textContent).catch(() => '');
+check('아내 알림 배지 (일정·댓글)', badge === '2', badge);
+await w.goto(base + '#/activity', { waitUntil: 'networkidle0' });
+await wait(500);
+check('알림 탭 내용', /예환님이 댓글을 남겼어요[\s\S]*예환님이 일정을 추가했어요/.test(await text(w)));
+// 아내가 답글 → 남편 폰은 돌아오면(visibility) 받아 온다
+await w.goto(base + '#/?d=2026-12-10', { waitUntil: 'networkidle0' });
+await clickText(w, '.ev-row', '성수동 브런치');
+await w.type('.composer textarea', '좋아요');
+await w.keyboard.press('Enter');
+await wait(1200);
+await poke(h);
+await wait(1200);
+check('남편 폰에 아내 답글', (await h.$$eval('.bubble', (b) => b.map((x) => x.textContent))).includes('좋아요'));
+// 할 일
+await w.goto(base + '#/?d=2026-12-11', { waitUntil: 'networkidle0' });
+await w.type('.todo-add input', '우체국 가기');
+await w.keyboard.press('Enter');
+await wait(1200);
+await h.goto(base + '#/?d=2026-12-11', { waitUntil: 'networkidle0' });
+await poke(h);
+await wait(1200);
+check('남편 폰에 아내 할 일 (보기만)', (await h.$$eval('.todo-item .txt', (e) => e.map((x) => x.textContent))).includes('우체국 가기') && !(await h.$('.todo-add')));
+// 다시 열면 기기 사본으로 바로
+await h.reload({ waitUntil: 'domcontentloaded' });
+await h.waitForSelector('.tabbar', { timeout: 3000 });
+check('다시 열기', (await text(h)).includes('12월'));
+// 세 번째 사람
+const x = await phone(await browser.createBrowserContext());
+await login(x, 3, null);
+check('세 번째 사람은 못 들어옴', (await text(x)).includes('이미 두 사람이 쓰고 있어요'));
+// 로그아웃
+await h.goto(base + '#/settings', { waitUntil: 'networkidle0' });
+await clickText(h, 'button.row', '로그아웃');
+await wait(800);
+check('로그아웃', !!(await h.$('.kakao-btn')));
+console.log('errors:', JSON.stringify(errors));
+await browser.close();
+srv.kill();

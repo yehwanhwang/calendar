@@ -1,0 +1,282 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { SHOW_PHOTOS } from '../lib/features';
+import { back, go, useStore } from '../store';
+import type { Comment } from '../lib/types';
+import { REACTIONS, REPEAT_LABEL } from '../lib/types';
+import { occurrenceAt } from '../lib/recurrence';
+import { yearsAt } from '../lib/anniversary';
+import { WEEKDAYS, formatDay, formatStamp, formatTime, todayKST } from '../lib/dates';
+import { formatLunar } from '../lib/lunar';
+import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
+
+export function EventRoom({ id, date }: { id: string; date: string | null }) {
+  const { events, repo, user, nameOf, saveEvent, addComment, showToast, versions, confirm, catOf, canWriteTodo } = useStore();
+  const event = events.find((e) => e.id === id);
+  const [comments, setComments] = useState<Comment[]>([]);
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [picker, setPicker] = useState<string | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const firstLoad = useRef(true);
+
+  useEffect(() => {
+    let alive = true;
+    repo
+      .listComments(id)
+      .then((list) => alive && setComments(list))
+      .catch((e) => showToast((e as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [id, repo, versions.comments, versions.reactions, showToast]);
+
+  // 처음 열 때는 위(일정 정보)부터, 새 말이 오면 아래로
+  useEffect(() => {
+    if (firstLoad.current) {
+      firstLoad.current = false;
+      return;
+    }
+    endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
+  }, [comments.length]);
+
+  // 입력창이 글에 맞춰 늘어나게
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [text]);
+
+  const occ = useMemo(() => (event ? occurrenceAt(event, date) : null), [event, date]);
+
+  if (!event || !occ) {
+    return (
+      <div className="screen">
+        <Nav left={<BackButton onClick={() => back('/')} />} />
+        <p className="empty">지워졌거나 찾을 수 없는 일정이에요.</p>
+      </div>
+    );
+  }
+
+  const cat = catOf(event);
+  const isTodo = cat.kind === 'todo';
+  const canCheck = !isTodo || canWriteTodo;
+  const years = event.isAnniversary ? yearsAt(event, occ.date) : 0;
+  const multi = occ.date !== occ.endDate;
+  const withYear = occ.date.slice(0, 4) !== todayKST().slice(0, 4);
+  const repeatText =
+    event.repeat === 'lunar_yearly' && event.lunarMonth && event.lunarDay
+      ? `${formatLunar(event.lunarMonth, event.lunarDay, event.lunarLeap)} 매년 반복`
+      : event.repeat === 'weekly' && event.repeatDays.length > 1
+        ? `매주 ${event.repeatDays.map((d) => WEEKDAYS[d]).join('·')} 반복`
+        : event.repeat !== 'none'
+          ? `${REPEAT_LABEL[event.repeat]} 반복`
+          : '';
+
+  const toggleCheck = async (itemId: string) => {
+    if (!canCheck) return;
+    const list = event.checklist.map((c) => (c.id === itemId ? { ...c, done: !c.done, doneBy: !c.done ? (user?.id ?? null) : null } : c));
+    try {
+      await saveEvent({ ...event, checklist: list }, false);
+    } catch (e) {
+      showToast((e as Error).message);
+    }
+  };
+
+  const send = async () => {
+    const body = text.trim();
+    if (!body || sending) return;
+    setSending(true);
+    try {
+      const c = await addComment(event, body);
+      setComments((list) => (list.some((x) => x.id === c.id) ? list : [...list, c]));
+      setText('');
+    } catch (e) {
+      showToast((e as Error).message);
+    } finally {
+      setSending(false);
+      inputRef.current?.focus();
+    }
+  };
+
+  const react = async (commentId: string, emoji: string) => {
+    setPicker(null);
+    try {
+      await repo.toggleReaction(commentId, emoji);
+      setComments(await repo.listComments(id));
+    } catch (e) {
+      showToast((e as Error).message);
+    }
+  };
+
+  const removeComment = async (commentId: string) => {
+    setPicker(null);
+    if (!(await confirm('이 댓글을 지울까요?'))) return;
+    try {
+      await repo.deleteComment(commentId);
+      setComments((list) => list.filter((c) => c.id !== commentId));
+    } catch (e) {
+      showToast((e as Error).message);
+    }
+  };
+
+  const groupReactions = (c: Comment) => {
+    const map = new Map<string, { emoji: string; count: number; mine: boolean }>();
+    for (const r of c.reactions) {
+      const g = map.get(r.emoji) ?? { emoji: r.emoji, count: 0, mine: false };
+      g.count++;
+      if (r.userId === user?.id) g.mine = true;
+      map.set(r.emoji, g);
+    }
+    return Array.from(map.values());
+  };
+
+  const doneCount = event.checklist.filter((c) => c.done).length;
+
+  return (
+    <div className="screen detail">
+      <Nav
+        line
+        left={<BackButton onClick={() => back('/')} />}
+        right={isTodo && !canWriteTodo ? undefined : <TintButton onClick={() => go(`/edit/${event.id}`)}>편집</TintButton>}
+      />
+
+      <div className="detail-scroll">
+        <section className="detail-head">
+          <h1>
+            {isTodo ? `${formatDay(occ.date)} ${cat.name}` : event.title}
+            {years > 0 && <span className="anniv-chip">{years}주년</span>}
+          </h1>
+          {!isTodo &&
+            (multi ? (
+              <p className="when">
+                {`${formatDay(occ.date, withYear)}${event.startTime ? ` ${formatTime(event.startTime)}` : ''}부터`}
+                <br />
+                {`${formatDay(occ.endDate, withYear)}${event.endTime ? ` ${formatTime(event.endTime)}` : ''}까지`}
+              </p>
+            ) : (
+              <p className="when">
+                {formatDay(occ.date, withYear)}
+                <br />
+                {event.startTime ? `${formatTime(event.startTime)} – ${formatTime(event.endTime)}` : '하루 종일'}
+              </p>
+            ))}
+          {repeatText && <p>{repeatText}</p>}
+        </section>
+
+        <div className="d-row">
+          <span className="k">카테고리</span>
+          <Dot color={cat.color} small />
+          <span>{cat.name}</span>
+        </div>
+        {event.memo && <div className="d-memo">{event.memo}</div>}
+
+        {event.checklist.length > 0 && (
+          <>
+            <p className="d-section-title">
+              {isTodo ? '할 일' : '준비물'} {doneCount}/{event.checklist.length}
+            </p>
+            <div className={`d-checks c-${cat.color}`}>
+              {event.checklist.map((c) => (
+                <div key={c.id} className={`todo-item ${c.done ? 'done' : ''}`}>
+                  {canCheck ? (
+                    <button type="button" role="checkbox" aria-checked={c.done} aria-label={c.text} className={`circle-check ${c.done ? 'on' : ''}`} onClick={() => toggleCheck(c.id)}>
+                      {c.done && <Icon name="check" size={13} weight={2.6} />}
+                    </button>
+                  ) : (
+                    <span className={`circle-check ${c.done ? 'on' : ''}`} role="img" aria-label={c.done ? '했어요' : '아직'}>
+                      {c.done && <Icon name="check" size={13} weight={2.6} />}
+                    </span>
+                  )}
+                  <span className="txt">{c.text}</span>
+                  {c.done && c.doneBy && c.doneBy !== user?.id && <span className="by">{nameOf(c.doneBy)}</span>}
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+
+        {!isTodo && SHOW_PHOTOS && (
+          <>
+            <p className="d-section-title">사진·동영상</p>
+            <div className="photo-slot">
+              <Icon name="photo" size={22} />
+              <span>2단계에서 원드라이브를 연결하면, 이 일정 시간에 둘이 찍은 사진과 동영상이 올리지 않아도 여기 모여요.</span>
+            </div>
+          </>
+        )}
+
+        <p className="d-section-title">대화</p>
+        {comments.length === 0 && <p className="hint pad-x">첫 마디를 남겨 보세요.</p>}
+        <ul className="bubbles">
+          {comments.map((c, i) => {
+            const mine = c.authorId === user?.id;
+            const who = c.authorId ? nameOf(c.authorId) : (c.authorName ?? '');
+            const prev = comments[i - 1];
+            const showAuthor = !mine && (!prev || prev.authorId !== c.authorId || prev.authorName !== c.authorName);
+            const grouped = groupReactions(c);
+            return (
+              <li key={c.id} className={mine ? 'mine' : 'theirs'}>
+                {showAuthor && <span className="author">{who}</span>}
+                <button type="button" className="bubble" aria-expanded={picker === c.id} onClick={() => setPicker(picker === c.id ? null : c.id)}>
+                  {c.body}
+                </button>
+                {grouped.length > 0 && (
+                  <span className="reactions">
+                    {grouped.map((g) => (
+                      <button type="button" key={g.emoji} className={g.mine ? 'mine' : ''} onClick={() => react(c.id, g.emoji)} aria-label={`${g.emoji} ${g.count}`}>
+                        {g.emoji}
+                        {g.count > 1 && <small>{g.count}</small>}
+                      </button>
+                    ))}
+                  </span>
+                )}
+                {picker === c.id && (
+                  <span className="tapback">
+                    {REACTIONS.map((r) => (
+                      <button type="button" key={r} onClick={() => react(c.id, r)} aria-label={`${r} 반응`}>
+                        {r}
+                      </button>
+                    ))}
+                    {(mine || !c.authorId) && (
+                      <button type="button" className="del" onClick={() => removeComment(c.id)} aria-label="댓글 지우기">
+                        <Icon name="trash" size={18} />
+                      </button>
+                    )}
+                  </span>
+                )}
+                <span className="stamp">{formatStamp(c.createdAt)}</span>
+              </li>
+            );
+          })}
+        </ul>
+        <div ref={endRef} />
+      </div>
+
+      <div className="composer">
+        <div className="composer-field">
+          <textarea
+            ref={inputRef}
+            rows={1}
+            placeholder="메시지"
+            aria-label="메시지"
+            enterKeyHint="send"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              // 엔터로 보내기, Shift+엔터는 줄 바꿈. 한글 조합 중 엔터는 글자 확정이라 넘긴다
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+          />
+          <button type="button" className="send" disabled={!text.trim() || sending} onClick={send} aria-label="보내기">
+            <Icon name="arrowUp" size={18} weight={2.6} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,179 @@
+import { useEffect, useState } from 'react';
+import { SHOW_PHOTOS } from './lib/features';
+import { StoreProvider, go, takePendingDate, useRoute, useStore } from './store';
+import { CalendarView, type CalCursor } from './components/CalendarView';
+import { EventRoom } from './components/EventRoom';
+import { EventEditor } from './components/EventEditor';
+import { MemoView } from './components/MemoView';
+import { AlbumView } from './components/AlbumView';
+import { ActivityView } from './components/ActivityView';
+import { SearchView } from './components/SearchView';
+import { SettingsView } from './components/SettingsView';
+import { JoinView, LoginView } from './components/AuthViews';
+import { Icon, type IconName } from './components/ui';
+import { parts, todayKST } from './lib/dates';
+import { enablePush, registerServiceWorker } from './lib/push';
+import { isNativeApp, onNotificationTap } from './lib/native';
+import { isDemo } from './lib/config';
+import { isAndroid, leaveInApp, openWays, stayInApp, waysOut } from './lib/device';
+
+export default function App() {
+  return (
+    <StoreProvider>
+      <Shell />
+    </StoreProvider>
+  );
+}
+
+/** 카카오톡 안 화면에서 열리면 크롬(아이폰은 사파리)으로 넘긴다 */
+function InAppNotice({ onStay }: { onStay: () => void }) {
+  const browser = isAndroid() ? '크롬' : '사파리';
+  return (
+    <div className="screen auth">
+      <div className="auth-box">
+        <h1>{browser}에서 열어요</h1>
+        <p className="hint">부부 캘린더는 {browser}에서 열려요. 넘어가지 않으면 아래 버튼을 눌러 주세요.</p>
+        <button type="button" className="big-btn" onClick={() => openWays()}>
+          {browser}에서 열기
+        </button>
+        <button
+          type="button"
+          className="tint-btn wide"
+          onClick={() => {
+            stayInApp();
+            onStay();
+          }}
+        >
+          여기서 계속하기
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const leaving = !isDemo && leaveInApp();
+
+function Shell() {
+  const { phase, toast, ask } = useStore();
+  const [inApp, setInApp] = useState(() => leaving || (!isDemo && waysOut().length > 0 && (() => {
+    try {
+      return sessionStorage.getItem('couple.left') !== 'stay';
+    } catch {
+      return false;
+    }
+  })()));
+  const route = useRoute();
+  const [cursor, setCursor] = useState<CalCursor>(() => {
+    const t = todayKST();
+    const p = parts(t);
+    return { y: p.y, m: p.m, selected: t };
+  });
+
+  useEffect(() => {
+    void registerServiceWorker();
+    // 앱: 알림을 눌러 열리면 그 일정으로
+    if (isNativeApp()) void onNotificationTap((path) => go(path));
+  }, []);
+
+  // 앱: 로그인해 들어오면 알림을 알아서 켠다 (처음 한 번은 안드로이드가 허용할지 묻는다)
+  const { repo } = useStore();
+  const ready = phase !== 'loading' && phase !== 'signed-out' && phase !== 'joining';
+  useEffect(() => {
+    if (ready && isNativeApp()) void enablePush(repo).catch(() => undefined);
+  }, [ready, repo]);
+
+  let body: JSX.Element;
+  if (inApp) body = <InAppNotice onStay={() => setInApp(false)} />;
+  else if (phase === 'loading') body = <div className="loading">불러오는 중…</div>;
+  else if (phase === 'signed-out') body = <LoginView />;
+  else if (phase === 'joining') body = <JoinView />;
+  else body = <Routes route={route} cursor={cursor} setCursor={setCursor} />;
+
+  return (
+    <div className="app">
+      {body}
+      {ask && (
+        <div className="dialog-backdrop" onClick={() => ask.resolve(false)}>
+          <div className="dialog" role="alertdialog" aria-modal="true" aria-label={ask.message} onClick={(e) => e.stopPropagation()}>
+            <p>{ask.message}</p>
+            <div className="dialog-actions">
+              <button type="button" onClick={() => ask.resolve(false)}>
+                취소
+              </button>
+              <button type="button" className="destructive" autoFocus onClick={() => ask.resolve(true)}>
+                {ask.ok}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Tab = 'calendar' | 'album' | 'activity' | 'memo';
+
+const ALL_TABS: Array<{ id: Tab; path: string; label: string; icon: IconName }> = [
+  { id: 'calendar', path: '/', label: '일정', icon: 'calendar' },
+  { id: 'album', path: '/album', label: '앨범', icon: 'album' },
+  { id: 'activity', path: '/activity', label: '알림', icon: 'bell' },
+  { id: 'memo', path: '/memo', label: '메모', icon: 'note' },
+];
+// 앨범은 2단계(사진)를 붙일 때까지 숨긴다
+const TABS = ALL_TABS.filter((t) => t.id !== 'album' || SHOW_PHOTOS);
+
+function Routes({ route, cursor, setCursor }: { route: ReturnType<typeof useRoute>; cursor: CalCursor; setCursor: (c: CalCursor) => void }) {
+  const { unread } = useStore();
+  const [first, second] = route.parts;
+
+  // 일정을 열거나 새로 만든 뒤 돌아오면 달력도 그 날짜로 맞춰 둔다
+  useEffect(() => {
+    const d = route.query.get('d') ?? route.query.get('date') ?? (first === undefined ? takePendingDate() : null);
+    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d !== cursor.selected) {
+      const p = parts(d);
+      setCursor({ y: p.y, m: p.m, selected: d });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route]);
+
+  // 다른 화면으로 가면 맨 위부터
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [route.path]);
+
+  if (first === 'event' && second) return <EventRoom id={second} date={route.query.get('d')} />;
+  if (first === 'edit' && second) return <EventEditor key={`edit-${second}`} id={second} query={route.query} />;
+  if (first === 'new') return <EventEditor key={`new-${route.query.toString()}`} query={route.query} />;
+  if (first === 'search') return <SearchView />;
+  if (first === 'settings') return <SettingsView />;
+
+  const tab: Tab = first === 'album' && SHOW_PHOTOS ? 'album' : first === 'activity' ? 'activity' : first === 'memo' ? 'memo' : 'calendar';
+  return (
+    <>
+      {tab === 'calendar' && <CalendarView cursor={cursor} setCursor={setCursor} />}
+      {tab === 'album' && <AlbumView />}
+      {tab === 'activity' && <ActivityView />}
+      {tab === 'memo' && <MemoView openId={route.query.get('open')} />}
+      <nav className="tabbar" aria-label="탭">
+        {TABS.map((t) => (
+          <button key={t.id} type="button" className={tab === t.id ? 'on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => go(t.path, true)}>
+            <span className="tab-icon">
+              <Icon name={t.icon} size={25} weight={tab === t.id ? 2 : 1.7} />
+              {t.id === 'activity' && unread > 0 && (
+                <span className="badge-num" aria-label={`새 알림 ${unread}개`}>
+                  {unread > 99 ? '99+' : unread}
+                </span>
+              )}
+            </span>
+            <span>{t.label}</span>
+          </button>
+        ))}
+      </nav>
+    </>
+  );
+}

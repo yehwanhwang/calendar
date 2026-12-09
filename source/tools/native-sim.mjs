@@ -1,0 +1,150 @@
+// 안드로이드 앱 흉내: 앱이 화면에 넣어 주는 window.Capacitor 를 가짜로 넣고,
+// 카카오톡 로그인 → 들어오기 → 알림 자동 켜기 → 상대가 일정 추가하면 앱 알림(FCM) 요청 → 알림 누르면 그 일정으로.
+import { spawn } from 'node:child_process';
+import puppeteer from 'puppeteer-core';
+const port = 8791;
+const base = `http://localhost:${port}/`;
+const srv = spawn('node', ['scripts/dev-server.mjs', String(port), 'dist'], { cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'inherit'] });
+await new Promise((r) => srv.stdout.once('data', r));
+const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], headless: true, env: { ...process.env, LANG: 'ko_KR.UTF-8' } });
+let fails = 0;
+const check = (name, ok, extra = '') => (ok || fails++, console.log((ok ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : '')));
+const wait = (ms = 400) => new Promise((r) => setTimeout(r, ms));
+const errors = [];
+const WV_UA = 'Mozilla/5.0 (Linux; Android 14; SM-S918N Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.135 Mobile Safari/537.36';
+const CHROME_UA = 'Mozilla/5.0 (Linux; Android 14; SM-S918N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+
+function fakeNative(kakaoUser) {
+  const listeners = {};
+  let id = 0;
+  const calls = [];
+  const fire = (plugin, event, data) => (listeners[`${plugin}:${event}`] || []).forEach((cb) => cb(data));
+  window.__native = { calls, fire };
+  window.androidBridge = { postMessage() {} };
+  const m = (names, rtype = 'promise') => names.map((name) => ({ name, rtype }));
+  const ev = [...m(['removeListener', 'removeAllListeners']), ...m(['addListener'], 'callback')];
+  window.Capacitor = {
+    PluginHeaders: [
+      { name: 'KakaoLogin', methods: [...m(['login', 'logout']), ...ev] },
+      { name: 'AppInfo', methods: [...m(['get']), ...ev] },
+      { name: 'PushNotifications', methods: [...m(['checkPermissions', 'requestPermissions', 'register', 'createChannel', 'unregister']), ...ev] },
+    ],
+    nativePromise(plugin, method, options) {
+      calls.push(`${plugin}.${method}`);
+      switch (`${plugin}.${method}`) {
+        case 'KakaoLogin.login': return Promise.resolve({ accessToken: `at-u${kakaoUser}` });
+        case 'AppInfo.get': return Promise.resolve({ pushReady: true, version: '1.0.7' });
+        case 'PushNotifications.checkPermissions': return Promise.resolve({ receive: 'prompt' });
+        case 'PushNotifications.requestPermissions': return Promise.resolve({ receive: 'granted' });
+        case 'PushNotifications.register':
+          setTimeout(() => fire('PushNotifications', 'registration', { value: `fcm-token-of-user-${kakaoUser}-${'x'.repeat(30)}` }), 60);
+          return Promise.resolve();
+        default: return Promise.resolve();
+      }
+    },
+    nativeCallback(plugin, method, options, cb) {
+      calls.push(`${plugin}.${method}:${options?.eventName}`);
+      (listeners[`${plugin}:${options.eventName}`] ||= []).push(cb);
+      return String(++id);
+    },
+  };
+}
+
+async function phone({ native, n, ua }) {
+  const ctx = await browser.createBrowserContext();
+  const p = await ctx.newPage();
+  await p.setUserAgent(ua);
+  await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('console', (m) => m.type() === 'error' && !/favicon|404/.test(m.text()) && errors.push(m.text()));
+  if (native) await p.evaluateOnNewDocument(fakeNative, n);
+  return p;
+}
+const text = (p) => p.evaluate(() => document.body.innerText);
+async function clickText(p, sel, t) {
+  for (const h of await p.$$(sel)) if (((await h.evaluate((e) => e.textContent)) || '').includes(t)) { await h.click(); await wait(); return; }
+  throw new Error(`없음 ${sel} ${t}`);
+}
+
+// 1) 크롬(웹)으로 연 안드로이드 폰: 로그인 화면에 '앱 받기'
+const web = await phone({ native: false, n: 0, ua: CHROME_UA });
+await web.goto(base, { waitUntil: 'networkidle0' });
+check('웹(안드로이드 크롬) 로그인 화면에 앱 받기', (await text(web)).includes('안드로이드 앱 받기'));
+const href = await web.$eval('.auth-box a', (a) => a.href).catch(() => '');
+check('앱 받기 주소', href.endsWith('/releases/latest/download/calendar.apk'), href);
+
+// 2) 앱(남편): 앱 안 화면(wv)이어도 '크롬에서 열어요'로 넘기지 않음 → 카카오톡 로그인
+const h = await phone({ native: true, n: 1, ua: WV_UA });
+await h.goto(base, { waitUntil: 'networkidle0' });
+const t0 = await text(h);
+check('앱: 크롬으로 넘기지 않음', !t0.includes('크롬에서 열어요') && t0.includes('카카오로 시작하기'));
+check('앱: 앱 받기 버튼 없음', !t0.includes('안드로이드 앱 받기'));
+const navs = [];
+h.on('framenavigated', (f) => f === h.mainFrame() && navs.push(f.url()));
+await h.click('.kakao-btn');
+await h.waitForFunction(() => /누구로 들어올까요/.test(document.body.innerText), { timeout: 8000 });
+check('앱: 카카오톡 로그인 → 페이지 이동 없이 들어오기 화면', navs.length === 0, navs.join(','));
+await clickText(h, '.role', '남편');
+await clickText(h, '.big-btn', '시작하기');
+await h.waitForSelector('.tabbar');
+await wait(1200);
+const calls = await h.evaluate(() => window.__native.calls);
+check('앱: 들어오자마자 알림 권한 묻고 등록', ['PushNotifications.requestPermissions', 'PushNotifications.createChannel', 'PushNotifications.register'].every((c) => calls.includes(c)), calls.join(' '));
+check('앱: 알림 누름 듣기', calls.includes('PushNotifications.addListener:pushNotificationActionPerformed'));
+check('앱: 서비스 워커 안 씀', await h.evaluate(async () => !(await navigator.serviceWorker?.getRegistration?.())));
+
+// 3) 아내(앱)도 들어와서 일정 추가 → 남편 폰으로 FCM 요청
+const w = await phone({ native: true, n: 2, ua: WV_UA });
+await w.goto(base, { waitUntil: 'networkidle0' });
+await w.click('.kakao-btn');
+await w.waitForFunction(() => /누구로 들어올까요/.test(document.body.innerText), { timeout: 8000 });
+await clickText(w, '.role', '아내');
+await clickText(w, '.big-btn', '시작하기');
+await w.waitForSelector('.tabbar');
+await wait(800);
+await w.goto(base + '#/new?date=2026-12-24', { waitUntil: 'networkidle0' });
+await w.type('.title-input', '크리스마스 이브 저녁');
+await clickText(w, '.nav .tint-btn', '추가');
+await wait(1500);
+const pushes = await (await fetch(base + '__pushes?full=1')).json();
+const fcm = pushes.filter((r) => String(r.url).startsWith('https://fcm.googleapis.com/v1/projects/dev-project/messages:send'));
+const body = fcm.length ? JSON.parse(fcm[fcm.length - 1].payload) : null;
+check('아내가 일정 추가 → 남편 앱으로 FCM 요청', !!body && body.message.token.startsWith('fcm-token-of-user-1-'), `fcm=${fcm.length}`);
+check('FCM 알림 내용', !!body && /일정을 추가했어요/.test(body.message.notification.title) && body.message.android.notification.channel_id === 'updates', body ? body.message.notification.title : '');
+check('자기 자신에게는 안 보냄', !fcm.some((r) => JSON.parse(r.payload).message.token.startsWith('fcm-token-of-user-2-')));
+
+// 4) 남편이 알림을 누름 → 그 일정으로
+const url = body?.message?.data?.url ?? '';
+// 실제로는 알림을 누르면 앱이 앞으로 나오며(visibilitychange) 새 내용을 받아 온다
+await h.evaluate((u) => {
+  document.dispatchEvent(new Event('visibilitychange'));
+  window.__native.fire('PushNotifications', 'pushNotificationActionPerformed', { actionId: 'tap', notification: { data: { url: u } } });
+}, url);
+await wait(1200);
+check('알림 누르면 그 일정 화면', h.url().includes('#/event/') && (await text(h)).includes('크리스마스 이브 저녁'), h.url());
+
+// 5) 앱 설정: 버전·새 버전 받기
+await h.goto(base + '#/settings', { waitUntil: 'networkidle0' });
+await wait(600);
+const st = await text(h);
+check('앱 설정: 버전과 새 버전 받기', st.includes('1.0.7') && st.includes('앱 새 버전 받기') && st.includes('이 폰에서 알림 다시 켜기'));
+
+// 6) 로그아웃하면 카카오 SDK 로그아웃도
+const calls2 = await h.evaluate(() => window.__native.calls.length);
+await h.evaluate(async () => {
+  const b = [...document.querySelectorAll('button')].find((x) => /로그아웃/.test(x.textContent || ''));
+  b?.click();
+});
+await wait(500);
+await h.evaluate(async () => {
+  const b = [...document.querySelectorAll('.sheet button, .alert button, dialog button')].find((x) => /로그아웃/.test(x.textContent || ''));
+  b?.click();
+});
+await wait(1000);
+const after = await h.evaluate(() => window.__native.calls);
+check('로그아웃 → 카카오 로그아웃도', after.slice(calls2).includes('KakaoLogin.logout') && (await text(h)).includes('카카오로 시작하기'), after.slice(calls2).join(' '));
+
+check('화면 오류 없음', errors.length === 0, errors.slice(0, 3).join(' | '));
+await browser.close();
+srv.kill();
+console.log(fails ? `실패 ${fails}` : '모두 통과');

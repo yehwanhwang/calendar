@@ -1,0 +1,184 @@
+import { open } from './common.mjs';
+const root = process.argv[2] || new URL('../dist', import.meta.url).pathname;
+const { page, base, wait, text, clickText, errors, close } = await open({ root, port: 4198 });
+const check = (name, ok, extra = '') => console.log((ok ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : ''));
+const go = async (hash) => { await page.goto(base + '#' + hash, { waitUntil: 'networkidle0' }); await wait(250); };
+const demo = () => page.evaluate(() => JSON.parse(localStorage.getItem('couple-calendar-demo-v3')));
+
+await go('/');
+await page.evaluate(() => localStorage.clear());
+await page.reload({ waitUntil: 'networkidle0' });
+await wait();
+
+// 탭 4개와 오른쪽 위 설정
+const tabs = await page.$$eval('.tabbar button', (b) => b.map((x) => x.innerText.replace(/\d+/g, '').trim()));
+check('아래 탭: 일정·앨범·알림·메모', tabs.join(',') === '일정,앨범,알림,메모', tabs.join(','));
+check('알림 배지 3 (안 본 아내 기록)', (await page.$eval('.tabbar .badge-num', (e) => e.textContent)) === '3');
+await page.click('[aria-label="설정"]');
+await wait();
+check('톱니바퀴 → 설정', page.url().endsWith('#/settings') && (await text()).includes('카테고리 추가'));
+
+// 새 일정: 카테고리 고르기 → 추가 → 그 날짜의 달력으로
+await go('/new?date=2026-12-10');
+await page.type('.title-input', '테스트 저녁');
+await clickText('button.row', '카테고리');
+await clickText('.sheet button.row', '아내');
+await clickText('.nav .tint-btn', '추가');
+await wait(500);
+check('추가 후 달력으로, 그 날짜 선택', !page.url().includes('/new') && (await page.$eval('.agenda-head', (e) => e.textContent)).includes('12월 10일'));
+check('그날 목록에 보임', (await page.$$eval('.ev-row', (r) => r.map((x) => x.textContent))).some((t) => t.includes('테스트 저녁') && t.includes('아내')));
+
+// 일정 방: 엔터로 보내기, Shift+엔터는 줄바꿈
+await clickText('.ev-row', '테스트 저녁');
+await page.type('.composer textarea', '좋아요');
+await page.keyboard.press('Enter');
+await wait();
+check('엔터로 댓글 보내기', (await page.$$eval('.bubble', (b) => b.map((x) => x.textContent))).includes('좋아요') && (await page.$eval('.composer textarea', (e) => e.value)) === '');
+await page.type('.composer textarea', '첫 줄');
+await page.keyboard.down('Shift');
+await page.keyboard.press('Enter');
+await page.keyboard.up('Shift');
+await page.type('.composer textarea', '둘째 줄');
+check('Shift+엔터는 줄 바꿈', (await page.$eval('.composer textarea', (e) => e.value)) === '첫 줄\n둘째 줄');
+await page.keyboard.press('Enter');
+await wait();
+check('여러 줄도 엔터로 보내기', (await page.$$eval('.bubble', (b) => b.map((x) => x.textContent))).includes('첫 줄\n둘째 줄'));
+// 한글 조합 중 엔터는 보내지 않음 (keyCode 229)
+await page.type('.composer textarea', '조합');
+await page.evaluate(() => {
+  const ta = document.querySelector('.composer textarea');
+  ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, isComposing: true, bubbles: true }));
+});
+await wait();
+check('한글 조합 중 엔터는 안 보냄', (await page.$eval('.composer textarea', (e) => e.value)) === '조합');
+await page.evaluate(() => { const ta = document.querySelector('.composer textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(ta, ''); ta.dispatchEvent(new Event('input', { bubbles: true })); });
+
+await clickText('.bubble', '좋아요');
+await page.click('.tapback button:nth-child(2)');
+await wait();
+check('반응 달기', (await page.$$('.reactions button')).length >= 1);
+
+// 편집: 매주 월·수 반복
+await clickText('.nav .tint-btn', '편집');
+await page.select('.repeat-select', 'weekly');
+await wait();
+await clickText('.days-pick button', '월');
+await clickText('.days-pick button', '수');
+await clickText('.nav .tint-btn', '완료');
+await wait(500);
+check('매주 여러 요일 반복', (await text()).includes('반복') && /매주 .*월.*수/.test(await text()), (await page.$eval('.detail-head', (e) => e.innerText)).replace(/\n/g, ' / '));
+await go('/?d=2026-12-10');
+const bars = await page.$$eval('.bar', (els) => els.filter((e) => e.textContent.includes('테스트 저녁')).length);
+check('달력 막대가 여러 날에 (월·수·목)', bars >= 8, String(bars));
+
+// 음력 매년
+await go('/new?date=2026-12-12');
+await page.type('.title-input', '음력 테스트');
+await page.select('.repeat-select', 'lunar_yearly');
+await wait();
+const lunarSelects = await page.$$('.lunar-row select');
+await lunarSelects[0].select('11');
+await lunarSelects[1].select('1');
+await wait();
+check('음력 11월 1일 → 양력 안내', /올해는 양력 \d+월 \d+일/.test(await text()));
+await clickText('.nav .tint-btn', '추가');
+await wait(500);
+await clickText('.ev-row', '음력 테스트');
+check('음력 일정 저장', (await text()).includes('음력 11월 1일 매년 반복'));
+
+// 지우기 → 달력으로
+await clickText('.nav .tint-btn', '편집');
+await clickText('button.row', '일정 삭제');
+check('확인 창 뜸', (await page.$('.dialog')) !== null);
+await page.click('.dialog .destructive');
+await wait(600);
+check('지운 뒤 달력으로', /#\/(\?.*)?$/.test(page.url()) && !(await text()).includes('음력 테스트'), page.url());
+
+// 알림 탭: 내 기록은 '내가', 아내 기록은 새 알림
+await go('/activity');
+const act = await text();
+check('알림: 최신순 기록', act.includes('내가 댓글을 남겼어요') && act.includes('내가 일정을 바꿨어요') && act.includes('아내님이 메모를 고쳤어요'));
+check('알림: 새 알림 표시', (await page.$$('.act-row.unread')).length === 3);
+await wait(300);
+check('알림 탭을 보면 배지가 사라짐', (await page.$('.tabbar .badge-num')) === null);
+await clickText('.act-row', '친구 모임');
+check('알림 눌러 일정으로', page.url().includes('#/event/') && (await text()).includes('친구 모임'));
+
+// 메모 → 일정으로 + 알림 기록
+await go('/memo');
+await page.click('[aria-label="새 메모"]');
+await wait();
+await page.type('.sheet .title-input', '강릉 여행');
+await page.type('.sheet textarea', '커피거리');
+await clickText('.sheet .tint-btn', '완료');
+await wait();
+check('메모 저장', (await text()).includes('강릉 여행'));
+await clickText('.memo-row', '강릉 여행');
+await clickText('.sheet button.row', '이 메모로 일정 만들기');
+check('메모 → 새 일정 제목', (await page.$eval('.title-input', (e) => e.value)) === '강릉 여행');
+
+// 기념일 한 줄이 넘어가는지
+await go('/');
+const t1 = await page.$eval('.ticker-item:last-child .t', (e) => e.textContent);
+await wait(4600);
+const t2 = await page.$eval('.ticker-item:last-child .t', (e) => e.textContent);
+check('기념일 한 줄이 4초 뒤 다음 것으로', t1 !== t2, `${t1} → ${t2}`);
+
+// 카테고리 가리기 (나에게만)
+await clickText('.nav .tint-btn', '카테고리');
+await clickText('.sheet button.row', '운동');
+await clickText('.sheet .tint-btn', '완료');
+check('운동 가리면 헬스 막대 사라짐', !(await page.$$eval('.bar', (b) => b.map((x) => x.textContent))).includes('헬스'));
+
+// 아내로 보기: 할 일 적기
+await go('/settings');
+await clickText('.segmented button', '아내로 보기');
+await go('/?d=2026-12-18');
+await page.type('.todo-add input', '우체국 가기');
+await page.keyboard.press('Enter');
+await wait();
+await page.type('.todo-add input', '꽃 사기');
+await page.keyboard.press('Enter');
+await wait();
+check('할 일 엔터로 연달아 추가', (await page.$$eval('.todo-item .txt', (e) => e.map((x) => x.textContent))).join(',') === '우체국 가기,꽃 사기');
+check('달력 칸에 할 일 표시', (await page.$eval('[data-date="2026-12-18"] .todo-badge', (e) => e.textContent)) === '2');
+await page.click('.todo-item .circle-check');
+await wait();
+check('할 일 체크', (await page.$eval('.todo-head .count', (e) => e.textContent)).startsWith('1/2'));
+const d = await demo();
+check('할 일은 하루 한 목록', d.events.filter((e) => e.categoryId === 'cat-todo' && e.startDate === '2026-12-18').length === 1);
+check('할 일은 알림 탭에 안 남음', !d.activity.some((a) => a.title === '할 일'));
+
+// 편집 화면에서 할 일 카테고리 → 같은 날 목록에 이어 붙임
+await go('/new?date=2026-12-18');
+await clickText('button.row', '카테고리');
+await clickText('.sheet button.row', '할 일');
+await page.type('.check-edit input', '케이크 찾기');
+await clickText('.nav .tint-btn', '추가');
+await wait(500);
+check('같은 날 목록에 이어 붙임', (await page.$$eval('.todo-item .txt', (e) => e.map((x) => x.textContent))).join(',') === '우체국 가기,꽃 사기,케이크 찾기');
+
+// 남편은 할 일을 볼 수만
+await go('/settings');
+await clickText('.segmented button', '남편으로 보기');
+await go('/?d=2026-12-18');
+check('남편은 할 일 추가 칸 없음', (await page.$('.todo-add')) === null && (await page.$$('.todo-item')).length === 3);
+check('남편 카테고리 고르기에 할 일 없음', await (async () => { await go('/new?date=2026-12-19'); await clickText('button.row', '카테고리'); return !(await page.$$eval('.sheet button.row', (r) => r.map((x) => x.textContent))).some((t) => t.includes('할 일')); })());
+
+// 검색
+await go('/search');
+await page.type('.search-field input', '렌터카');
+await wait(600);
+check('검색: 메모·대화', (await text()).includes('제주 여행'));
+
+// 카테고리 추가
+await go('/settings');
+await clickText('button.row', '카테고리 추가');
+await page.type('.sheet input', '병원');
+await page.click('.palette button:nth-child(6)');
+await clickText('.sheet .tint-btn', '추가');
+await wait();
+check('카테고리 추가', (await page.$$eval('.settings button.row', (r) => r.map((x) => x.textContent))).some((t) => t.includes('병원')));
+
+console.log('errors:', JSON.stringify(errors));
+await close();

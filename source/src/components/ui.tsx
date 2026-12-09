@@ -1,0 +1,203 @@
+import type { ReactNode } from 'react';
+import { go } from '../store';
+import type { ColorName, Who } from '../lib/types';
+
+// SF Symbols 느낌의 선 아이콘
+const paths = {
+  left: <path d="M15 18l-6-6 6-6" />,
+  right: <path d="M9 18l6-6-6-6" />,
+  search: (
+    <>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M20 20l-4.2-4.2" />
+    </>
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+  calendar: (
+    <>
+      <rect x="3.5" y="5" width="17" height="15.5" rx="3" />
+      <path d="M3.5 10h17M8 3v4M16 3v4" />
+    </>
+  ),
+  album: (
+    <>
+      <rect x="6.5" y="3.5" width="14" height="13" rx="2.5" />
+      <path d="M17.5 20.5h-11a3 3 0 0 1-3-3v-9" />
+      <circle cx="11.5" cy="8.5" r="1.5" />
+      <path d="M20.5 14l-3.5-3.5-6 6" />
+    </>
+  ),
+  bell: <path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" />,
+  note: (
+    <>
+      <rect x="4.5" y="3.5" width="15" height="17" rx="2.5" />
+      <path d="M8 8.5h8M8 12.5h8M8 16.5h5" />
+    </>
+  ),
+  compose: <path d="M12 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V12M17.5 3.5l3 3L12 15l-3.8.8L9 12z" />,
+  gear: (
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+    </>
+  ),
+  arrowUp: <path d="M12 19V5M6 11l6-6 6 6" />,
+  heart: <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />,
+  photo: (
+    <>
+      <rect x="3.5" y="5" width="17" height="14" rx="2.5" />
+      <circle cx="9" cy="10" r="1.8" />
+      <path d="M20.5 16l-5-5-8 8" />
+    </>
+  ),
+  trash: <path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13" />,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
+  repeat: <path d="M4 11V9a3 3 0 0 1 3-3h12l-3-3M20 13v2a3 3 0 0 1-3 3H5l3 3" />,
+  moon: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />,
+  checklist: <path d="M10 6.5h10M10 12h10M10 17.5h10M3.5 6.5l1.5 1.5 2.5-3M3.5 12l1.5 1.5 2.5-3M3.5 17.5l1.5 1.5 2.5-3" />,
+  bubble: <path d="M12 4.5c4.7 0 8.5 3 8.5 6.8s-3.8 6.8-8.5 6.8c-.9 0-1.8-.1-2.6-.3L5 19.5l1.2-3.4c-1.7-1.3-2.7-3-2.7-4.8 0-3.8 3.8-6.8 8.5-6.8z" />,
+  smile: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M8.5 14a4 4 0 0 0 7 0M9.5 9.5h0M14.5 9.5h0" />
+    </>
+  ),
+  pencil: <path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" />,
+} satisfies Record<string, ReactNode>;
+
+export type IconName = keyof typeof paths;
+
+export function Icon({ name, size = 22, filled = false, weight = 1.8 }: { name: IconName; size?: number; filled?: boolean; weight?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill={filled ? 'currentColor' : 'none'}
+      stroke="currentColor"
+      strokeWidth={weight}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {paths[name]}
+    </svg>
+  );
+}
+
+/** 위 막대: 왼쪽·가운데 제목·오른쪽 */
+export function Nav({ left, title, right, line = false }: { left?: ReactNode; title?: ReactNode; right?: ReactNode; line?: boolean }) {
+  return (
+    <header className={`nav ${line ? 'line' : ''}`}>
+      <div className="nav-side">{left}</div>
+      <div className="nav-title">{title}</div>
+      <div className="nav-side nav-right">{right}</div>
+    </header>
+  );
+}
+
+export function TintButton({ children, onClick, bold = false, disabled = false, label }: { children: ReactNode; onClick: () => void; bold?: boolean; disabled?: boolean; label?: string }) {
+  return (
+    <button type="button" className={`tint-btn ${bold ? 'bold' : ''}`} onClick={onClick} disabled={disabled} aria-label={label}>
+      {children}
+    </button>
+  );
+}
+
+export function IconBtn({ icon, label, onClick, plain = false, badge }: { icon: IconName; label: string; onClick: () => void; plain?: boolean; badge?: number }) {
+  return (
+    <button type="button" className={`icon-btn ${plain ? 'plain' : ''}`} aria-label={label} onClick={onClick}>
+      <Icon name={icon} />
+      {badge ? <span className="badge-num">{badge > 99 ? '99+' : badge}</span> : null}
+    </button>
+  );
+}
+
+/** 뒤로 가기: 꺾쇠 + 글자 */
+export function BackButton({ label = '뒤로', onClick }: { label?: string; onClick: () => void }) {
+  return (
+    <button type="button" className="tint-btn back" onClick={onClick}>
+      <Icon name="left" size={24} weight={2.2} />
+      <span>{label}</span>
+    </button>
+  );
+}
+
+/** 탭 화면 오른쪽 위 끝에 늘 같은 자리 */
+export function SettingsButton() {
+  return <IconBtn icon="gear" label="설정" onClick={() => go('/settings')} />;
+}
+
+/** 아래에서 올라오는 창 (애플 시트처럼 위에 취소·완료) */
+export function Sheet({
+  title,
+  onClose,
+  left,
+  right,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  left?: ReactNode;
+  right?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <Nav left={left ?? <TintButton onClick={onClose}>닫기</TintButton>} title={title} right={right} />
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+}: {
+  value: T;
+  options: Array<{ value: T; label: string; disabled?: boolean }>;
+  onChange: (v: T) => void;
+  label: string;
+}) {
+  return (
+    <div className="segmented" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          disabled={o.disabled}
+          className={value === o.value ? 'on' : ''}
+          onClick={() => onChange(o.value)}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return <input type="checkbox" role="switch" className="switch" aria-label={label} checked={checked} onChange={(e) => onChange(e.target.checked)} />;
+}
+
+export function Dot({ color, small = false }: { color: ColorName; small?: boolean }) {
+  return <span className={`dot c-${color} ${small ? 'small' : ''}`} aria-hidden="true" />;
+}
+
+export const OWNER_LABEL: Record<Who, string> = { both: '함께', husband: '남편', wife: '아내' };
+
+/** 사람 동그라미: 남편 파랑, 아내 분홍 */
+export function Avatar({ role, name }: { role: 'husband' | 'wife' | null; name: string }) {
+  return (
+    <span className={`avatar ${role === 'wife' ? 'c-pink' : role === 'husband' ? 'c-blue' : 'c-gray'}`} aria-hidden="true">
+      {name.slice(0, 1) || '?'}
+    </span>
+  );
+}

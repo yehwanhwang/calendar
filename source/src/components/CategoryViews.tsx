@@ -1,0 +1,232 @@
+import { useState } from 'react';
+import { go, useStore } from '../store';
+import type { Category, ColorName, Who } from '../lib/types';
+import { COLORS } from '../lib/types';
+import { newId } from '../lib/dates';
+import { Dot, Icon, OWNER_LABEL, Segmented, Sheet, Switch, TintButton } from './ui';
+
+const COLOR_LABEL: Record<ColorName, string> = {
+  red: '빨강',
+  orange: '주황',
+  yellow: '노랑',
+  green: '초록',
+  mint: '민트',
+  teal: '청록',
+  blue: '파랑',
+  indigo: '남색',
+  purple: '보라',
+  pink: '분홍',
+  brown: '갈색',
+  gray: '회색',
+};
+
+function catSub(c: Category): string {
+  const parts = [c.kind === 'todo' ? '할 일 목록' : OWNER_LABEL[c.owner]];
+  if (!c.notify) parts.push('알림 끔');
+  return parts.join(' · ');
+}
+
+/** 달력에 보일 카테고리 고르기 (나에게만 적용) */
+export function CategoryFilterSheet({ onClose }: { onClose: () => void }) {
+  const { categories, hidden, toggleHidden } = useStore();
+  return (
+    <Sheet title="카테고리" onClose={onClose} left={<span />} right={<TintButton bold onClick={onClose}>완료</TintButton>}>
+      <div className="group-wrap">
+        <div className="group">
+          {categories.map((c) => {
+            const on = !hidden.has(c.id);
+            return (
+              <button key={c.id} type="button" className={`row c-${c.color}`} role="checkbox" aria-checked={on} onClick={() => void toggleHidden(c.id)}>
+                <span className={`cat-check ${on ? 'on' : ''}`} aria-hidden="true">
+                  {on && <Icon name="check" size={13} weight={2.8} />}
+                </span>
+                <span className="k">{c.name}</span>
+                <span className="v">{catSub(c)}</span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="group-foot">끈 카테고리는 내 달력에서만 가려져요. 상대 달력에는 그대로 보여요.</p>
+        <div className="group">
+          <button
+            type="button"
+            className="row blue"
+            onClick={() => {
+              onClose();
+              go('/settings');
+            }}
+          >
+            카테고리 편집
+          </button>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+/** 일정 편집에서 카테고리 고르기 */
+export function CategoryPickerSheet({ value, onPick, onClose }: { value: string | null; onPick: (c: Category) => void; onClose: () => void }) {
+  const { categories, canWriteTodo } = useStore();
+  const list = categories.filter((c) => c.kind !== 'todo' || canWriteTodo);
+  return (
+    <Sheet title="카테고리" onClose={onClose}>
+      <div className="group-wrap">
+        <div className="group">
+          {list.map((c) => (
+            <button key={c.id} type="button" className={`row c-${c.color}`} role="radio" aria-checked={c.id === value} onClick={() => onPick(c)}>
+              <Dot color={c.color} />
+              <span className="k">{c.name}</span>
+              <span className="v">{catSub(c)}</span>
+              <span className="check-mark">{c.id === value && <Icon name="check" size={18} weight={2.4} />}</span>
+            </button>
+          ))}
+        </div>
+        <p className="group-foot">'할 일 목록' 카테고리를 고르면 그날의 체크리스트로 적혀요.</p>
+      </div>
+    </Sheet>
+  );
+}
+
+export function blankCategory(sort: number): Category {
+  return { id: newId(), name: '', color: 'blue', owner: 'both', kind: 'event', notify: true, sort };
+}
+
+/** 카테고리 이름·색·누구·알림 고치기 */
+export function CategoryEditorSheet({ category, onClose }: { category: Category; onClose: () => void }) {
+  const { categories, events, repo, reload, showToast, confirm } = useStore();
+  const isNew = !categories.some((c) => c.id === category.id);
+  const [c, setC] = useState<Category>(category);
+  const [busy, setBusy] = useState(false);
+  const otherTodo = categories.find((x) => x.kind === 'todo' && x.id !== c.id);
+  const others = categories.filter((x) => x.id !== c.id && x.kind === 'event');
+  const set = (p: Partial<Category>) => setC((x) => ({ ...x, ...p }));
+
+  const save = async () => {
+    const name = c.name.trim();
+    if (!name) {
+      showToast('이름을 적어 주세요.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await repo.saveCategory({ ...c, name });
+      await reload('categories');
+      onClose();
+    } catch (e) {
+      showToast((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    const to = others.find((x) => x.owner === 'both') ?? others[0];
+    if (!to) return;
+    const n = events.filter((e) => e.categoryId === c.id).length;
+    const msg = n ? `'${c.name}'을 지울까요? 일정 ${n}개는 '${to.name}'로 옮겨져요.` : `'${c.name}'을 지울까요?`;
+    if (!(await confirm(msg))) return;
+    setBusy(true);
+    try {
+      await repo.deleteCategory(c.id, to.id);
+      await reload();
+      onClose();
+    } catch (e) {
+      showToast((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet
+      title={isNew ? '새 카테고리' : '카테고리 편집'}
+      onClose={onClose}
+      left={<TintButton onClick={onClose}>취소</TintButton>}
+      right={
+        <TintButton bold disabled={busy || !c.name.trim()} onClick={save}>
+          {isNew ? '추가' : '완료'}
+        </TintButton>
+      }
+    >
+      <div className="group-wrap">
+        <div className="group">
+          <label className="row">
+            <Dot color={c.color} />
+            <input value={c.name} placeholder="이름 (예: 운동, 출근)" autoFocus={isNew} aria-label="카테고리 이름" onChange={(e) => set({ name: e.target.value })} />
+          </label>
+        </div>
+
+        <p className="group-label">색</p>
+        <div className="group">
+          <div className="palette" role="radiogroup" aria-label="색">
+            {COLORS.map((color: ColorName) => (
+              <button
+                key={color}
+                type="button"
+                role="radio"
+                aria-checked={c.color === color}
+                aria-label={COLOR_LABEL[color]}
+                className={`c-${color} ${c.color === color ? 'on' : ''}`}
+                onClick={() => set({ color })}
+              >
+                {c.color === color && <Icon name="check" size={16} weight={2.8} />}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <p className="group-label">누구 일정</p>
+        <div className="group">
+          <div className="row-block">
+            <Segmented<Who>
+              label="누구 일정"
+              value={c.owner}
+              onChange={(owner) => set({ owner })}
+              options={[
+                { value: 'both', label: '함께' },
+                { value: 'husband', label: '남편' },
+                { value: 'wife', label: '아내' },
+              ]}
+            />
+          </div>
+        </div>
+        <p className="group-foot">누구의 일정인지 나눠요. 할 일 목록은 여기서 고른 사람만 적고 체크해요.</p>
+
+        <p className="group-label">모양</p>
+        <div className="group">
+          <div className="row-block">
+            <Segmented
+              label="모양"
+              value={c.kind}
+              onChange={(kind) => set(kind === 'todo' ? { kind, notify: false } : { kind })}
+              options={[
+                { value: 'event', label: '일정' },
+                { value: 'todo', label: '할 일 목록', disabled: Boolean(otherTodo) },
+              ]}
+            />
+          </div>
+        </div>
+        <p className="group-foot">
+          {otherTodo
+            ? `할 일 목록은 '${otherTodo.name}' 하나만 쓸 수 있어요.`
+            : '할 일 목록은 날짜마다 체크리스트로 적고, 달력에는 막대 대신 작은 체크 표시로 보여요.'}
+        </p>
+
+        <div className="group">
+          <label className="row">
+            <span className="k">상대에게 알림</span>
+            <Switch label="상대에게 알림" checked={c.notify} onChange={(notify) => set({ notify })} />
+          </label>
+        </div>
+        <p className="group-foot">끄면 이 카테고리 일정은 상대에게 푸시 알림이 가지 않고 알림 탭에도 남지 않아요. 출근·운동처럼 늘 반복되는 일정에 좋아요.</p>
+
+        {!isNew && others.length > 0 && (
+          <div className="group">
+            <button type="button" className="row tint" disabled={busy} onClick={remove}>
+              카테고리 삭제
+            </button>
+          </div>
+        )}
+      </div>
+    </Sheet>
+  );
+}

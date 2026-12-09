@@ -1,0 +1,84 @@
+// 내 컴퓨터에서 돌려 보기: 화면(dist)과 서버 규칙(server/core.js, 메모리 저장)을 한 주소에서.
+// 카카오 대신 테스트 사용자를 고르는 화면이 뜬다. 끄면 데이터도 사라진다.
+//   node scripts/dev-server.mjs [포트] [화면 폴더]
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { createApp } from '../server/core.js';
+import { memoryStore } from '../server/store-memory.js';
+
+const port = Number(process.argv[2] || 8787);
+const root = path.resolve(process.argv[3] || 'dist');
+const site = `http://localhost:${port}/`;
+const db = { rev: 0, tables: {} };
+const props = { KAKAO_REST_KEY: 'DEV', SITE_URL: site };
+const pushes = [];
+
+const fakeFetch = (r) => {
+  if (r.url === 'https://kauth.kakao.com/oauth/token') return { code: 200, text: JSON.stringify({ access_token: `at-${r.payload.code}` }) };
+  // 앱 로그인(카카오 SDK 토큰) 흉내: 앱 ID 는 실제 캘린더 앱과 같게
+  if (r.url === 'https://kapi.kakao.com/v1/user/access_token_info') return { code: 200, text: JSON.stringify({ id: 1, app_id: 1683142 }) };
+  if (r.url === 'https://kapi.kakao.com/v2/user/me') {
+    const n = r.headers.Authorization.replace('Bearer at-u', '');
+    return { code: 200, text: JSON.stringify({ id: 1000 + Number(n), kakao_account: { profile: { nickname: ['', '예환', '수진'][n] || `사용자${n}` } } }) };
+  }
+  return { code: 404, text: '' };
+};
+
+const env = () => ({
+  store: memoryStore(db),
+  lock: (fn) => fn(),
+  now: () => Date.now(),
+  random: (n) => crypto.randomBytes(n),
+  prop: (k) => props[k] ?? null,
+  fetch: fakeFetch,
+  fetchAll: (reqs) => reqs.map((r) => (pushes.push(r), { code: 201 })),
+  // 앱 알림(FCM) 흉내: 실제로 보내지 않고 /__pushes 에 쌓는다
+  fcmAccess: () => ({ accessToken: 'dev-fcm', projectId: 'dev-project' }),
+  log: (m) => console.log('[server]', m),
+});
+
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const slow = process.argv.includes('--slow');
+
+http
+  .createServer((req, res) => {
+    const u = new URL(req.url, site);
+    if (req.method === 'POST' && u.pathname === '/api') {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        const out = JSON.stringify(createApp(env()).handle(JSON.parse(body)));
+        setTimeout(() => {
+          res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+          res.end(out);
+        }, slow ? 1200 : 0);
+      });
+      return;
+    }
+    if (u.pathname === '/fake-kakao') {
+      const back = (n) => `${u.searchParams.get('redirect_uri')}?code=u${n}&state=${encodeURIComponent(u.searchParams.get('state'))}`;
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><meta name=viewport content="width=device-width"><h3>카카오 대신</h3><p><a id=u1 href="${back(1)}">예환으로 로그인</a></p><p><a id=u2 href="${back(2)}">수진으로 로그인</a></p><p><a id=u3 href="${back(3)}">세 번째 사람</a></p>`);
+      return;
+    }
+    if (u.pathname === '/config.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript' });
+      res.end(`window.APP_CONFIG = { apiUrl: '/api', kakaoRestKey: 'DEV', kakaoAuthUrl: '/fake-kakao' };`);
+      return;
+    }
+    if (u.pathname === '/__pushes') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(u.searchParams.has('full') ? pushes.map((p) => ({ url: p.url, payload: p.payload })) : pushes.map((p) => p.url)));
+      return;
+    }
+    const f = path.join(root, u.pathname === '/' ? 'index.html' : u.pathname);
+    if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) {
+      res.writeHead(404);
+      return res.end();
+    }
+    res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' });
+    fs.createReadStream(f).pipe(res);
+  })
+  .listen(port, () => console.log(`http://localhost:${port}/`));

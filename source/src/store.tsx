@@ -1,0 +1,418 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { Activity, CalEvent, Category, Comment, Member, Memo } from './lib/types';
+import type { AuthUser, Repo, Table } from './lib/repo';
+import { isDemo } from './lib/config';
+import { localRepo } from './lib/localRepo';
+import { sheetRepo } from './lib/sheetRepo';
+import { loadHolidaysForYears } from './lib/holidays';
+import { newId } from './lib/dates';
+
+export const repo: Repo = isDemo ? localRepo : sheetRepo;
+
+type Phase = 'loading' | 'signed-out' | 'joining' | 'ready';
+
+const FALLBACK: Category = { id: '', name: '카테고리 없음', color: 'gray', owner: 'both', kind: 'event', notify: true, sort: 99 };
+
+interface StoreValue {
+  repo: Repo;
+  phase: Phase;
+  user: AuthUser | null;
+  me: Member | null;
+  partner: Member | null;
+  members: Member[];
+  categories: Category[];
+  events: CalEvent[];
+  memos: Memo[];
+  activity: Activity[];
+  /** 내가 아직 안 본 상대의 변경 수 */
+  unread: number;
+  markActivitySeen(): void;
+  holidays: Record<string, string[]>;
+  /** 테이블별로 바뀔 때마다 1씩 올라간다 — 일정 방이 댓글을 다시 읽을 때 쓴다 */
+  versions: Record<Table, number>;
+  toast: string | null;
+  showToast(msg: string): void;
+  ask: { message: string; ok: string; resolve: (v: boolean) => void } | null;
+  confirm(message: string, ok?: string): Promise<boolean>;
+  refreshAuth(): Promise<void>;
+  reload(t?: Table): Promise<void>;
+  ensureHolidays(years: number[]): void;
+  nameOf(userId: string | null | undefined): string;
+  catOf(e: CalEvent | null | undefined): Category;
+  hidden: Set<string>;
+  toggleHidden(categoryId: string): Promise<void>;
+  /** 내가 할 일 목록을 쓰는 사람인지 (할 일 카테고리의 주인) */
+  todoCategory: Category | null;
+  canWriteTodo: boolean;
+  saveEvent(e: CalEvent, isNew: boolean): Promise<CalEvent>;
+  deleteEvent(e: CalEvent): Promise<void>;
+  addComment(e: CalEvent, body: string): Promise<Comment>;
+  addTodo(date: string, text: string): Promise<void>;
+  defaultCategoryId(): string | null;
+}
+
+const Ctx = createContext<StoreValue | null>(null);
+
+const zero: Record<Table, number> = { events: 0, comments: 0, reactions: 0, memos: 0, members: 0, categories: 0, activity: 0 };
+
+export function withNim(name: string): string {
+  return name.endsWith('님') ? name : `${name}님`;
+}
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [phase, setPhase] = useState<Phase>('loading');
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [events, setEvents] = useState<CalEvent[]>([]);
+  const [memos, setMemos] = useState<Memo[]>([]);
+  const [activity, setActivity] = useState<Activity[]>([]);
+  const [holidays, setHolidays] = useState<Record<string, string[]>>({});
+  const [versions, setVersions] = useState(zero);
+  const [toast, setToast] = useState<string | null>(null);
+  const [ask, setAsk] = useState<StoreValue['ask']>(null);
+  const loadedYears = useRef(new Set<number>());
+  const toastTimer = useRef<number | undefined>(undefined);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  // 브라우저 기본 확인 창 대신 앱 안의 창 (미리보기 화면에서도 동작하게)
+  const confirm = useCallback(
+    (message: string, ok = '지우기') =>
+      new Promise<boolean>((resolve) => {
+        setAsk({
+          message,
+          ok,
+          resolve: (v: boolean) => {
+            setAsk(null);
+            resolve(v);
+          },
+        });
+      }),
+    [],
+  );
+
+  const reload = useCallback(
+    async (t?: Table) => {
+      try {
+        if (!t || t === 'events') setEvents(await repo.listEvents());
+        if (!t || t === 'memos') setMemos(await repo.listMemos());
+        if (!t || t === 'members') setMembers(await repo.listMembers());
+        if (!t || t === 'categories') setCategories(await repo.listCategories());
+        if (!t || t === 'activity') setActivity(await repo.listActivity());
+        if (t) setVersions((v) => ({ ...v, [t]: v[t] + 1 }));
+      } catch (e) {
+        showToast((e as Error).message);
+      }
+    },
+    [showToast],
+  );
+
+  const refreshAuth = useCallback(async () => {
+    let u: AuthUser | null = null;
+    try {
+      u = await repo.currentUser();
+    } catch (e) {
+      showToast((e as Error).message);
+    }
+    setUser(u);
+    if (!u) {
+      setPhase('signed-out');
+      return;
+    }
+    try {
+      const list = await repo.listMembers();
+      setMembers(list);
+      if (!list.some((m) => m.userId === u.id)) {
+        setPhase('joining');
+        return;
+      }
+      await reload();
+      setPhase('ready');
+    } catch (e) {
+      showToast((e as Error).message);
+      setPhase('joining');
+    }
+  }, [reload, showToast]);
+
+  useEffect(() => {
+    void refreshAuth();
+    const offErr = repo.onError?.((msg) => showToast(msg));
+    const offAuth = repo.onAuthChange(() => void refreshAuth());
+    return () => {
+      offErr?.();
+      offAuth();
+    };
+  }, [refreshAuth, showToast]);
+
+  useEffect(() => {
+    if (phase !== 'ready') return;
+    return repo.subscribe((t) => {
+      if (t === 'comments' || t === 'reactions') setVersions((v) => ({ ...v, [t]: v[t] + 1 }));
+      else void reload(t);
+    });
+  }, [phase, reload]);
+
+  const ensureHolidays = useCallback((years: number[]) => {
+    const missing = years.filter((y) => !loadedYears.current.has(y));
+    if (missing.length === 0) return;
+    missing.forEach((y) => loadedYears.current.add(y));
+    void loadHolidaysForYears(missing).then((h) => setHolidays((prev) => ({ ...prev, ...h })));
+  }, []);
+
+  const me = useMemo(() => members.find((m) => m.userId === user?.id) ?? null, [members, user]);
+  const partner = useMemo(() => members.find((m) => m.userId !== user?.id) ?? null, [members, user]);
+  const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+  const hidden = useMemo(() => new Set(me?.prefs.hidden ?? []), [me]);
+  const todoCategory = useMemo(() => categories.find((c) => c.kind === 'todo') ?? null, [categories]);
+  const canWriteTodo = Boolean(todoCategory && me && (todoCategory.owner === 'both' || todoCategory.owner === me.role));
+  const unread = useMemo(() => {
+    if (!me) return 0;
+    const seen = me.prefs.seenAt ?? '';
+    return activity.filter((a) => a.actorId !== me.userId && a.createdAt > seen).length;
+  }, [activity, me]);
+
+  const markActivitySeen = useCallback(() => {
+    if (!me) return;
+    const latest = activity[0]?.createdAt ?? '';
+    // 이미 다 본 상태면 저장하지 않는다
+    if (!latest || (me.prefs.seenAt ?? '') >= latest) return;
+    const prefs = { ...me.prefs, seenAt: new Date(Math.max(Date.now(), Date.parse(latest))).toISOString() };
+    setMembers((list) => list.map((m) => (m.userId === me.userId ? { ...m, prefs } : m)));
+    void repo.savePrefs(prefs).catch((e) => showToast((e as Error).message));
+  }, [me, activity, showToast]);
+
+  const nameOf = useCallback(
+    (userId: string | null | undefined) => members.find((m) => m.userId === userId)?.name ?? '',
+    [members],
+  );
+
+  const catOf = useCallback((e: CalEvent | null | undefined) => (e?.categoryId && catMap.get(e.categoryId)) || FALLBACK, [catMap]);
+
+  const defaultCategoryId = useCallback(
+    () => (categories.find((c) => c.kind === 'event' && c.owner === 'both') ?? categories.find((c) => c.kind === 'event'))?.id ?? null,
+    [categories],
+  );
+
+  const toggleHidden = useCallback(
+    async (categoryId: string) => {
+      if (!me) return;
+      const next = new Set(hidden);
+      if (next.has(categoryId)) next.delete(categoryId);
+      else next.add(categoryId);
+      const prefs = { ...me.prefs, hidden: Array.from(next) };
+      setMembers((list) => list.map((m) => (m.userId === me.userId ? { ...m, prefs } : m)));
+      try {
+        await repo.savePrefs(prefs);
+      } catch (e) {
+        showToast((e as Error).message);
+      }
+    },
+    [me, hidden, showToast],
+  );
+
+  const saveEvent = useCallback(
+    async (e: CalEvent, _isNew: boolean) => {
+      const saved = await repo.saveEvent(e);
+      setEvents((list) => {
+        const i = list.findIndex((x) => x.id === saved.id);
+        if (i < 0) return [...list, saved];
+        const next = list.slice();
+        next[i] = saved;
+        return next;
+      });
+      return saved;
+    },
+    [],
+  );
+
+  const deleteEvent = useCallback(
+    async (e: CalEvent) => {
+      await repo.deleteEvent(e.id);
+      setEvents((list) => list.filter((x) => x.id !== e.id));
+    },
+    [],
+  );
+
+  const addComment = useCallback(
+    async (e: CalEvent, body: string) => {
+      const c = await repo.addComment(e.id, body);
+      setVersions((v) => ({ ...v, comments: v.comments + 1 }));
+      return c;
+    },
+    [],
+  );
+
+  /** 그날의 할 일 목록에 한 줄 더한다 (없으면 만든다) */
+  const addTodo = useCallback(
+    async (date: string, text: string) => {
+      if (!todoCategory) return;
+      const item = { id: newId(), text, done: false, doneBy: null };
+      const existing = events.find((e) => e.categoryId === todoCategory.id && e.startDate === date);
+      if (existing) {
+        await saveEvent({ ...existing, checklist: [...existing.checklist, item] }, false);
+        return;
+      }
+      const now = new Date().toISOString();
+      await saveEvent(
+        {
+          id: newId(),
+          title: '할 일',
+          categoryId: todoCategory.id,
+          startDate: date,
+          endDate: date,
+          startTime: null,
+          endTime: null,
+          repeat: 'none',
+          repeatDays: [],
+          lunarMonth: null,
+          lunarDay: null,
+          lunarLeap: false,
+          isAnniversary: false,
+          memo: '',
+          checklist: [item],
+          sourceUid: null,
+          createdBy: null,
+          updatedBy: null,
+          createdAt: now,
+          updatedAt: now,
+        },
+        true,
+      );
+    },
+    [events, saveEvent, todoCategory],
+  );
+
+  const value: StoreValue = {
+    repo,
+    phase,
+    user,
+    me,
+    partner,
+    members,
+    categories,
+    events,
+    memos,
+    activity,
+    unread,
+    markActivitySeen,
+    holidays,
+    versions,
+    toast,
+    showToast,
+    ask,
+    confirm,
+    refreshAuth,
+    reload,
+    ensureHolidays,
+    nameOf,
+    catOf,
+    hidden,
+    toggleHidden,
+    todoCategory,
+    canWriteTodo,
+    saveEvent,
+    deleteEvent,
+    addComment,
+    addTodo,
+    defaultCategoryId,
+  };
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useStore(): StoreValue {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('StoreProvider 안에서 써야 해요');
+  return v;
+}
+
+// ---- 해시 주소로 화면 이동 ----
+export interface Route {
+  path: string;
+  parts: string[];
+  query: URLSearchParams;
+}
+
+function readRoute(): Route {
+  const raw = window.location.hash.replace(/^#/, '') || '/';
+  const [path, qs] = raw.split('?');
+  return { path, parts: path.split('/').filter(Boolean), query: new URLSearchParams(qs ?? '') };
+}
+
+export function useRoute(): Route {
+  const [route, setRoute] = useState(readRoute);
+  useEffect(() => {
+    const on = () => setRoute(readRoute());
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  return route;
+}
+
+// 앱 안에서 몇 번째 화면인지 기록에 적어 둔다.
+// 폰의 뒤로 가기(스와이프·버튼)로 돌아가도 맞게 세어지고, 뒤로 갈 곳이 없으면 대신 갈 화면으로 보낸다.
+function readIdx(state: unknown): number {
+  const v = (state as { idx?: unknown } | null)?.idx;
+  return typeof v === 'number' && v >= 0 ? v : 0;
+}
+
+let idx = typeof window !== 'undefined' ? readIdx(window.history.state) : 0;
+
+if (typeof window !== 'undefined') {
+  try {
+    window.history.replaceState({ ...(window.history.state ?? {}), idx }, '');
+  } catch {
+    /* 기록을 못 쓰는 창이면 세지 않고 간다 */
+  }
+  window.addEventListener('popstate', (e) => {
+    idx = readIdx(e.state);
+  });
+}
+
+export function go(path: string, replace = false) {
+  const url = `${window.location.pathname}${window.location.search}#${path}`;
+  try {
+    if (replace) {
+      window.history.replaceState({ idx }, '', url);
+    } else {
+      window.history.pushState({ idx: idx + 1 }, '', url);
+      idx += 1;
+    }
+  } catch {
+    // 기록을 못 쓰는 창(일부 미리보기)에서는 주소의 # 뒤만 바꾼다
+    if (replace) window.location.replace(`#${path}`);
+    else window.location.hash = path;
+    return;
+  }
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+}
+
+export function back(fallback = '/') {
+  if (idx > 0) window.history.back();
+  else go(fallback, true);
+}
+
+// 일정을 추가하고 달력으로 돌아갈 때 그 날짜를 골라 둔다
+let pendingDate: string | null = null;
+
+export function returnToCalendar(date: string) {
+  pendingDate = date;
+  back('/');
+}
+
+/** 앱 안에서 들어온 만큼 한 번에 되돌아가 첫 화면(달력)으로 */
+export function goHome(date?: string) {
+  pendingDate = date ?? null;
+  if (idx > 0) window.history.go(-idx);
+  else go('/', true);
+}
+
+export function takePendingDate(): string | null {
+  const d = pendingDate;
+  pendingDate = null;
+  return d;
+}

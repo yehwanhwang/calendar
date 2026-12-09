@@ -1,0 +1,32 @@
+// 테스트와 개발 서버용 저장소: 시트 대신 메모리에 둔다 (규칙은 같은 core.js).
+export function memoryStore(db = { rev: 0, tables: {} }) {
+  let writeRev = null;
+  const t = (name) => {
+    if (!db.tables[name]) db.tables[name] = new Map();
+    return db.tables[name];
+  };
+  const nextRev = () => {
+    if (writeRev == null) writeRev = db.rev + 1;
+    return writeRev;
+  };
+  return {
+    db,
+    rows: (name) => [...t(name).values()].map((r) => ({ ...r, data: r.data == null ? null : JSON.parse(JSON.stringify(r.data)) })),
+    get: (name, id) => {
+      const r = t(name).get(id);
+      return r ? { ...r, data: r.data == null ? null : JSON.parse(JSON.stringify(r.data)) } : null;
+    },
+    put(name, id, data) {
+      t(name).set(id, { id, rev: nextRev(), deleted: false, data: JSON.parse(JSON.stringify(data)) });
+    },
+    remove(name, id) {
+      if (!t(name).has(id)) return;
+      t(name).set(id, { id, rev: nextRev(), deleted: true, data: null });
+    },
+    rev: () => db.rev,
+    flush() {
+      if (writeRev != null) db.rev = writeRev;
+      writeRev = null;
+    },
+  };
+}
