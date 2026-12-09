@@ -82,7 +82,12 @@ jobs:
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee -a ../build.log
+          # 메이븐 저장소가 잠깐 안 될 때가 있어 세 번까지 다시 해 본다
+          for i in 1 2 3; do
+            ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee -a ../build.log && exit 0
+            echo "빌드 실패, 30초 뒤 다시 ($i/3)" | tee -a ../build.log; sleep 30
+          done
+          exit 1
 
       - name: 릴리스에 올리기
         if: steps.key.outputs.mode == 'release'
