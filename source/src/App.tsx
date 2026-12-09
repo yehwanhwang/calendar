@@ -13,7 +13,7 @@ import { JoinView, LoginView } from './components/AuthViews';
 import { Icon, type IconName } from './components/ui';
 import { parts, todayKST } from './lib/dates';
 import { enablePush, registerServiceWorker } from './lib/push';
-import { isNativeApp, minimizeApp, onBackButton, onNotificationTap } from './lib/native';
+import { APK_URL, isNativeApp, minimizeApp, needsAppUpdate, onBackButton, onNotificationTap } from './lib/native';
 import { closeTop, useBackClose } from './lib/backstack';
 import { isDemo } from './lib/config';
 import { isAndroid, leaveInApp, openWays, stayInApp, waysOut } from './lib/device';
@@ -99,6 +99,27 @@ function Shell() {
 
   useBackClose(Boolean(ask), () => ask?.resolve(false));
 
+  // 옛 앱(뒤로 버튼을 누르면 어느 화면에서든 앱이 꺼짐)이면 하루 한 번 새 버전을 권한다
+  const { confirm } = useStore();
+  const signedIn = phase === 'ready';
+  useEffect(() => {
+    if (!signedIn || !needsAppUpdate()) return;
+    const key = 'app-update-asked';
+    const today = todayKST();
+    try {
+      if (localStorage.getItem(key) === today) return;
+      localStorage.setItem(key, today);
+    } catch {
+      /* 저장이 안 돼도 묻기만 한다 */
+    }
+    const t = window.setTimeout(() => {
+      void confirm('앱 새 버전이 나왔어요. 받아서 설치하면 뒤로 버튼이 앱을 끄지 않고 앞 화면으로 돌아가요.', '받기', false).then((ok) => {
+        if (ok) window.location.href = APK_URL;
+      });
+    }, 800);
+    return () => window.clearTimeout(t);
+  }, [signedIn, confirm]);
+
   // 앱: 로그인해 들어오면 알림을 알아서 켠다 (처음 한 번은 안드로이드가 허용할지 묻는다)
   const { repo } = useStore();
   const ready = phase !== 'loading' && phase !== 'signed-out' && phase !== 'joining';
@@ -124,7 +145,7 @@ function Shell() {
               <button type="button" onClick={() => ask.resolve(false)}>
                 취소
               </button>
-              <button type="button" className="destructive" autoFocus onClick={() => ask.resolve(true)}>
+              <button type="button" className={ask.danger ? 'destructive' : 'strong'} autoFocus onClick={() => ask.resolve(true)}>
                 {ask.ok}
               </button>
             </div>
