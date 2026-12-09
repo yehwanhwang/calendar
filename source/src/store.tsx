@@ -391,6 +391,9 @@ export function go(path: string, replace = false) {
   window.dispatchEvent(new HashChangeEvent('hashchange'));
 }
 
+/** 앱 안에서 앞 화면이 있나 */
+export const canGoBack = () => idx > 0;
+
 export function back(fallback = '/') {
   if (idx > 0) window.history.back();
   else go(fallback, true);

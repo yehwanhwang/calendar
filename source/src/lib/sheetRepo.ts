@@ -15,6 +15,7 @@ import { newId } from './dates';
 const SESSION_KEY = 'couple.session';
 const STATE_KEY = 'couple.login';
 const CACHE_KEY = 'couple.cache.v1';
+const VAPID_KEY = 'couple.vapid';
 const POLL_MS = 20000;
 
 export class ApiError extends Error {
@@ -309,6 +310,19 @@ function remove(t: Synced, id: string) {
   emit(t);
 }
 
+/** 사본으로 먼저 연 뒤 서버에 로그인·멤버 상태를 확인한다. 로그인이 끝났으면 rpc 가 알아서 로그인 화면으로 보낸다. */
+async function checkMeLater() {
+  try {
+    const info = await rpc<{ member: Member | null; taken: Role[]; vapidPublicKey: string | null }>('me');
+    const wasMember = !!meInfo?.member;
+    meInfo = info;
+    if (info.vapidPublicKey) local.set(VAPID_KEY, info.vapidPublicKey);
+    if (wasMember && !info.member) authListeners.forEach((fn) => fn());
+  } catch {
+    /* 인터넷이 없으면 사본으로 계속 본다 */
+  }
+}
+
 // ---- 폴링 ----
 let pollTimer: number | undefined;
 function startPolling() {
@@ -339,8 +353,17 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
       await finishLoginIfRedirected();
     }
     if (!session) return null;
+    // 이 기기에 사본이 있으면 서버(1~3초)를 기다리지 않고 바로 연다. 확인은 뒤에서 한다.
+    const saved = readCache(session.user.id);
+    const savedMember = saved?.members[session.user.id];
+    if (saved && savedMember && !meInfo) {
+      meInfo = { member: savedMember, taken: values(saved.members).map((m) => m.role), vapidPublicKey: local.get(VAPID_KEY) };
+      void checkMeLater();
+      return { id: session.user.id, email: null, name: session.user.name || null };
+    }
     try {
       meInfo = await rpc<{ member: Member | null; taken: Role[]; vapidPublicKey: string | null }>('me');
+      if (meInfo.vapidPublicKey) local.set(VAPID_KEY, meInfo.vapidPublicKey);
     } catch (e) {
       if (!(e instanceof ApiError) || e.code !== 'network' || !readCache(session.user.id)) throw e;
       // 인터넷이 없어도 마지막으로 본 사본으로 연다

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { go } from '../store';
+import { useBackClose } from '../lib/backstack';
 import type { ColorName, Who } from '../lib/types';
 
 // SF Symbols 느낌의 선 아이콘
@@ -63,6 +64,7 @@ const paths = {
       <path d="M8.5 14a4 4 0 0 0 7 0M9.5 9.5h0M14.5 9.5h0" />
     </>
   ),
+  layers: <path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8zM3.5 12l8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5" />,
   pencil: <path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" />,
 } satisfies Record<string, ReactNode>;
 
@@ -143,6 +145,7 @@ export function Sheet({
   right?: ReactNode;
   children: ReactNode;
 }) {
+  useBackClose(true, onClose);
   return (
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
