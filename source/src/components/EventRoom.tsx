@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useBackClose } from '../lib/backstack';
 import { SHOW_PHOTOS } from '../lib/features';
 import { back, go, useStore } from '../store';
 import type { Comment } from '../lib/types';
@@ -16,6 +17,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [picker, setPicker] = useState<string | null>(null);
+  useBackClose(picker !== null, () => setPicker(null));
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const firstLoad = useRef(true);

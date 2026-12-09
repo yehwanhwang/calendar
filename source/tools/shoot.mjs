@@ -12,6 +12,8 @@ await page.reload({ waitUntil: 'networkidle0' });
 await wait();
 await shot('01-calendar');
 if (dark) {
+  await page.click('.sheet-grip .grip-text');
+  await wait(400);
   await clickText('.ev-row', '팀 회식');
   await shot('03-room');
   await go('/activity');
@@ -24,13 +26,14 @@ if (dark) {
   await shot('01-calendar-full', true);
   const brunchDay = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('couple-calendar-demo-v3')); return d.events.find((e) => e.title === '성수동 브런치').startDate; });
   await page.click(`[data-date="${brunchDay}"]`).catch(() => {});
+  await page.click(`[data-date="${brunchDay}"]`).catch(() => {}); // 한 번 더 누르면 그날 목록이 펼쳐진다
   await shot('02-day-selected');
   await clickText('.ev-row', '성수동 브런치');
   await shot('03-room');
   await page.click('.bubble');
   await shot('04-room-tapback');
   await go('/');
-  await page.click('[aria-label="일정 추가"]');
+  await page.click('[aria-label="이 날에 일정 추가"]');
   await wait();
   await shot('05-editor-new');
   await page.type('.title-input', '성수');
@@ -51,7 +54,7 @@ if (dark) {
   await clickText('button.row', '운동');
   await shot('13-category-editor', true);
   await go('/');
-  await clickText('.tint-btn', '카테고리');
+  await page.click('[aria-label="카테고리"]'); await wait();
   await shot('14-category-filter');
   await go('/settings');
   await clickText('.segmented button', '아내로 보기');

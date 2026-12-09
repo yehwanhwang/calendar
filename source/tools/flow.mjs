@@ -12,7 +12,7 @@ await wait();
 
 // 탭 4개와 오른쪽 위 설정
 const tabs = await page.$$eval('.tabbar button', (b) => b.map((x) => x.innerText.replace(/\d+/g, '').trim()));
-check('아래 탭: 일정·앨범·알림·메모', tabs.join(',') === '일정,앨범,알림,메모', tabs.join(','));
+check('아래 탭: 일정·알림·메모 (앨범은 2단계까지 숨김)', tabs.join(',') === '일정,알림,메모', tabs.join(','));
 check('알림 배지 3 (안 본 아내 기록)', (await page.$eval('.tabbar .badge-num', (e) => e.textContent)) === '3');
 await page.click('[aria-label="설정"]');
 await wait();
@@ -25,7 +25,7 @@ await clickText('button.row', '카테고리');
 await clickText('.sheet button.row', '아내');
 await clickText('.nav .tint-btn', '추가');
 await wait(500);
-check('추가 후 달력으로, 그 날짜 선택', !page.url().includes('/new') && (await page.$eval('.agenda-head', (e) => e.textContent)).includes('12월 10일'));
+check('추가 후 달력으로, 그 날짜 선택', !page.url().includes('/new') && (await page.$eval('.grip-date', (e) => e.textContent)).includes('12월 10일'));
 check('그날 목록에 보임', (await page.$$eval('.ev-row', (r) => r.map((x) => x.textContent))).some((t) => t.includes('테스트 저녁') && t.includes('아내')));
 
 // 일정 방: 엔터로 보내기, Shift+엔터는 줄바꿈
@@ -68,6 +68,9 @@ await clickText('.nav .tint-btn', '완료');
 await wait(500);
 check('매주 여러 요일 반복', (await text()).includes('반복') && /매주 .*월.*수/.test(await text()), (await page.$eval('.detail-head', (e) => e.innerText)).replace(/\n/g, ' / '));
 await go('/?d=2026-12-10');
+check('날짜를 받아 열면 그날 목록이 펼쳐짐', !!(await page.$('.day-sheet.open')));
+await page.keyboard.press('Escape'); // 접으면 달력에 막대
+await wait(400);
 const bars = await page.$$eval('.bar', (els) => els.filter((e) => e.textContent.includes('테스트 저녁')).length);
 check('달력 막대가 여러 날에 (월·수·목)', bars >= 8, String(bars));
 
@@ -125,7 +128,7 @@ const t2 = await page.$eval('.ticker-item:last-child .t', (e) => e.textContent);
 check('기념일 한 줄이 4초 뒤 다음 것으로', t1 !== t2, `${t1} → ${t2}`);
 
 // 카테고리 가리기 (나에게만)
-await clickText('.nav .tint-btn', '카테고리');
+await page.click('[aria-label="카테고리"]'); await wait();
 await clickText('.sheet button.row', '운동');
 await clickText('.sheet .tint-btn', '완료');
 check('운동 가리면 헬스 막대 사라짐', !(await page.$$eval('.bar', (b) => b.map((x) => x.textContent))).includes('헬스'));

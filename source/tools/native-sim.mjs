@@ -27,6 +27,7 @@ function fakeNative(kakaoUser) {
     PluginHeaders: [
       { name: 'KakaoLogin', methods: [...m(['login', 'logout']), ...ev] },
       { name: 'AppInfo', methods: [...m(['get']), ...ev] },
+      { name: 'App', methods: [...m(['minimizeApp', 'exitApp']), ...ev] },
       { name: 'PushNotifications', methods: [...m(['checkPermissions', 'requestPermissions', 'register', 'createChannel', 'unregister']), ...ev] },
     ],
     nativePromise(plugin, method, options) {
@@ -122,6 +123,26 @@ await h.evaluate((u) => {
 }, url);
 await wait(1200);
 check('알림 누르면 그 일정 화면', h.url().includes('#/event/') && (await text(h)).includes('크리스마스 이브 저녁'), h.url());
+
+// 4-2) 뒤로 버튼: 앞 화면 → 펼친 그날 목록 접기 → 달력에서는 두 번 눌러야 나감
+const backBtn = () => h.evaluate(() => window.__native.fire('App', 'backButton', { canGoBack: false }));
+check('앱: 뒤로 버튼 듣기', (await h.evaluate(() => window.__native.calls)).includes('App.addListener:backButton'));
+await backBtn();
+await wait(600);
+check('뒤로 → 일정 화면에서 달력으로', !h.url().includes('#/event') && !!(await h.$('.month-grid')), h.url());
+const sel = await h.$eval('.day.selected', (e) => e.dataset.date);
+if (!(await h.$('.day-sheet.open'))) await h.click(`[data-date="${sel}"]`);
+await wait(400);
+check('같은 날을 다시 누르면 그날 목록 펼침', !!(await h.$('.day-sheet.open')));
+await backBtn();
+await wait(400);
+check('뒤로 → 펼친 목록 접힘(앱은 안 나감)', !(await h.$('.day-sheet.open')) && !(await h.evaluate(() => window.__native.calls)).includes('App.minimizeApp'));
+await backBtn();
+await wait(300);
+check('달력에서 뒤로 한 번 → 안내만', (await text(h)).includes('한 번 더 누르면 나가요') && !(await h.evaluate(() => window.__native.calls)).includes('App.minimizeApp'));
+await backBtn();
+await wait(300);
+check('두 번 → 앱을 뒤로 보냄', (await h.evaluate(() => window.__native.calls)).includes('App.minimizeApp'));
 
 // 5) 앱 설정: 버전·새 버전 받기
 await h.goto(base + '#/settings', { waitUntil: 'networkidle0' });

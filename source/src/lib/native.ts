@@ -89,6 +89,35 @@ export async function enableNativePush(save: (fcmToken: string) => Promise<void>
   }
 }
 
+interface AppPlugin {
+  addListener(event: 'backButton', cb: () => void): Promise<PluginListenerHandle>;
+  minimizeApp(): Promise<void>;
+  exitApp(): Promise<void>;
+}
+const AppPlugin = registerPlugin<AppPlugin>('App');
+
+/**
+ * 안드로이드 뒤로 버튼을 화면이 직접 다룬다(@capacitor/app 이 들어간 앱부터).
+ * 예전 앱에는 이 기능이 없어 조용히 넘어간다.
+ */
+export async function onBackButton(handler: () => void): Promise<void> {
+  if (!isNativeApp()) return;
+  try {
+    await AppPlugin.addListener('backButton', handler);
+  } catch {
+    /* 예전 앱 */
+  }
+}
+
+/** 앱을 끄지 않고 뒤로 보낸다(다시 열 때 바로 뜬다) */
+export async function minimizeApp(): Promise<void> {
+  try {
+    await AppPlugin.minimizeApp();
+  } catch {
+    await AppPlugin.exitApp().catch(() => undefined);
+  }
+}
+
 /** 알림을 눌러 앱이 열리면 그 일정으로 간다. data.url 은 './#/event/…' 꼴 */
 export async function onNotificationTap(open: (path: string) => void): Promise<void> {
   if (!(await appInfo()).pushReady) return;

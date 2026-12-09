@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SHOW_PHOTOS } from './lib/features';
-import { StoreProvider, go, takePendingDate, useRoute, useStore } from './store';
-import { CalendarView, type CalCursor } from './components/CalendarView';
+import { StoreProvider, back, canGoBack, go, takePendingDate, useRoute, useStore } from './store';
+import { CalendarView, openDaySheet, type CalCursor } from './components/CalendarView';
 import { EventRoom } from './components/EventRoom';
 import { EventEditor } from './components/EventEditor';
 import { MemoView } from './components/MemoView';
@@ -13,7 +13,8 @@ import { JoinView, LoginView } from './components/AuthViews';
 import { Icon, type IconName } from './components/ui';
 import { parts, todayKST } from './lib/dates';
 import { enablePush, registerServiceWorker } from './lib/push';
-import { isNativeApp, onNotificationTap } from './lib/native';
+import { isNativeApp, minimizeApp, onBackButton, onNotificationTap } from './lib/native';
+import { closeTop, useBackClose } from './lib/backstack';
 import { isDemo } from './lib/config';
 import { isAndroid, leaveInApp, openWays, stayInApp, waysOut } from './lib/device';
 
@@ -54,7 +55,7 @@ function InAppNotice({ onStay }: { onStay: () => void }) {
 const leaving = !isDemo && leaveInApp();
 
 function Shell() {
-  const { phase, toast, ask } = useStore();
+  const { phase, toast, ask, showToast } = useStore();
   const [inApp, setInApp] = useState(() => leaving || (!isDemo && waysOut().length > 0 && (() => {
     try {
       return sessionStorage.getItem('couple.left') !== 'stay';
@@ -74,6 +75,29 @@ function Shell() {
     // 앱: 알림을 눌러 열리면 그 일정으로
     if (isNativeApp()) void onNotificationTap((path) => go(path));
   }, []);
+
+  // 앱: 뒤로 버튼은 열린 창 → 앞 화면 → 달력 순서로 되돌리고, 달력에서는 두 번 눌러야 나간다
+  const lastBack = useRef(0);
+  const toastRef = useRef(showToast);
+  toastRef.current = showToast;
+  useEffect(() => {
+    void onBackButton(() => {
+      if (closeTop()) return;
+      const path = window.location.hash.replace(/^#/, '').split('?')[0] || '/';
+      if (canGoBack()) return back('/');
+      if (path !== '/') return go('/', true);
+      const now = Date.now();
+      if (now - lastBack.current < 2000) {
+        lastBack.current = 0;
+        void minimizeApp();
+      } else {
+        lastBack.current = now;
+        toastRef.current('한 번 더 누르면 나가요');
+      }
+    });
+  }, []);
+
+  useBackClose(Boolean(ask), () => ask?.resolve(false));
 
   // 앱: 로그인해 들어오면 알림을 알아서 켠다 (처음 한 번은 안드로이드가 허용할지 묻는다)
   const { repo } = useStore();
@@ -134,9 +158,12 @@ function Routes({ route, cursor, setCursor }: { route: ReturnType<typeof useRout
   // 일정을 열거나 새로 만든 뒤 돌아오면 달력도 그 날짜로 맞춰 둔다
   useEffect(() => {
     const d = route.query.get('d') ?? route.query.get('date') ?? (first === undefined ? takePendingDate() : null);
-    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d !== cursor.selected) {
-      const p = parts(d);
-      setCursor({ y: p.y, m: p.m, selected: d });
+    if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      if (d !== cursor.selected) {
+        const p = parts(d);
+        setCursor({ y: p.y, m: p.m, selected: d });
+      }
+      if (first === undefined) openDaySheet();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route]);
