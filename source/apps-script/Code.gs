@@ -3466,8 +3466,11 @@ var CoupleCal = (() => {
   var COLORS = ["red", "orange", "yellow", "green", "mint", "teal", "blue", "indigo", "purple", "pink", "brown", "gray"];
   var WHO = ["both", "husband", "wife"];
   var EMOJI = ["❤️", "👍", "😂", "😮", "😢"];
-  var TABLES = ["members", "sessions", "categories", "events", "comments", "memos", "activity", "pushsubs"];
-  var SYNCED = ["members", "categories", "events", "comments", "memos", "activity"];
+  var TABLES = ["members", "sessions", "categories", "events", "comments", "memos", "activity", "pushsubs", "diary"];
+  var SYNCED = ["members", "categories", "events", "comments", "memos", "activity", "diary"];
+  var PHOTO_MAX_B64 = 12 * 1024 * 1024;
+  var PHOTOS_PER_POST = 20;
+  var fileId = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{10,100}$/.test(v) ? v : fail("bad_input:photo");
   var DEFAULT_CATEGORIES = [
     { name: "함께", color: "purple", owner: "both", kind: "event", notify: true, sort: 0 },
     { name: "남편", color: "blue", owner: "husband", kind: "event", notify: true, sort: 1 },
@@ -3523,6 +3526,15 @@ var CoupleCal = (() => {
       out.lunarLeap = false;
     }
     return out;
+  }
+  function cleanPhotos(list) {
+    if (!Array.isArray(list) || list.length > PHOTOS_PER_POST) fail("bad_input:photos");
+    return list.map((x) => ({
+      f: fileId(x?.f),
+      t: fileId(x?.t),
+      w: int(x.w, 1, 2e4, "photos"),
+      h: int(x.h, 1, 2e4, "photos")
+    }));
   }
   function createApp(env2) {
     const { store } = env2;
@@ -3632,7 +3644,7 @@ var CoupleCal = (() => {
       store.put(
         "activity",
         aid,
-        { id: aid, actorId: actor.userId, eventId: null, memoId: null, detail: "", eventDate: null, ...entry, createdAt: nowIso() },
+        { id: aid, actorId: actor.userId, eventId: null, memoId: null, diaryId: null, detail: "", eventDate: null, ...entry, createdAt: nowIso() },
         `${entry.kind} ${entry.title}`
       );
     }
@@ -3910,6 +3922,108 @@ var CoupleCal = (() => {
         store.put("pushsubs", sid, { id: sid, userId: me.userId, endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } }, me.name);
         return { ok: true };
       }),
+      // -- 사진 일기 --
+      /** 사진 한 장을 큰 것(f)·작은 것(t) 두 벌로 드라이브에 올린다. 글을 저장하기 전에 먼저 올린다. */
+      uploadPhoto: (p, token) => {
+        const me = requireMember(token);
+        if (!env2.photos) fail("photos_not_ready");
+        const ok = (b) => typeof b === "string" && b.length > 100 && b.length <= PHOTO_MAX_B64 && /^\/9j\//.test(b) && /^[A-Za-z0-9+/=]+$/.test(b);
+        if (!ok(p.full) || !ok(p.thumb)) fail("bad_input:photo");
+        const day = typeof p.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.date) ? p.date : nowIso().slice(0, 10);
+        const stem = `${day}_${me.role}_${newKey(6)}`;
+        return { f: env2.photos.save(p.full, `${stem}.jpg`), t: env2.photos.save(p.thumb, `${stem}_s.jpg`) };
+      },
+      /** 사진을 꺼내 base64 로 돌려준다. 일기에 붙은 사진만. */
+      photos: (p, token) => {
+        requireMember(token);
+        if (!env2.photos) fail("photos_not_ready");
+        const ids = Array.isArray(p.ids) ? p.ids.slice(0, 12).map(fileId) : fail("bad_input:ids");
+        const known = /* @__PURE__ */ new Set();
+        for (const r of live("diary")) for (const x of r.data.photos) known.add(x.f).add(x.t);
+        const want = ids.filter((x) => known.has(x));
+        return want.length ? env2.photos.read(want) : {};
+      },
+      saveDiary: (p, token) => {
+        const gone = [];
+        const out = write(token, (me) => {
+          const d = p.post || fail("bad_input:post");
+          const did = id(d.id);
+          const prev = data("diary", did);
+          if (prev && prev.createdBy !== me.userId) fail("forbidden");
+          const photos = cleanPhotos(d.photos ?? []);
+          const body = text(d.body ?? "", 5e3, "body");
+          if (photos.length === 0 && !body) fail("bad_input:empty");
+          const now = nowIso();
+          const saved = {
+            id: did,
+            date: date(d.date, "date"),
+            body,
+            photos,
+            likes: prev ? prev.likes : [],
+            comments: prev ? prev.comments : [],
+            createdBy: prev ? prev.createdBy : me.userId,
+            createdAt: prev ? prev.createdAt : now,
+            updatedAt: now
+          };
+          if (prev) {
+            const keep = new Set(photos.flatMap((x) => [x.f, x.t]));
+            for (const x of prev.photos) for (const f of [x.f, x.t]) if (!keep.has(f)) gone.push(f);
+          }
+          store.put("diary", did, saved, `${saved.date} ${body.slice(0, 40)} (사진 ${photos.length})`);
+          if (!prev) {
+            log(me, { kind: "diary_created", diaryId: did, title: body.split("\n")[0].slice(0, 60) || `사진 ${photos.length}장`, eventDate: saved.date });
+            queuePush(me, { title: `${nim(me.name)}이 사진 일기를 올렸어요`, body: `${fmtDay(saved.date)}${body ? ` · ${body.slice(0, 80)}` : ` · 사진 ${photos.length}장`}`, url: `./#/diary?open=${did}`, tag: `diary-${did}` });
+          }
+          return saved;
+        });
+        if (gone.length && env2.photos) env2.photos.trash(gone);
+        return out;
+      },
+      deleteDiary: (p, token) => {
+        let files = [];
+        const out = write(token, (me) => {
+          const d = data("diary", id(p.id));
+          if (!d) return { id: p.id };
+          if (d.createdBy !== me.userId) fail("forbidden");
+          files = d.photos.flatMap((x) => [x.f, x.t]);
+          store.remove("diary", d.id);
+          return { id: d.id };
+        });
+        if (files.length && env2.photos) env2.photos.trash(files);
+        return out;
+      },
+      likeDiary: (p, token) => write(token, (me) => {
+        const d = data("diary", id(p.id)) ?? fail("not_found");
+        const has = d.likes.includes(me.userId);
+        const next = { ...d, likes: has ? d.likes.filter((u) => u !== me.userId) : [...d.likes, me.userId] };
+        store.put("diary", d.id, next, `${d.date} ${d.body.slice(0, 40)} (사진 ${d.photos.length})`);
+        if (!has && d.createdBy !== me.userId) {
+          log(me, { kind: "diary_like", diaryId: d.id, title: d.body.split("\n")[0].slice(0, 60) || `사진 ${d.photos.length}장`, eventDate: d.date });
+          queuePush(me, { title: `${nim(me.name)}이 일기에 하트를 남겼어요`, body: `${fmtDay(d.date)}${d.body ? ` · ${d.body.slice(0, 60)}` : ""}`, url: `./#/diary?open=${d.id}`, tag: `diary-${d.id}` });
+        }
+        return next;
+      }),
+      commentDiary: (p, token) => write(token, (me) => {
+        const d = data("diary", id(p.id)) ?? fail("not_found");
+        const cid = id(p.commentId);
+        if (d.comments.some((c2) => c2.id === cid)) return d;
+        if (d.comments.length >= 300) fail("bad_input:too_many");
+        const c = { id: cid, authorId: me.userId, body: text(p.body, 1e3, "body", false), createdAt: nowIso() };
+        const next = { ...d, comments: [...d.comments, c] };
+        store.put("diary", d.id, next, `${d.date} ${d.body.slice(0, 40)} (사진 ${d.photos.length})`);
+        log(me, { kind: "diary_comment", diaryId: d.id, title: d.body.split("\n")[0].slice(0, 60) || `사진 ${d.photos.length}장`, detail: c.body.slice(0, 120), eventDate: d.date });
+        queuePush(me, { title: `${me.name} · 사진 일기`, body: c.body.slice(0, 200), url: `./#/diary?open=${d.id}`, tag: `diary-${d.id}` });
+        return next;
+      }),
+      deleteDiaryComment: (p, token) => write(token, (me) => {
+        const d = data("diary", id(p.id)) ?? fail("not_found");
+        const c = d.comments.find((x) => x.id === p.commentId);
+        if (!c) return d;
+        if (c.authorId !== me.userId) fail("forbidden");
+        const next = { ...d, comments: d.comments.filter((x) => x.id !== c.id) };
+        store.put("diary", d.id, next, `${d.date} ${d.body.slice(0, 40)} (사진 ${d.photos.length})`);
+        return next;
+      }),
       importBundle: (p, token) => write(token, (me) => {
         const events = Array.isArray(p.events) ? p.events : fail("bad_input:events");
         const comments = Array.isArray(p.comments) ? p.comments : [];
@@ -4009,6 +4123,76 @@ var CoupleCal = (() => {
   // server/gas-entry.js
   var HEADER = ["id", "rev", "지움", "요약", "data"];
   var props = () => PropertiesService.getScriptProperties();
+  function makeTab(ss, name) {
+    const sh = ss.insertSheet(name);
+    sh.getRange(1, 1, 1, 5).setValues([HEADER]).setFontWeight("bold");
+    sh.setFrozenRows(1);
+    sh.getRange("A:E").setNumberFormat("@");
+    sh.setColumnWidth(4, 260);
+    sh.setColumnWidth(5, 420);
+    return sh;
+  }
+  var DRIVE = "https://www.googleapis.com/drive/v3/files";
+  var driveAuth = () => ({ Authorization: `Bearer ${ScriptApp.getOAuthToken()}` });
+  function photoFolder() {
+    const p = props();
+    const saved = p.getProperty("PHOTO_FOLDER");
+    if (saved) return saved;
+    const r = UrlFetchApp.fetch(`${DRIVE}?fields=id`, {
+      method: "post",
+      contentType: "application/json",
+      headers: driveAuth(),
+      payload: JSON.stringify({ name: "부부 캘린더 사진", mimeType: "application/vnd.google-apps.folder" }),
+      muteHttpExceptions: true
+    });
+    if (r.getResponseCode() !== 200) throw new Error(`드라이브 폴더를 만들지 못했어요 ${r.getResponseCode()} ${r.getContentText().slice(0, 200)}`);
+    const id2 = JSON.parse(r.getContentText()).id;
+    p.setProperty("PHOTO_FOLDER", id2);
+    return id2;
+  }
+  var drivePhotos = {
+    save(b64, name) {
+      const boundary = `cal${Utilities.getUuid().replace(/-/g, "")}`;
+      const head = `--${boundary}\r
+Content-Type: application/json; charset=UTF-8\r
+\r
+${JSON.stringify({ name, parents: [photoFolder()] })}\r
+--${boundary}\r
+Content-Type: image/jpeg\r
+\r
+`;
+      const body = Utilities.newBlob(head).getBytes().concat(Utilities.base64Decode(b64), Utilities.newBlob(`\r
+--${boundary}--`).getBytes());
+      const r = UrlFetchApp.fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id", {
+        method: "post",
+        contentType: `multipart/related; boundary=${boundary}`,
+        headers: driveAuth(),
+        payload: body,
+        muteHttpExceptions: true
+      });
+      if (r.getResponseCode() !== 200) throw new Error(`사진을 올리지 못했어요 ${r.getResponseCode()} ${r.getContentText().slice(0, 200)}`);
+      return JSON.parse(r.getContentText()).id;
+    },
+    read(ids) {
+      const h = driveAuth();
+      const res = UrlFetchApp.fetchAll(ids.map((id2) => ({ url: `${DRIVE}/${id2}?alt=media`, headers: h, muteHttpExceptions: true })));
+      const out = {};
+      res.forEach((r, i) => {
+        if (r.getResponseCode() === 200) out[ids[i]] = Utilities.base64Encode(r.getContent());
+      });
+      return out;
+    },
+    trash(ids) {
+      const h = driveAuth();
+      try {
+        UrlFetchApp.fetchAll(
+          ids.map((id2) => ({ url: `${DRIVE}/${id2}`, method: "patch", contentType: "application/json", headers: h, payload: JSON.stringify({ trashed: true }), muteHttpExceptions: true }))
+        );
+      } catch (e) {
+        console.log(`사진 휴지통 실패 ${e && e.message}`);
+      }
+    }
+  };
   function sheetStore(ss) {
     const cache = {};
     let writeRev = null;
@@ -4016,8 +4200,7 @@ var CoupleCal = (() => {
     const rev = () => Number(p.getProperty("REV") || 0);
     function load(name) {
       if (cache[name]) return cache[name];
-      const sh = ss.getSheetByName(name);
-      if (!sh) throw new Error(`시트 '${name}'이 없어요. setup 을 다시 실행해 주세요.`);
+      const sh = ss.getSheetByName(name) || makeTab(ss, name);
       const last = sh.getLastRow();
       const values = last > 1 ? sh.getRange(2, 1, last - 1, 5).getValues() : [];
       const map = /* @__PURE__ */ new Map();
@@ -4127,6 +4310,7 @@ var CoupleCal = (() => {
           log: (m) => console.log(m)
         });
       },
+      photos: drivePhotos,
       log: (m) => console.log(m)
     };
   }
@@ -4146,15 +4330,7 @@ var CoupleCal = (() => {
   function setup() {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     for (const name of TABLES) {
-      let sh = ss.getSheetByName(name);
-      if (!sh) {
-        sh = ss.insertSheet(name);
-        sh.getRange(1, 1, 1, 5).setValues([HEADER]).setFontWeight("bold");
-        sh.setFrozenRows(1);
-        sh.getRange("A:E").setNumberFormat("@");
-        sh.setColumnWidth(4, 260);
-        sh.setColumnWidth(5, 420);
-      }
+      if (!ss.getSheetByName(name)) makeTab(ss, name);
     }
     const p = props();
     if (!p.getProperty("REV")) p.setProperty("REV", "0");
@@ -4162,6 +4338,7 @@ var CoupleCal = (() => {
       const k = makeVapidKeys(random);
       p.setProperties({ VAPID_PRIVATE_KEY: k.privateKey, VAPID_PUBLIC_KEY: k.publicKey });
     }
+    photoFolder();
     for (const name of ["Sheet1", "시트1"]) {
       const sh = ss.getSheetByName(name);
       if (sh && sh.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(sh);
@@ -4189,6 +4366,7 @@ var CoupleCal = (() => {
       `${mark(/^https:\/\/.+\/$/.test(p.getProperty("SITE_URL") || ""))} SITE_URL (끝이 / 로 끝나는 웹페이지 주소)`,
       `${mark(v.publicKey && vapidPairOk(v))} 웹 알림 키 (setup 이 만들어요)`,
       `${fcmOk(p.getProperty("FCM_SERVICE_ACCOUNT")) ? "✓" : "–"} FCM_SERVICE_ACCOUNT (앱 알림: 파이어베이스 서비스 계정 JSON 통째로)`,
+      `${mark(!!p.getProperty("PHOTO_FOLDER"))} 사진 일기 드라이브 폴더 (setup 이 만들어요)`,
       `${mark(TABLES.every((t) => SpreadsheetApp.getActiveSpreadsheet().getSheetByName(t)))} 시트 탭 ${TABLES.length}개`
     ];
     SpreadsheetApp.getUi().alert("부부 캘린더 점검", lines.join("\n"), SpreadsheetApp.getUi().ButtonSet.OK);

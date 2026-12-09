@@ -28,7 +28,7 @@ function when(a: Activity, today: string): string {
 
 /** 알림: 둘이 바꾼 것들을 최신순으로 */
 export function ActivityView() {
-  const { activity, me, members, events, memos, markActivitySeen, repo } = useStore();
+  const { activity, me, members, events, memos, diary, markActivitySeen, repo } = useStore();
   const [push, setPush] = useState(() => (isDemo ? 'on' : pushState()));
   const [pushNote, setPushNote] = useState('');
   const today = todayKST();
@@ -41,6 +41,7 @@ export function ActivityView() {
 
   const eventIds = useMemo(() => new Set(events.map((e) => e.id)), [events]);
   const memoIds = useMemo(() => new Set(memos.map((m) => m.id)), [memos]);
+  const diaryIds = useMemo(() => new Set(diary.map((d) => d.id)), [diary]);
 
   const groups = useMemo(() => {
     const out: Array<{ label: string; list: Activity[] }> = [];
@@ -68,6 +69,7 @@ export function ActivityView() {
   const open = (a: Activity) => {
     if (a.eventId && eventIds.has(a.eventId)) go(`/event/${a.eventId}${a.eventDate ? `?d=${a.eventDate}` : ''}`);
     else if (a.memoId && memoIds.has(a.memoId)) go(`/memo?open=${a.memoId}`);
+    else if (a.diaryId && diaryIds.has(a.diaryId)) go(`/diary?open=${a.diaryId}`);
   };
 
   return (
@@ -99,12 +101,14 @@ export function ActivityView() {
               const isMe = a.actorId === me?.userId;
               const who = isMe ? '내가' : `${withNim(actor?.name ?? '상대')}이`;
               const isNew = !isMe && a.createdAt > seenBefore.current;
-              const linked = (a.eventId && eventIds.has(a.eventId)) || (a.memoId && memoIds.has(a.memoId));
+              const linked = (a.eventId && eventIds.has(a.eventId)) || (a.memoId && memoIds.has(a.memoId)) || (a.diaryId && diaryIds.has(a.diaryId));
               const gone = !linked && !a.kind.endsWith('deleted');
-              const quote = a.kind === 'comment' ? `“${a.detail}”` : a.kind === 'reaction' ? a.detail.replace(/^(\S+) (.+)$/, '$1 “$2”') : '';
+              const quote = a.kind === 'comment' || a.kind === 'diary_comment' ? `“${a.detail}”` : a.kind === 'reaction' ? a.detail.replace(/^(\S+) (.+)$/, '$1 “$2”') : '';
               const target = a.eventId
                 ? `${a.title}${a.eventDate ? ` · ${formatDay(a.eventDate)}` : ''}${a.kind === 'checklist' && a.detail ? ` · ${a.detail}` : ''}`
-                : a.title;
+                : a.diaryId && a.eventDate
+                  ? `${a.title} · ${formatDay(a.eventDate)}`
+                  : a.title;
               return (
                 <li key={a.id}>
                   <button type="button" className={`act-row ${isNew ? 'unread' : ''}`} disabled={!linked} onClick={() => open(a)}>

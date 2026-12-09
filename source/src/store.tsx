@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Activity, CalEvent, Category, Comment, Member, Memo } from './lib/types';
+import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, Memo } from './lib/types';
 import type { AuthUser, Repo, Table } from './lib/repo';
 import { isDemo } from './lib/config';
 import { localRepo } from './lib/localRepo';
@@ -24,6 +24,7 @@ interface StoreValue {
   events: CalEvent[];
   memos: Memo[];
   activity: Activity[];
+  diary: DiaryPost[];
   /** 내가 아직 안 본 상대의 변경 수 */
   unread: number;
   markActivitySeen(): void;
@@ -53,7 +54,7 @@ interface StoreValue {
 
 const Ctx = createContext<StoreValue | null>(null);
 
-const zero: Record<Table, number> = { events: 0, comments: 0, reactions: 0, memos: 0, members: 0, categories: 0, activity: 0 };
+const zero: Record<Table, number> = { events: 0, comments: 0, reactions: 0, memos: 0, members: 0, categories: 0, activity: 0, diary: 0 };
 
 export function withNim(name: string): string {
   return name.endsWith('님') ? name : `${name}님`;
@@ -67,6 +68,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [events, setEvents] = useState<CalEvent[]>([]);
   const [memos, setMemos] = useState<Memo[]>([]);
   const [activity, setActivity] = useState<Activity[]>([]);
+  const [diary, setDiary] = useState<DiaryPost[]>([]);
   const [holidays, setHolidays] = useState<Record<string, string[]>>({});
   const [versions, setVersions] = useState(zero);
   const [toast, setToast] = useState<string | null>(null);
@@ -104,6 +106,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!t || t === 'members') setMembers(await repo.listMembers());
         if (!t || t === 'categories') setCategories(await repo.listCategories());
         if (!t || t === 'activity') setActivity(await repo.listActivity());
+        if (!t || t === 'diary') setDiary(await repo.listDiary());
         if (t) setVersions((v) => ({ ...v, [t]: v[t] + 1 }));
       } catch (e) {
         showToast((e as Error).message);
@@ -298,6 +301,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     events,
     memos,
     activity,
+    diary,
     unread,
     markActivitySeen,
     holidays,

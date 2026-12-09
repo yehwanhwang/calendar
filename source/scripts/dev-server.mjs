@@ -14,6 +14,17 @@ const site = `http://localhost:${port}/`;
 const db = { rev: 0, tables: {} };
 const props = { KAKAO_REST_KEY: 'DEV', SITE_URL: site };
 const pushes = [];
+// 사진 일기 사진: 구글 드라이브 대신 메모리에
+const photoStore = new Map();
+const photos = {
+  save: (b64) => {
+    const id = `dev${crypto.randomBytes(9).toString('base64url')}`;
+    photoStore.set(id, b64);
+    return id;
+  },
+  read: (ids) => Object.fromEntries(ids.filter((i) => photoStore.has(i)).map((i) => [i, photoStore.get(i)])),
+  trash: (ids) => ids.forEach((i) => photoStore.delete(i)),
+};
 
 const fakeFetch = (r) => {
   if (r.url === 'https://kauth.kakao.com/oauth/token') return { code: 200, text: JSON.stringify({ access_token: `at-${r.payload.code}` }) };
@@ -36,6 +47,7 @@ const env = () => ({
   fetchAll: (reqs) => reqs.map((r) => (pushes.push(r), { code: 201 })),
   // 앱 알림(FCM) 흉내: 실제로 보내지 않고 /__pushes 에 쌓는다
   fcmAccess: () => ({ accessToken: 'dev-fcm', projectId: 'dev-project' }),
+  photos,
   log: (m) => console.log('[server]', m),
 });
 
@@ -47,6 +59,7 @@ http
     const u = new URL(req.url, site);
     if (req.method === 'POST' && u.pathname === '/api') {
       let body = '';
+      req.setEncoding('utf8');
       req.on('data', (c) => (body += c));
       req.on('end', () => {
         const out = JSON.stringify(createApp(env()).handle(JSON.parse(body)));

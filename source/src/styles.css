@@ -1791,67 +1791,422 @@ textarea {
   padding: 0 16px;
 }
 
-/* ---- 앨범 ---- */
-.album-note {
+/* ---- 사진 일기 ---- */
+.diary-empty {
   display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  margin: 0 16px 8px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--fill);
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin: 48px 32px 0;
+  text-align: center;
   color: var(--label2);
-  font-size: 14px;
-  line-height: 1.45;
+  font-size: 15px;
+  line-height: 1.5;
 }
 
-.album-note svg {
-  flex: none;
-  margin-top: 1px;
+.diary-empty p {
+  margin: 0 0 8px;
 }
 
-.album-month h2 {
-  margin: 18px 16px 8px;
+.diary-month h2 {
+  margin: 18px 16px 4px;
   font-size: 20px;
   font-weight: 700;
 }
 
-.album-grid {
+.post {
+  padding: 6px 0 14px;
+  scroll-margin-top: 56px;
+}
+
+.post + .post {
+  box-shadow: inset 0 0.5px 0 var(--sep);
+}
+
+.post.highlight .post-head b {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.post-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 16px;
+}
+
+.post-head .who {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.post-head .who b {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.post-head .who small {
+  font-size: 13px;
+  color: var(--label2);
+}
+
+.carousel {
+  position: relative;
+}
+
+.strip {
+  display: flex;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  background: var(--fill);
+}
+
+.strip::-webkit-scrollbar {
+  display: none;
+}
+
+.slide {
+  flex: none;
+  width: 100%;
+  height: 100%;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  padding: 0;
+  display: block;
+}
+
+.photo {
+  width: 100%;
+  height: 100%;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px 10px;
+  place-items: center;
+  background: var(--fill);
+}
+
+.photo.loaded {
+  background: none;
+}
+
+.photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.photo-fail {
+  font-size: 13px;
+  color: var(--label2);
+}
+
+.carousel .count {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 3px 9px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.carousel .dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  pointer-events: none;
+}
+
+.carousel .dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55);
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.35);
+}
+
+.carousel .dots i.on {
+  background: #fff;
+}
+
+.post-actions {
+  display: flex;
+  gap: 4px;
+  padding: 6px 8px 0;
+}
+
+.post-actions button {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--label);
+}
+
+.post-actions .heart:active svg {
+  transform: scale(0.85);
+}
+
+.post-likes,
+.post-body,
+.post-more,
+.post-comments {
+  margin: 0;
   padding: 0 16px;
 }
 
-.album-card {
+.post-likes {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.post-body {
+  font-size: 15px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin-bottom: 4px;
+}
+
+.post-more {
+  display: block;
+  font-size: 14px;
+  color: var(--label2);
+  min-height: 28px;
+}
+
+.post-comments {
+  list-style: none;
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  text-align: left;
+  gap: 3px;
+  font-size: 14px;
+  line-height: 1.4;
 }
 
-.album-card .cover {
-  aspect-ratio: 1;
-  border-radius: 12px;
+.post-comments li {
+  overflow-wrap: anywhere;
+}
+
+.post-comments b {
+  font-weight: 600;
+}
+
+.post-comments small {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--label3);
+}
+
+.post-comments .c-del {
+  margin-left: 4px;
+  vertical-align: middle;
+  color: var(--label3);
+  padding: 2px;
+}
+
+.post-reply {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 16px 0;
+}
+
+.post-reply input {
+  flex: 1;
+  font-size: 15px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--label);
+  outline: none;
+}
+
+.action-sheet {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  bottom: calc(8px + var(--safe-b));
+  max-width: 504px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: rise 0.2s ease;
+}
+
+.action-sheet button {
+  height: 56px;
+  border-radius: 14px;
+  background: var(--cell);
+  font-size: 18px;
+  color: var(--label);
+}
+
+.action-sheet button.destructive {
+  color: var(--danger);
+}
+
+.action-sheet button:last-child {
+  font-weight: 600;
+}
+
+/* 크게 보기 */
+.viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: #000;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  animation: fade 0.15s ease;
+}
+
+.viewer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(6px + var(--safe-t)) 8px 6px 16px;
+  font-size: 15px;
+}
+
+.viewer-top button {
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
-  margin-bottom: 6px;
-  color: color-mix(in srgb, var(--c) 75%, var(--label));
-  background: linear-gradient(145deg, color-mix(in srgb, var(--c) 28%, var(--bg)), color-mix(in srgb, var(--c) 12%, var(--bg)));
+  color: #fff;
 }
 
-.a-title {
-  font-size: 15px;
-  font-weight: 600;
+.viewer-strip {
+  flex: 1;
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.viewer-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.viewer-slide {
+  flex: none;
+  width: 100%;
+  height: 100%;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  touch-action: pan-x pinch-zoom;
+}
+
+.viewer .photo {
+  background: none;
+}
+
+.viewer .photo img {
+  object-fit: contain;
+}
+
+/* 쓰기 */
+.pick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 8px 0 16px;
+}
+
+.pick {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 8px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background: var(--fill);
+  display: grid;
+  place-items: center;
 }
 
-.a-date {
-  font-size: 13px;
+.pick > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.pick.add {
   color: var(--label2);
+  gap: 0;
+  align-content: center;
+  box-shadow: inset 0 0 0 1px var(--sep);
+  background: var(--cell);
+}
+
+.pick.add small {
+  font-size: 12px;
+}
+
+.pick-x {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+}
+
+.cover-tag {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.spinner {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2.5px solid var(--fill-strong);
+  border-top-color: var(--label);
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.upload-note {
+  color: var(--label);
+}
+
+@media (min-width: 640px) {
+  .diary .post {
+    max-width: 560px;
+    margin: 0 auto;
+  }
 }
 
 .more-btn {

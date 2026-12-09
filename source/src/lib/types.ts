@@ -83,6 +83,35 @@ export interface Memo {
   updatedAt: string;
 }
 
+/** 사진 일기 사진 한 장: 구글 드라이브 파일 id (f 큰 것 · t 작은 것) */
+export interface DiaryPhoto {
+  f: string;
+  t: string;
+  w: number;
+  h: number;
+}
+
+export interface DiaryComment {
+  id: string;
+  authorId: string | null;
+  body: string;
+  createdAt: string;
+}
+
+/** 사진 일기 한 편: 사진 여러 장 + 글, 둘이 함께 본다 */
+export interface DiaryPost {
+  id: string;
+  date: string;
+  body: string;
+  photos: DiaryPhoto[];
+  /** 하트를 누른 사람 */
+  likes: string[];
+  comments: DiaryComment[];
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface MemberPrefs {
   /** 내 달력에서 가린 카테고리 */
   hidden?: string[];
@@ -126,7 +155,10 @@ export type ActivityKind =
   | 'reaction'
   | 'memo_created'
   | 'memo_updated'
-  | 'memo_deleted';
+  | 'memo_deleted'
+  | 'diary_created'
+  | 'diary_like'
+  | 'diary_comment';
 
 export interface Activity {
   id: string;
@@ -134,6 +166,7 @@ export interface Activity {
   actorId: string | null;
   eventId: string | null;
   memoId: string | null;
+  diaryId?: string | null;
   /** 일정·메모 제목 (지워져도 남도록 그때 제목을 적어 둔다) */
   title: string;
   /** 댓글 내용, 반응 이모지, 체크 현황 같은 덧붙임 */
@@ -152,4 +185,7 @@ export const ACTIVITY_LABEL: Record<ActivityKind, string> = {
   memo_created: '메모를 추가했어요',
   memo_updated: '메모를 고쳤어요',
   memo_deleted: '메모를 지웠어요',
+  diary_created: '사진 일기를 올렸어요',
+  diary_like: '일기에 하트를 남겼어요',
+  diary_comment: '일기에 댓글을 남겼어요',
 };

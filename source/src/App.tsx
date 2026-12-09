@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { SHOW_PHOTOS } from './lib/features';
 import { StoreProvider, back, canGoBack, go, takePendingDate, useRoute, useStore } from './store';
 import { CalendarView, openDaySheet, type CalCursor } from './components/CalendarView';
 import { EventRoom } from './components/EventRoom';
 import { EventEditor } from './components/EventEditor';
 import { MemoView } from './components/MemoView';
-import { AlbumView } from './components/AlbumView';
+import { DiaryView } from './components/DiaryView';
 import { ActivityView } from './components/ActivityView';
 import { SearchView } from './components/SearchView';
 import { SettingsView } from './components/SettingsView';
@@ -140,16 +139,14 @@ function Shell() {
   );
 }
 
-type Tab = 'calendar' | 'album' | 'activity' | 'memo';
+type Tab = 'calendar' | 'diary' | 'activity' | 'memo';
 
-const ALL_TABS: Array<{ id: Tab; path: string; label: string; icon: IconName }> = [
+const TABS: Array<{ id: Tab; path: string; label: string; icon: IconName }> = [
   { id: 'calendar', path: '/', label: '일정', icon: 'calendar' },
-  { id: 'album', path: '/album', label: '앨범', icon: 'album' },
+  { id: 'diary', path: '/diary', label: '일기', icon: 'album' },
   { id: 'activity', path: '/activity', label: '알림', icon: 'bell' },
   { id: 'memo', path: '/memo', label: '메모', icon: 'note' },
 ];
-// 앨범은 2단계(사진)를 붙일 때까지 숨긴다
-const TABS = ALL_TABS.filter((t) => t.id !== 'album' || SHOW_PHOTOS);
 
 function Routes({ route, cursor, setCursor }: { route: ReturnType<typeof useRoute>; cursor: CalCursor; setCursor: (c: CalCursor) => void }) {
   const { unread } = useStore();
@@ -179,11 +176,11 @@ function Routes({ route, cursor, setCursor }: { route: ReturnType<typeof useRout
   if (first === 'search') return <SearchView />;
   if (first === 'settings') return <SettingsView />;
 
-  const tab: Tab = first === 'album' && SHOW_PHOTOS ? 'album' : first === 'activity' ? 'activity' : first === 'memo' ? 'memo' : 'calendar';
+  const tab: Tab = first === 'diary' || first === 'album' ? 'diary' : first === 'activity' ? 'activity' : first === 'memo' ? 'memo' : 'calendar';
   return (
     <>
       {tab === 'calendar' && <CalendarView cursor={cursor} setCursor={setCursor} />}
-      {tab === 'album' && <AlbumView />}
+      {tab === 'diary' && <DiaryView openId={route.query.get('open')} />}
       {tab === 'activity' && <ActivityView />}
       {tab === 'memo' && <MemoView openId={route.query.get('open')} />}
       <nav className="tabbar" aria-label="탭">

@@ -1,11 +1,11 @@
 // 미리보기용 저장소: 예시 데이터로 시작하고, 이 기기의 브라우저에만 저장한다.
-import type { Activity, CalEvent, Category, Comment, Member, Memo, Role } from './types';
+import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, Memo, Role } from './types';
 import { DEFAULT_CATEGORIES } from './types';
 import type { AuthUser, ImportBundle, Repo, Table } from './repo';
 import { addDays, newId, todayKST, weekday } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
 
-const KEY = 'couple-calendar-demo-v3';
+const KEY = 'couple-calendar-demo-v4';
 const HUSBAND = 'demo-husband';
 const WIFE = 'demo-wife';
 
@@ -17,6 +17,7 @@ interface DemoData {
   comments: Comment[];
   memos: Memo[];
   activity: Activity[];
+  diary: DiaryPost[];
 }
 
 function stamp(): string {
@@ -169,6 +170,21 @@ export function seed(today = todayKST()): DemoData {
     eventDate: 'startDate' in target ? target.startDate : null,
     createdAt: ago(minutesAgo),
   });
+  const ph = (n: number, w = 2560, h = 1920) => ({ f: `demo-f${n}`, t: `demo-t${n}`, w, h });
+  const diary: DiaryPost[] = [
+    {
+      id: newId(),
+      date: d(-1),
+      body: '퇴근길에 첫눈 🌨️ 붕어빵 사 들고 걸어왔어요',
+      photos: [ph(1, 1920, 2400), ph(2), ph(3, 1920, 2400)],
+      likes: [HUSBAND],
+      comments: [{ id: newId(), authorId: HUSBAND, body: '다음엔 같이 걸어요', createdAt: ago(300) }],
+      createdBy: WIFE,
+      createdAt: ago(400),
+      updatedAt: ago(400),
+    },
+    { id: newId(), date: d(-45), body: '가평 캠핑 🔥 장작 타는 소리 최고', photos: [ph(4), ph(5, 2400, 2400)], likes: [WIFE], comments: [], createdBy: HUSBAND, createdAt: ago(45 * 1440), updatedAt: ago(45 * 1440) },
+  ];
   // 남편은 2시간 40분 전에 알림 탭을 봤다 — 그 뒤 아내가 한 일 3개가 새 알림으로 보인다
   const activity: Activity[] = [
     a('memo_updated', WIFE, 30, memos[0]),
@@ -177,6 +193,7 @@ export function seed(today = todayKST()): DemoData {
     a('comment', HUSBAND, 150, brunch, '좋아요, 예약해 둘게요'),
     a('comment', WIFE, 180, brunch, '11시에 성수역 3번 출구에서 봐요'),
     a('event_created', WIFE, 200, brunch),
+    { id: newId(), kind: 'diary_created', actorId: WIFE, eventId: null, memoId: null, diaryId: diary[0].id, title: diary[0].body, detail: '', eventDate: diary[0].date, createdAt: ago(400) },
     a('reaction', HUSBAND, 590, trip, '👍 렌터카는 내가 예약할게요'),
     a('comment', WIFE, 600, trip, '렌터카는 내가 예약할게요'),
     a('event_created', HUSBAND, 60 * 26, dinner),
@@ -196,6 +213,7 @@ export function seed(today = todayKST()): DemoData {
     comments,
     memos,
     activity,
+    diary,
   };
 }
 
@@ -270,6 +288,41 @@ function sameExceptChecklist(a: CalEvent, b: CalEvent): boolean {
 
 function eventLog(e: CalEvent, kind: Activity['kind'], detail = ''): Omit<Activity, 'id' | 'actorId' | 'createdAt'> {
   return { kind, eventId: e.id, memoId: null, title: e.title, detail, eventDate: e.startDate };
+}
+
+// ---- 미리보기 사진: 올린 사진은 이번 방문 동안만, 예시 사진은 그려서 만든다 ----
+const demoPhotos = new Map<string, string>();
+const SCENES = [
+  ['#9ec9ff', '#e9f3ff', '#5b7a52', '#fff6c8'],
+  ['#ffb37a', '#ffe0c2', '#5d4a63', '#fff1a6'],
+  ['#c7d6e8', '#f4f6f9', '#e9eef4', '#ffffff'],
+  ['#1d2540', '#40507d', '#15231b', '#ffd27a'],
+  ['#7fd1c7', '#e4fbf7', '#3d7f6e', '#fffbe0'],
+];
+function drawScene(id: string): Promise<string> {
+  const n = Number(/\d+/.exec(id)?.[0] ?? 0);
+  const [sky1, sky2, ground, sun] = SCENES[n % SCENES.length];
+  const tall = n === 1 || n === 3;
+  const c = document.createElement('canvas');
+  c.width = tall ? 864 : 1080;
+  c.height = tall ? 1080 : n === 5 ? 1080 : 810;
+  const g = c.getContext('2d')!;
+  const grad = g.createLinearGradient(0, 0, 0, c.height);
+  grad.addColorStop(0, sky1);
+  grad.addColorStop(1, sky2);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = sun;
+  g.beginPath();
+  g.arc(c.width * (0.25 + (n % 3) * 0.25), c.height * 0.32, c.width * 0.09, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = ground;
+  g.beginPath();
+  g.moveTo(0, c.height);
+  for (let x = 0; x <= c.width; x += 20) g.lineTo(x, c.height * (0.68 + 0.07 * Math.sin(x / (120 + n * 30) + n)));
+  g.lineTo(c.width, c.height);
+  g.fill();
+  return new Promise((resolve) => c.toBlob((b) => resolve(URL.createObjectURL(b!)), 'image/jpeg', 0.85));
 }
 
 const listeners = new Set<(t: Table) => void>();
@@ -438,6 +491,62 @@ export const localRepo: Repo = {
     if (gone) log(data, { kind: 'memo_deleted', eventId: null, memoId: id, title: gone.title, detail: '', eventDate: null });
     changed('memos');
     changed('activity');
+  },
+
+  async listDiary() {
+    return [...(load().diary ?? [])].sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1));
+  },
+  async uploadPhoto(full, thumb) {
+    const n = newId();
+    demoPhotos.set(`up-f${n}`, URL.createObjectURL(full));
+    demoPhotos.set(`up-t${n}`, URL.createObjectURL(thumb));
+    return { f: `up-f${n}`, t: `up-t${n}` };
+  },
+  async photoUrl(id) {
+    return demoPhotos.get(id) ?? drawScene(id);
+  },
+  async saveDiary(p) {
+    const data = load();
+    data.diary = data.diary ?? [];
+    const i = data.diary.findIndex((x) => x.id === p.id);
+    const prev = i >= 0 ? data.diary[i] : null;
+    const saved: DiaryPost = { ...p, likes: prev?.likes ?? [], comments: prev?.comments ?? [], createdBy: prev?.createdBy ?? data.me, createdAt: prev?.createdAt ?? stamp(), updatedAt: stamp() };
+    if (prev) data.diary[i] = saved;
+    else {
+      data.diary.push(saved);
+      log(data, { kind: 'diary_created', eventId: null, memoId: null, diaryId: p.id, title: p.body.split('\n')[0].slice(0, 60) || `사진 ${p.photos.length}장`, detail: '', eventDate: p.date });
+    }
+    changed('diary');
+    changed('activity');
+    return saved;
+  },
+  async deleteDiary(id) {
+    const data = load();
+    data.diary = (data.diary ?? []).filter((x) => x.id !== id);
+    changed('diary');
+  },
+  async likeDiary(id) {
+    const data = load();
+    const d = data.diary?.find((x) => x.id === id);
+    if (!d) return;
+    d.likes = d.likes.includes(data.me) ? d.likes.filter((x) => x !== data.me) : [...d.likes, data.me];
+    changed('diary');
+  },
+  async commentDiary(id, body) {
+    const data = load();
+    const d = data.diary?.find((x) => x.id === id);
+    if (!d) return;
+    d.comments.push({ id: newId(), authorId: data.me, body, createdAt: stamp() });
+    log(data, { kind: 'diary_comment', eventId: null, memoId: null, diaryId: id, title: d.body.split('\n')[0].slice(0, 60) || `사진 ${d.photos.length}장`, detail: body.slice(0, 120), eventDate: d.date });
+    changed('diary');
+    changed('activity');
+  },
+  async deleteDiaryComment(id, commentId) {
+    const data = load();
+    const d = data.diary?.find((x) => x.id === id);
+    if (!d) return;
+    d.comments = d.comments.filter((c) => c.id !== commentId);
+    changed('diary');
   },
 
   async listActivity() {
