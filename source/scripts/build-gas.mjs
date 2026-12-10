@@ -30,6 +30,8 @@ fs.writeFileSync(
       timeZone: 'Asia/Seoul',
       runtimeVersion: 'V8',
       exceptionLogging: 'STACKDRIVER',
+      // 사진 일기: 드라이브 API 를 켜 둔다(편집기 '서비스 + → Drive API' 와 같다). 코드는 REST 로 부른다.
+      dependencies: { enabledAdvancedServices: [{ userSymbol: 'Drive', serviceId: 'drive', version: 'v3' }] },
       webapp: { executeAs: 'USER_DEPLOYING', access: 'ANYONE_ANONYMOUS' },
       oauthScopes: [
         'https://www.googleapis.com/auth/spreadsheets.currentonly',
