@@ -1,12 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { go, useStore, withNim } from '../store';
 import type { DiaryPhoto, DiaryPost } from '../lib/types';
-import { formatDay, formatStamp, newId, parts, todayKST } from '../lib/dates';
+import { formatDay, newId, parts, todayKST } from '../lib/dates';
 import { preparePhoto, type PreparedPhoto } from '../lib/photos';
 import { useBackClose } from '../lib/backstack';
 import { Avatar, Icon, IconBtn, Nav, SettingsButton, Sheet, TintButton } from './ui';
 
 const PAGE = 10;
+
+/** 인스타처럼 '방금 · 5분 · 3시간 · 2일 · 12월 3일' */
+function ago(iso: string): string {
+  const mins = Math.floor((Date.now() - Date.parse(iso)) / 60_000);
+  if (mins < 1) return '방금';
+  if (mins < 60) return `${mins}분 전`;
+  if (mins < 24 * 60) return `${Math.floor(mins / 60)}시간 전`;
+  if (mins < 7 * 24 * 60) return `${Math.floor(mins / 1440)}일 전`;
+  const d = todayKST(Date.parse(iso));
+  return formatDay(d, parts(d).y !== parts(todayKST()).y).replace(/ \(.\)$/, '');
+}
 const MAX_PHOTOS = 20;
 
 /** 화면에 가까워지면 true (피드 사진을 한꺼번에 받지 않게) */
@@ -164,13 +175,15 @@ function PostCard({ post, highlight, onEdit, onOpen }: { post: DiaryPost; highli
   const others = post.likes.filter((u) => u !== me?.userId).map((u) => withNim(nameOf(u) || '상대'));
   const likeText = liked ? (others.length ? `나와 ${others.join(', ')}이 좋아해요` : '내가 좋아해요') : others.length ? `${others.join(', ')}이 좋아해요` : '';
   const shown = allComments ? post.comments : post.comments.slice(-2);
+  const nameFor = (uid: string | null) => nameOf(uid) || (uid === me?.userId ? '나' : '상대');
+  const authorName = author?.name || '상대';
 
   return (
     <article ref={ref} className={`post ${highlight ? 'highlight' : ''}`} aria-label={`${label} 일기`}>
       <header className="post-head">
         <Avatar role={author?.role ?? null} name={author?.name ?? '?'} />
         <span className="who">
-          <b>{mine ? '나' : (author?.name ?? '상대')}</b>
+          <b>{authorName}</b>
           <small>{label}</small>
         </span>
         {mine && <IconBtn icon="more" label="일기 메뉴" plain onClick={() => setMenu(true)} />}
@@ -185,35 +198,55 @@ function PostCard({ post, highlight, onEdit, onOpen }: { post: DiaryPost; highli
         </button>
       </div>
       {likeText && <p className="post-likes">{likeText}</p>}
-      {post.body && <p className="post-body">{post.body}</p>}
+      {post.body && (
+        <p className="post-body">
+          <b>{authorName}</b> {post.body}
+        </p>
+      )}
       {post.comments.length > 2 && !allComments && (
         <button type="button" className="post-more" onClick={() => setAllComments(true)}>
           댓글 {post.comments.length}개 모두 보기
         </button>
       )}
-      {shown.length > 0 && (
+      {shown.length > 0 && !allComments && (
         <ul className="post-comments">
           {shown.map((c) => (
             <li key={c.id}>
-              <b>{c.authorId === me?.userId ? '나' : nameOf(c.authorId) || '상대'}</b> {c.body}
-              <small>{formatStamp(c.createdAt)}</small>
-              {c.authorId === me?.userId && (
-                <button
-                  type="button"
-                  className="c-del"
-                  aria-label="댓글 지우기"
-                  onClick={() => void repo.deleteDiaryComment(post.id, c.id).catch((e) => showToast((e as Error).message))}
-                >
-                  <Icon name="close" size={14} />
-                </button>
-              )}
+              <b>{nameFor(c.authorId)}</b> {c.body}
             </li>
           ))}
         </ul>
       )}
+      {allComments && post.comments.length > 0 && (
+        <ul className="post-thread">
+          {post.comments.map((c) => {
+            const who = members.find((m) => m.userId === c.authorId);
+            return (
+              <li key={c.id}>
+                <Avatar role={who?.role ?? null} name={who?.name ?? '?'} />
+                <div className="c-main">
+                  <p>
+                    <b>{nameFor(c.authorId)}</b> {c.body}
+                  </p>
+                  <span className="c-meta">
+                    {ago(c.createdAt)}
+                    {c.authorId === me?.userId && (
+                      <button type="button" onClick={() => void repo.deleteDiaryComment(post.id, c.id).catch((e) => showToast((e as Error).message))}>
+                        지우기
+                      </button>
+                    )}
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="post-time">{ago(post.createdAt)}</p>
       <div className="post-reply">
+        <Avatar role={me?.role ?? null} name={me?.name ?? '?'} />
         <input
-          placeholder="댓글 달기…"
+          placeholder={`${authorName}님에게 댓글 달기…`}
           aria-label="댓글"
           value={text}
           enterKeyHint="send"
@@ -225,11 +258,9 @@ function PostCard({ post, highlight, onEdit, onOpen }: { post: DiaryPost; highli
             }
           }}
         />
-        {text.trim() && (
-          <button type="button" className="tint-btn bold" onClick={send}>
-            게시
-          </button>
-        )}
+        <button type="button" className="post-send" disabled={!text.trim()} onClick={send}>
+          게시
+        </button>
       </div>
       {menu && (
         <div className="dialog-backdrop" onClick={() => setMenu(false)}>
