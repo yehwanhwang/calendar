@@ -1,0 +1,495 @@
+package com.vizney.calendar.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.vizney.calendar.domain.Activity
+import com.vizney.calendar.domain.CalEvent
+import com.vizney.calendar.domain.Category
+import com.vizney.calendar.domain.Comment
+import com.vizney.calendar.domain.Dates
+import com.vizney.calendar.domain.DiaryComment
+import com.vizney.calendar.domain.DiaryPhoto
+import com.vizney.calendar.domain.DiaryPost
+import com.vizney.calendar.domain.Member
+import com.vizney.calendar.domain.MemberPrefs
+import com.vizney.calendar.domain.Memo
+import com.vizney.calendar.domain.Reaction
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import java.io.File
+
+@Serializable
+data class Session(val token: String, val userId: String, val name: String = "")
+
+/** 폰에 두는 사본. 서버와 같은 표 7개. */
+@Serializable
+data class Snapshot(
+    val userId: String,
+    val rev: Long = 0,
+    val members: Map<String, Member> = emptyMap(),
+    val categories: Map<String, Category> = emptyMap(),
+    val events: Map<String, CalEvent> = emptyMap(),
+    val comments: Map<String, Comment> = emptyMap(),
+    val memos: Map<String, Memo> = emptyMap(),
+    val activity: Map<String, Activity> = emptyMap(),
+    val diary: Map<String, DiaryPost> = emptyMap(),
+) {
+    val me: Member? get() = members[userId]
+    val partner: Member? get() = members.values.firstOrNull { it.userId != userId }
+    fun nameOf(id: String?): String = members[id]?.name?.ifBlank { null } ?: members[id]?.role?.let { if (it == "husband") "남편" else "아내" } ?: "알 수 없음"
+    fun roleOf(id: String?): String? = members[id]?.role
+    val sortedCategories get() = categories.values.sortedBy { it.sort }
+    val todoCategory: Category? get() = categories.values.firstOrNull { it.isTodo }
+    val canWriteTodo: Boolean get() = todoCategory?.let { c -> me?.let { c.owner == "both" || c.owner == it.role } } ?: false
+    val hidden: Set<String> get() = me?.prefs?.hidden?.toSet().orEmpty()
+    /** 새 일정의 기본 카테고리: '함께' 일정 카테고리 */
+    val defaultCategoryId: String? get() = sortedCategories.firstOrNull { !it.isTodo && it.owner == "both" }?.id ?: sortedCategories.firstOrNull { !it.isTodo }?.id
+    val visibleEvents get() = me?.prefs?.hidden?.toSet().orEmpty().let { hidden -> events.values.filter { it.categoryId == null || it.categoryId !in hidden } }
+    val unseenActivity: Int get() {
+        val seen = me?.prefs?.seenAt ?: ""
+        return activity.values.count { it.actorId != userId && it.createdAt > seen }
+    }
+}
+
+sealed interface AuthState {
+    data object Loading : AuthState
+    data object LoggedOut : AuthState
+    data class NeedJoin(val taken: List<String>, val name: String) : AuthState
+    data object Ready : AuthState
+}
+
+/**
+ * 서버와 이야기하는 쪽 (웹 sheetRepo.ts 와 같은 방식).
+ * 읽기: 모든 데이터를 폰에 사본으로 두고 바로 그린다. 뒤에서 '바뀐 것만' 받아 맞춘다.
+ * 쓰기: 사본과 화면을 먼저 바꾸고, 서버에는 뒤에서 차례대로 보낸다. 실패하면 서버 내용으로 되돌리고 알린다.
+ */
+object Repo {
+    private lateinit var prefs: SharedPreferences
+    private lateinit var cacheFile: File
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val _auth = MutableStateFlow<AuthState>(AuthState.Loading)
+    val auth: StateFlow<AuthState> = _auth
+    private val _data = MutableStateFlow<Snapshot?>(null)
+    val data: StateFlow<Snapshot?> = _data
+    private val _errors = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val errors: SharedFlow<String> = _errors
+    private val _syncing = MutableStateFlow(false)
+    val syncing: StateFlow<Boolean> = _syncing
+
+    var session: Session? = null
+        private set
+    val myId: String? get() = session?.userId
+
+    fun init(context: Context) {
+        prefs = context.getSharedPreferences("couple", Context.MODE_PRIVATE)
+        cacheFile = File(context.filesDir, "cache.json")
+        session = prefs.getString("session", null)?.let { runCatching { json.decodeFromString(Session.serializer(), it) }.getOrNull() }
+        Photos.init(context)
+        scope.launch { start() }
+    }
+
+    private suspend fun start() {
+        val s = session ?: run { _auth.value = AuthState.LoggedOut; return }
+        val saved = readCache(s.userId)
+        if (saved?.me != null) {
+            // 사본이 있으면 서버(1~3초)를 기다리지 않고 바로 연다. 확인은 뒤에서.
+            _data.value = saved
+            _auth.value = AuthState.Ready
+            scope.launch { checkMe(); pull() }
+            return
+        }
+        checkMe(firstTime = true)
+    }
+
+    private suspend fun checkMe(firstTime: Boolean = false) {
+        try {
+            val me = rpc("me").jsonObject
+            val member = me["member"]?.takeIf { it is JsonObject }?.let { json.decodeFromJsonElement(Member.serializer(), it) }
+            val taken = me["taken"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+            if (member == null) {
+                _auth.value = AuthState.NeedJoin(taken, session?.name.orEmpty())
+                return
+            }
+            if (_auth.value != AuthState.Ready) {
+                _data.value = readCache(member.userId) ?: Snapshot(member.userId)
+                _auth.value = AuthState.Ready
+                pull()
+            }
+        } catch (e: ApiError) {
+            if (firstTime) {
+                val saved = session?.let { readCache(it.userId) }
+                if (e.code == "network" && saved != null) {
+                    _data.value = saved
+                    _auth.value = AuthState.Ready
+                } else if (session != null) {
+                    _auth.value = AuthState.LoggedOut
+                    if (e.code != "not_authenticated") _errors.tryEmit(e.message ?: "")
+                }
+            }
+        }
+    }
+
+    // ---- 로그인 ----
+
+    /** 카카오 SDK 가 준 액세스 토큰을 서버가 확인하고 우리 앱 로그인 토큰을 준다 */
+    suspend fun loginWithKakaoToken(accessToken: String) {
+        val d = try {
+            Api.call("loginKakaoToken", buildJsonObject { put("accessToken", accessToken) }).jsonObject
+        } catch (e: ApiError) {
+            throw if (e.code == "login_failed") ApiError("app_login_server") else e
+        }
+        val user = d["user"]!!.jsonObject
+        val s = Session(d["token"]!!.jsonPrimitive.content, user["id"]!!.jsonPrimitive.content, user["name"]?.jsonPrimitive?.contentOrNull.orEmpty())
+        session = s
+        prefs.edit().putString("session", json.encodeToString(Session.serializer(), s)).apply()
+        _auth.value = AuthState.Loading
+        checkMe(firstTime = true)
+        Push.register()
+    }
+
+    suspend fun join(role: String, name: String) {
+        val m = json.decodeFromJsonElement(Member.serializer(), rpc("join", buildJsonObject { put("role", role); put("name", name) }))
+        _data.value = Snapshot(m.userId, members = mapOf(m.userId to m))
+        _auth.value = AuthState.Ready
+        pull()
+        Push.register()
+    }
+
+    suspend fun signOut() {
+        runCatching { rpc("logout") }
+        dropSession()
+    }
+
+    private fun dropSession() {
+        session = null
+        prefs.edit().remove("session").apply()
+        cacheFile.delete()
+        _data.value = null
+        _auth.value = AuthState.LoggedOut
+    }
+
+    private suspend fun rpc(fn: String, p: JsonObject = JsonObject(emptyMap())): JsonElement {
+        val s = session ?: throw ApiError("not_authenticated")
+        try {
+            return Api.call(fn, p, s.token)
+        } catch (e: ApiError) {
+            if (e.code == "not_authenticated") withContext(Dispatchers.Main) { dropSession() }
+            throw e
+        }
+    }
+
+    // ---- 사본 ----
+
+    private fun readCache(userId: String): Snapshot? = runCatching {
+        if (!cacheFile.exists()) null
+        else json.decodeFromString(Snapshot.serializer(), cacheFile.readText()).takeIf { it.userId == userId }
+    }.getOrNull()
+
+    private var saveJob: Job? = null
+    private fun saveSoon() {
+        saveJob?.cancel()
+        saveJob = scope.launch {
+            delay(300)
+            val snap = _data.value ?: return@launch
+            withContext(Dispatchers.IO) {
+                val tmp = File(cacheFile.path + ".tmp")
+                tmp.writeText(json.encodeToString(Snapshot.serializer(), snap))
+                tmp.renameTo(cacheFile)
+            }
+        }
+    }
+
+    private fun edit(fn: (Snapshot) -> Snapshot) {
+        _data.update { it?.let(fn) }
+        saveSoon()
+    }
+
+    // ---- 동기화 ----
+
+    private val pullLock = Mutex()
+    private val pending = HashMap<String, Int>()
+
+    suspend fun pull() {
+        if (session == null || _auth.value != AuthState.Ready) return
+        if (pullLock.isLocked) return
+        pullLock.withLock {
+            _syncing.value = true
+            try {
+                val since = _data.value?.rev ?: 0
+                val res = rpc("sync", buildJsonObject { put("since", since) }).jsonObject
+                merge(res, since == 0L)
+            } catch (_: ApiError) {
+                // 인터넷이 없으면 사본으로 계속 본다
+            } finally {
+                _syncing.value = false
+            }
+        }
+    }
+
+    private fun <T> rows(res: JsonObject, table: String, ser: KSerializer<T>): List<T> =
+        (res["changes"]?.jsonObject?.get(table) as? JsonArray)?.mapNotNull { runCatching { json.decodeFromJsonElement(ser, it) }.getOrNull() }.orEmpty()
+
+    private fun gone(res: JsonObject, table: String): List<String> =
+        (res["deleted"]?.jsonObject?.get(table) as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+
+    private fun <T> mergeTable(old: Map<String, T>, table: String, full: Boolean, changed: List<T>, removed: List<String>, key: (T) -> String): Map<String, T> {
+        val out = if (full) old.filterKeys { pending.containsKey("$table:$it") }.toMutableMap() else old.toMutableMap()
+        for (r in changed) {
+            val k = key(r)
+            if (!pending.containsKey("$table:$k")) out[k] = r
+        }
+        for (id in removed) if (!pending.containsKey("$table:$id")) out.remove(id)
+        return out
+    }
+
+    private fun merge(res: JsonObject, full: Boolean) {
+        val rev = res["rev"]?.jsonPrimitive?.longOrNull ?: 0
+        edit { s ->
+            s.copy(
+                rev = maxOf(s.rev, rev),
+                members = mergeTable(s.members, "members", full, rows(res, "members", Member.serializer()), gone(res, "members")) { it.userId },
+                categories = mergeTable(s.categories, "categories", full, rows(res, "categories", Category.serializer()), gone(res, "categories")) { it.id },
+                events = mergeTable(s.events, "events", full, rows(res, "events", CalEvent.serializer()), gone(res, "events")) { it.id },
+                comments = mergeTable(s.comments, "comments", full, rows(res, "comments", Comment.serializer()), gone(res, "comments")) { it.id },
+                memos = mergeTable(s.memos, "memos", full, rows(res, "memos", Memo.serializer()), gone(res, "memos")) { it.id },
+                activity = mergeTable(s.activity, "activity", full, rows(res, "activity", Activity.serializer()), gone(res, "activity")) { it.id },
+                diary = mergeTable(s.diary, "diary", full, rows(res, "diary", DiaryPost.serializer()), gone(res, "diary")) { it.id },
+            )
+        }
+    }
+
+    // ---- 뒤에서 보내기 ----
+
+    private val outbox = Mutex()
+
+    private fun send(keys: List<String>, fn: String, p: JsonObject, after: ((JsonElement) -> Unit)? = null) {
+        keys.forEach { pending[it] = (pending[it] ?: 0) + 1 }
+        scope.launch {
+            outbox.withLock {
+                try {
+                    val d = rpc(fn, p)
+                    after?.invoke(d)
+                } catch (e: ApiError) {
+                    _errors.tryEmit("${e.message} 방금 바꾼 내용은 저장되지 않았어요.")
+                    edit { it.copy(rev = 0) } // 다음 동기화에서 전부 다시 받아 서버 내용으로 맞춘다
+                } finally {
+                    keys.forEach { k -> val n = (pending[k] ?: 1) - 1; if (n <= 0) pending.remove(k) else pending[k] = n }
+                }
+            }
+            delay(400)
+            pull()
+        }
+    }
+
+    private inline fun <reified T> enc(ser: KSerializer<T>, v: T) = json.encodeToJsonElement(ser, v)
+
+    // ---- 일정 ----
+
+    fun saveEvent(e: CalEvent): CalEvent {
+        val prev = _data.value?.events?.get(e.id)
+        val now = Dates.nowIso()
+        val local = e.copy(createdBy = prev?.createdBy ?: myId, createdAt = prev?.createdAt?.ifBlank { null } ?: now, updatedBy = myId, updatedAt = now)
+        edit { it.copy(events = it.events + (local.id to local)) }
+        send(listOf("events:${e.id}"), "saveEvent", buildJsonObject { put("event", enc(CalEvent.serializer(), local)) }) { d ->
+            val saved = json.decodeFromJsonElement(CalEvent.serializer(), d)
+            edit { it.copy(events = it.events + (saved.id to saved)) }
+        }
+        return local
+    }
+
+    fun deleteEvent(id: String) {
+        val comments = _data.value?.comments?.values?.filter { it.eventId == id }.orEmpty()
+        edit { s -> s.copy(events = s.events - id, comments = s.comments - comments.map { it.id }.toSet()) }
+        send(listOf("events:$id") + comments.map { "comments:${it.id}" }, "deleteEvent", buildJsonObject { put("id", id) })
+    }
+
+    // ---- 대화 ----
+
+    fun addComment(eventId: String, body: String) {
+        val c = Comment(id = Dates.newId(), eventId = eventId, authorId = myId, body = body, createdAt = Dates.nowIso())
+        edit { it.copy(comments = it.comments + (c.id to c)) }
+        send(listOf("comments:${c.id}"), "addComment", buildJsonObject { put("id", c.id); put("eventId", eventId); put("body", body) }) { d ->
+            val saved = json.decodeFromJsonElement(Comment.serializer(), d)
+            edit { it.copy(comments = it.comments + (saved.id to saved)) }
+        }
+    }
+
+    fun deleteComment(id: String) {
+        edit { it.copy(comments = it.comments - id) }
+        send(listOf("comments:$id"), "deleteComment", buildJsonObject { put("id", id) })
+    }
+
+    fun toggleReaction(commentId: String, emoji: String) {
+        val uid = myId ?: return
+        edit { s ->
+            val c = s.comments[commentId] ?: return@edit s
+            val has = c.reactions.any { it.userId == uid && it.emoji == emoji }
+            val next = if (has) c.reactions.filterNot { it.userId == uid && it.emoji == emoji } else c.reactions + Reaction(uid, emoji)
+            s.copy(comments = s.comments + (commentId to c.copy(reactions = next)))
+        }
+        send(listOf("comments:$commentId"), "toggleReaction", buildJsonObject { put("commentId", commentId); put("emoji", emoji) }) { d ->
+            val saved = json.decodeFromJsonElement(Comment.serializer(), d)
+            edit { it.copy(comments = it.comments + (saved.id to saved)) }
+        }
+    }
+
+    // ---- 메모 ----
+
+    fun saveMemo(m: Memo) {
+        val prev = _data.value?.memos?.get(m.id)
+        val now = Dates.nowIso()
+        val local = m.copy(createdBy = prev?.createdBy ?: myId, createdAt = prev?.createdAt?.ifBlank { null } ?: now, updatedAt = now)
+        edit { it.copy(memos = it.memos + (local.id to local)) }
+        send(listOf("memos:${m.id}"), "saveMemo", buildJsonObject { put("memo", enc(Memo.serializer(), local)) }) { d ->
+            val saved = json.decodeFromJsonElement(Memo.serializer(), d)
+            edit { it.copy(memos = it.memos + (saved.id to saved)) }
+        }
+    }
+
+    fun deleteMemo(id: String) {
+        edit { it.copy(memos = it.memos - id) }
+        send(listOf("memos:$id"), "deleteMemo", buildJsonObject { put("id", id) })
+    }
+
+    // ---- 카테고리·내 설정 ----
+
+    fun saveCategory(c: Category) {
+        edit { it.copy(categories = it.categories + (c.id to c)) }
+        send(listOf("categories:${c.id}"), "saveCategory", buildJsonObject { put("category", enc(Category.serializer(), c)) }) { d ->
+            val saved = json.decodeFromJsonElement(Category.serializer(), d)
+            edit { it.copy(categories = it.categories + (saved.id to saved)) }
+        }
+    }
+
+    fun deleteCategory(id: String, moveTo: String) {
+        val moved = _data.value?.events?.values?.filter { it.categoryId == id }.orEmpty()
+        edit { s -> s.copy(categories = s.categories - id, events = s.events + moved.associate { it.id to it.copy(categoryId = moveTo) }) }
+        send(listOf("categories:$id") + moved.map { "events:${it.id}" }, "deleteCategory", buildJsonObject { put("id", id); put("moveTo", moveTo) })
+    }
+
+    fun savePrefs(prefs: MemberPrefs) {
+        val uid = myId ?: return
+        edit { s -> s.members[uid]?.let { s.copy(members = s.members + (uid to it.copy(prefs = prefs))) } ?: s }
+        send(listOf("members:$uid"), "savePrefs", buildJsonObject { put("prefs", enc(MemberPrefs.serializer(), prefs)) })
+    }
+
+    fun markActivitySeen() {
+        val snap = _data.value ?: return
+        val me = snap.me ?: return
+        val latest = snap.activity.values.maxOfOrNull { it.createdAt } ?: return
+        if ((me.prefs.seenAt ?: "") >= latest) return // 이미 다 봤으면 저장하지 않는다
+        val now = Dates.nowIso()
+        savePrefs(me.prefs.copy(seenAt = if (now > latest) now else latest))
+    }
+
+    // ---- 할 일 (날짜별 체크리스트) ----
+
+    fun addTodo(date: String, text: String) {
+        val snap = _data.value ?: return
+        val cat = snap.todoCategory ?: return
+        val item = com.vizney.calendar.domain.ChecklistItem(Dates.newId(), text)
+        val existing = snap.events.values.firstOrNull { it.categoryId == cat.id && it.startDate == date }
+        if (existing != null) saveEvent(existing.copy(checklist = existing.checklist + item))
+        else saveEvent(CalEvent(id = Dates.newId(), title = "할 일", categoryId = cat.id, startDate = date, endDate = date, checklist = listOf(item)))
+    }
+
+    fun toggleCheck(eventId: String, itemId: String) {
+        val e = _data.value?.events?.get(eventId) ?: return
+        saveEvent(e.copy(checklist = e.checklist.map { if (it.id == itemId) it.copy(done = !it.done, doneBy = if (!it.done) myId else null) else it }))
+    }
+
+    // ---- 사진 일기 ----
+
+    suspend fun uploadPhoto(full: String, thumb: String, date: String): Pair<String, String> {
+        val d = rpc("uploadPhoto", buildJsonObject { put("full", full); put("thumb", thumb); put("date", date) }).jsonObject
+        return d["f"]!!.jsonPrimitive.content to d["t"]!!.jsonPrimitive.content
+    }
+
+    suspend fun fetchPhotos(ids: List<String>): Map<String, String> {
+        val d = rpc("photos", buildJsonObject { put("ids", JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) })) })
+        return (d as? JsonObject)?.mapValues { it.value.jsonPrimitive.content }.orEmpty()
+    }
+
+    fun saveDiary(post: DiaryPost) {
+        val prev = _data.value?.diary?.get(post.id)
+        val now = Dates.nowIso()
+        val local = post.copy(
+            likes = prev?.likes ?: emptyList(), comments = prev?.comments ?: emptyList(),
+            createdBy = prev?.createdBy ?: myId, createdAt = prev?.createdAt?.ifBlank { null } ?: now, updatedAt = now,
+        )
+        edit { it.copy(diary = it.diary + (local.id to local)) }
+        send(listOf("diary:${post.id}"), "saveDiary", buildJsonObject { put("post", enc(DiaryPost.serializer(), local)) }, ::putDiary)
+    }
+
+    private fun putDiary(d: JsonElement) {
+        val saved = json.decodeFromJsonElement(DiaryPost.serializer(), d)
+        edit { it.copy(diary = it.diary + (saved.id to saved)) }
+    }
+
+    fun deleteDiary(id: String) {
+        edit { it.copy(diary = it.diary - id) }
+        send(listOf("diary:$id"), "deleteDiary", buildJsonObject { put("id", id) })
+    }
+
+    fun likeDiary(id: String) {
+        val uid = myId ?: return
+        edit { s -> s.diary[id]?.let { d -> s.copy(diary = s.diary + (id to d.copy(likes = if (uid in d.likes) d.likes - uid else d.likes + uid))) } ?: s }
+        send(listOf("diary:$id"), "likeDiary", buildJsonObject { put("id", id) }, ::putDiary)
+    }
+
+    fun commentDiary(id: String, body: String) {
+        val cid = Dates.newId()
+        edit { s -> s.diary[id]?.let { d -> s.copy(diary = s.diary + (id to d.copy(comments = d.comments + DiaryComment(cid, myId, body, Dates.nowIso())))) } ?: s }
+        send(listOf("diary:$id"), "commentDiary", buildJsonObject { put("id", id); put("commentId", cid); put("body", body) }, ::putDiary)
+    }
+
+    fun deleteDiaryComment(id: String, commentId: String) {
+        edit { s -> s.diary[id]?.let { d -> s.copy(diary = s.diary + (id to d.copy(comments = d.comments.filterNot { it.id == commentId }))) } ?: s }
+        send(listOf("diary:$id"), "deleteDiaryComment", buildJsonObject { put("id", id); put("commentId", commentId) }, ::putDiary)
+    }
+
+    // ---- 알림 ----
+
+    suspend fun savePushToken(fcmToken: String) {
+        if (_auth.value != AuthState.Ready) return
+        runCatching { rpc("savePush", buildJsonObject { putJsonObject("subscription") { put("fcmToken", fcmToken) } }) }
+    }
+
+    fun emitError(msg: String) {
+        _errors.tryEmit(msg)
+    }
+}
+
+@Suppress("unused")
+private val stringList = ListSerializer(String.serializer())
+
+@Suppress("unused")
+private fun photoKeys(p: List<DiaryPhoto>) = p.flatMap { listOf(it.f, it.t) }

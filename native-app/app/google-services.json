@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "463745283020",
+    "project_id": "couple-calendar-d9f2d",
+    "storage_bucket": "couple-calendar-d9f2d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:463745283020:android:3e654ee90abf8d598ea369",
+        "android_client_info": {
+          "package_name": "com.vizney.calendar"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCSYOi5KpqamOlC_RVNVhuU5JS5Fi0744k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

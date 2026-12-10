@@ -1,0 +1,75 @@
+package com.vizney.calendar.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.vizney.calendar.domain.Dates
+
+enum class Tab { Calendar, Diary, Activity, Memo }
+
+/** 아래 탭 위에 겹쳐 여는 화면들 */
+sealed interface Screen {
+    data class Event(val id: String, val date: String? = null) : Screen
+    /** id 가 있으면 고치기, copyOf 가 있으면 그 일정을 복사해 새로 */
+    data class Editor(val id: String? = null, val date: String? = null, val copyOf: String? = null, val title: String? = null, val memo: String? = null) : Screen
+    data class MemoEdit(val id: String? = null) : Screen
+    data class DiaryWrite(val id: String? = null) : Screen
+    data class DiaryPost(val id: String) : Screen
+    data object Settings : Screen
+    data object Search : Screen
+    data class CategoryEdit(val id: String? = null) : Screen
+}
+
+object Nav {
+    var tab by mutableStateOf(Tab.Calendar)
+    val stack = mutableStateListOf<Screen>()
+    /** 달력에서 고른 날 */
+    var selected by mutableStateOf(Dates.today())
+    /** 달력이 보여 줄 달 (그 달의 아무 날) */
+    var jumpTo by mutableStateOf<String?>(null)
+
+    fun push(s: Screen) {
+        stack.add(s)
+    }
+
+    fun pop(): Boolean {
+        if (stack.isEmpty()) return false
+        stack.removeAt(stack.lastIndex)
+        return true
+    }
+
+    fun replace(s: Screen) {
+        if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex)
+        stack.add(s)
+    }
+
+    /** 일정을 저장·삭제한 뒤: 달력의 그 날로 */
+    fun goHome(date: String?) {
+        stack.clear()
+        tab = Tab.Calendar
+        if (date != null) {
+            selected = date
+            jumpTo = date
+        }
+    }
+
+    /** 알림에 실린 주소('./#/event/ID?d=날짜', './#/diary' …)로 간다 */
+    fun openUrl(url: String) {
+        val path = url.substringAfter('#', "/")
+        val (p, q) = path.substringBefore('?') to path.substringAfter('?', "")
+        val parts = p.trim('/').split('/')
+        when (parts.firstOrNull()) {
+            "event" -> parts.getOrNull(1)?.let { id ->
+                val d = q.split('&').firstOrNull { it.startsWith("d=") }?.substringAfter("d=")
+                stack.clear()
+                tab = Tab.Calendar
+                push(Screen.Event(id, d))
+            }
+            "diary", "album" -> { stack.clear(); tab = Tab.Diary }
+            "memo" -> { stack.clear(); tab = Tab.Memo }
+            "activity" -> { stack.clear(); tab = Tab.Activity }
+            else -> { stack.clear(); tab = Tab.Calendar }
+        }
+    }
+}

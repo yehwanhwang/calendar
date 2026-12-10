@@ -1,0 +1,162 @@
+package com.vizney.calendar.domain
+
+import kotlinx.serialization.Serializable
+
+// 서버(Apps Script)·웹(source/src/lib/types.ts)과 같은 모양. 날짜는 한국 시간 'YYYY-MM-DD', 시각은 'HH:MM'.
+
+@Serializable
+data class Category(
+    val id: String,
+    val name: String = "",
+    val color: String = "gray",
+    /** husband | wife | both */
+    val owner: String = "both",
+    /** event | todo (날짜별 체크리스트) */
+    val kind: String = "event",
+    val notify: Boolean = true,
+    val sort: Int = 0,
+) {
+    val isTodo get() = kind == "todo"
+}
+
+@Serializable
+data class ChecklistItem(
+    val id: String,
+    val text: String = "",
+    val done: Boolean = false,
+    val doneBy: String? = null,
+)
+
+@Serializable
+data class CalEvent(
+    val id: String,
+    val title: String = "",
+    val categoryId: String? = null,
+    val startDate: String,
+    val endDate: String = startDate,
+    /** null 이면 하루 종일 */
+    val startTime: String? = null,
+    val endTime: String? = null,
+    /** none | daily | weekly | monthly | yearly | lunar_yearly */
+    val repeat: String = "none",
+    val repeatDays: List<Int> = emptyList(),
+    val lunarMonth: Int? = null,
+    val lunarDay: Int? = null,
+    val lunarLeap: Boolean = false,
+    val isAnniversary: Boolean = false,
+    val memo: String = "",
+    val checklist: List<ChecklistItem> = emptyList(),
+    val sourceUid: String? = null,
+    val createdBy: String? = null,
+    val updatedBy: String? = null,
+    val createdAt: String = "",
+    val updatedAt: String = "",
+) {
+    val allDay get() = startTime == null
+}
+
+@Serializable
+data class Reaction(val userId: String, val emoji: String)
+
+@Serializable
+data class Comment(
+    val id: String,
+    val eventId: String,
+    val authorId: String? = null,
+    val authorName: String? = null,
+    val body: String = "",
+    val createdAt: String = "",
+    val reactions: List<Reaction> = emptyList(),
+)
+
+@Serializable
+data class Memo(
+    val id: String,
+    val title: String = "",
+    val body: String = "",
+    val createdBy: String? = null,
+    val createdAt: String = "",
+    val updatedAt: String = "",
+)
+
+@Serializable
+data class DiaryPhoto(val f: String, val t: String, val w: Int = 1, val h: Int = 1)
+
+@Serializable
+data class DiaryComment(
+    val id: String,
+    val authorId: String? = null,
+    val body: String = "",
+    val createdAt: String = "",
+)
+
+@Serializable
+data class DiaryPost(
+    val id: String,
+    val date: String,
+    val body: String = "",
+    val photos: List<DiaryPhoto> = emptyList(),
+    val likes: List<String> = emptyList(),
+    val comments: List<DiaryComment> = emptyList(),
+    val createdBy: String? = null,
+    val createdAt: String = "",
+    val updatedAt: String = "",
+)
+
+@Serializable
+data class MemberPrefs(
+    val hidden: List<String> = emptyList(),
+    val seenAt: String? = null,
+)
+
+@Serializable
+data class Member(
+    val userId: String,
+    /** husband | wife */
+    val role: String,
+    val name: String = "",
+    val prefs: MemberPrefs = MemberPrefs(),
+)
+
+@Serializable
+data class Activity(
+    val id: String,
+    val kind: String,
+    val actorId: String? = null,
+    val eventId: String? = null,
+    val memoId: String? = null,
+    val diaryId: String? = null,
+    val title: String = "",
+    val detail: String = "",
+    val eventDate: String? = null,
+    val createdAt: String = "",
+)
+
+/** 반복 일정의 한 회차 */
+data class Occurrence(val event: CalEvent, val date: String, val endDate: String) {
+    val key get() = "${event.id}:$date"
+    val multiDay get() = date != endDate
+}
+
+object Labels {
+    val WHO = mapOf("husband" to "남편", "wife" to "아내", "both" to "함께")
+    val REPEAT = linkedMapOf(
+        "none" to "안 함", "daily" to "매일", "weekly" to "매주",
+        "monthly" to "매월", "yearly" to "매년", "lunar_yearly" to "음력 매년",
+    )
+    val REACTIONS = listOf("❤️", "👍", "😂", "😮", "😢")
+    val ACTIVITY = mapOf(
+        "event_created" to "일정을 추가했어요",
+        "event_updated" to "일정을 바꿨어요",
+        "event_deleted" to "일정을 지웠어요",
+        "checklist" to "체크리스트를 바꿨어요",
+        "comment" to "댓글을 남겼어요",
+        "reaction" to "반응을 남겼어요",
+        "memo_created" to "메모를 추가했어요",
+        "memo_updated" to "메모를 고쳤어요",
+        "memo_deleted" to "메모를 지웠어요",
+        "diary_created" to "사진 일기를 올렸어요",
+        "diary_like" to "일기에 하트를 남겼어요",
+        "diary_comment" to "일기에 댓글을 남겼어요",
+    )
+}
