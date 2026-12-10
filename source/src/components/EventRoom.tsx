@@ -141,7 +141,16 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
       <Nav
         line
         left={<BackButton onClick={() => back('/')} />}
-        right={isTodo && !canWriteTodo ? undefined : <TintButton onClick={() => go(`/edit/${event.id}`)}>편집</TintButton>}
+        right={
+          isTodo && !canWriteTodo ? undefined : (
+            <>
+              <TintButton label="일정 복사" onClick={() => go(`/new?copy=${event.id}&date=${occ.date}`)}>
+                복사
+              </TintButton>
+              <TintButton onClick={() => go(`/edit/${event.id}`)}>편집</TintButton>
+            </>
+          )
+        }
       />
 
       <div className="detail-scroll">

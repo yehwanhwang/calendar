@@ -70,12 +70,36 @@ function blankEvent(date: string, title: string, memo: string, categoryId: strin
   };
 }
 
+/** 일정 복사: 내용은 그대로, 새 id·새 날짜로 (준비물·할 일 체크는 풀어 둔다) */
+function copyEvent(src: CalEvent, date: string): CalEvent {
+  const span = Math.max(0, diffDays(src.endDate, src.startDate));
+  const now = new Date().toISOString();
+  return withLunar({
+    ...src,
+    id: newId(),
+    startDate: date,
+    endDate: addDays(date, span),
+    lunarMonth: null,
+    lunarDay: null,
+    lunarLeap: false,
+    checklist: src.checklist.map((c) => ({ ...c, id: newId(), done: false, doneBy: null })),
+    sourceUid: null,
+    createdBy: null,
+    updatedBy: null,
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
 export function EventEditor({ id, query }: { id?: string; query: URLSearchParams }) {
   const { events, saveEvent, deleteEvent, showToast, confirm, catOf, defaultCategoryId, categories, canWriteTodo } = useStore();
   const existing = id ? events.find((e) => e.id === id) : undefined;
   const isNew = !existing;
+  const copyId = isNew ? query.get('copy') : null;
+  const [copied] = useState(() => (copyId ? events.find((e) => e.id === copyId) : undefined));
   const [draft, setDraft] = useState<CalEvent>(() => {
     if (existing) return existing;
+    if (copied) return copyEvent(copied, query.get('date') ?? copied.startDate);
     const wanted = query.get('cat');
     const cat = wanted && categories.some((c) => c.id === wanted) ? wanted : defaultCategoryId();
     return blankEvent(query.get('date') ?? todayKST(), query.get('title') ?? '', query.get('memo') ?? '', cat);
@@ -209,6 +233,9 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
   };
   const addItem = () => set({ checklist: [...draft.checklist, { id: newId(), text: '', done: false, doneBy: null }] });
 
+  // 새로 만들면 달력의 그 날짜로 돌아간다. 복사는 원래 일정 화면을 거쳐 왔으니 달력까지 한 번에
+  const finishNew = (date: string) => (copied ? goHome(date) : returnToCalendar(date));
+
   const save = async () => {
     const items = draft.checklist.filter((c) => c.text.trim()).map((c) => ({ ...c, text: c.text.trim() }));
     if (isTodo) {
@@ -223,11 +250,12 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
         if (other) {
           await saveEvent({ ...other, checklist: [...other.checklist, ...items] }, false);
           if (existing) await deleteEvent(existing);
-          returnToCalendar(other.startDate);
+          if (existing) returnToCalendar(other.startDate);
+          else finishNew(other.startDate);
           return;
         }
         const saved = await saveEvent({ ...draft, title: cat.name, endDate: draft.startDate, checklist: items }, isNew);
-        if (isNew) returnToCalendar(saved.startDate);
+        if (isNew) finishNew(saved.startDate);
         else back(`/event/${saved.id}`);
       } catch (e) {
         showToast((e as Error).message);
@@ -260,7 +288,7 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
         lunarDay: draft.repeat === 'lunar_yearly' ? draft.lunarDay : null,
       });
       const saved = await saveEvent(clean, isNew);
-      if (isNew) returnToCalendar(saved.startDate);
+      if (isNew) finishNew(saved.startDate);
       else back(`/event/${saved.id}`);
     } catch (e) {
       showToast((e as Error).message);
@@ -306,9 +334,10 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
 
   return (
     <div className="screen editor">
-      <h1 className="sr-only">{isTodo ? cat.name : isNew ? '새 일정' : '일정 편집'}</h1>
+      <h1 className="sr-only">{isTodo ? cat.name : copied ? '일정 복사' : isNew ? '새 일정' : '일정 편집'}</h1>
 
       <div className="ed-body">
+        {copied && <p className="ed-copy-note">복사한 일정이에요. 날짜를 바꾸고 저장해 주세요.</p>}
         {/* 제목: 크게, 맨 위 */}
         {isTodo ? (
           <p className="ed-title todo">{cat.name}</p>
