@@ -21,9 +21,8 @@ check('톱니바퀴 → 설정', page.url().endsWith('#/settings') && (await tex
 // 새 일정: 카테고리 고르기 → 추가 → 그 날짜의 달력으로
 await go('/new?date=2026-12-10');
 await page.type('.title-input', '테스트 저녁');
-await clickText('button.row', '카테고리');
-await clickText('.sheet button.row', '아내');
-await clickText('.nav .tint-btn', '추가');
+await clickText('.chip', '아내');
+await clickText('.ed-bar button', '저장');
 await wait(500);
 check('추가 후 달력으로, 그 날짜 선택', !page.url().includes('/new') && (await page.$eval('.grip-date', (e) => e.textContent)).includes('12월 10일'));
 check('그날 목록에 보임', (await page.$$eval('.ev-row', (r) => r.map((x) => x.textContent))).some((t) => t.includes('테스트 저녁') && t.includes('아내')));
@@ -64,7 +63,7 @@ await page.select('.repeat-select', 'weekly');
 await wait();
 await clickText('.days-pick button', '월');
 await clickText('.days-pick button', '수');
-await clickText('.nav .tint-btn', '완료');
+await clickText('.ed-bar button', '저장');
 await wait(500);
 check('매주 여러 요일 반복', (await text()).includes('반복') && /매주 .*월.*수/.test(await text()), (await page.$eval('.detail-head', (e) => e.innerText)).replace(/\n/g, ' / '));
 await go('/?d=2026-12-10');
@@ -73,6 +72,39 @@ await page.keyboard.press('Escape'); // 접으면 달력에 막대
 await wait(400);
 const bars = await page.$$eval('.bar', (els) => els.filter((e) => e.textContent.includes('테스트 저녁')).length);
 check('달력 막대가 여러 날에 (월·수·목)', bars >= 8, String(bars));
+
+// 편집 화면: 뒤로(Esc)·취소는 이 화면만 닫는다. 고친 게 있으면 버릴지 묻는다
+await go('/');
+await page.click('[aria-label="이 날에 일정 추가"]').catch(async () => { await page.click('.sheet-grip .grip-text'); await wait(300); await page.click('[aria-label="이 날에 일정 추가"]'); });
+await wait();
+check('새 일정 화면 열림', page.url().includes('#/new'));
+await page.keyboard.press('Escape');
+await wait(400);
+check('안 고쳤으면 뒤로 → 바로 달력', !page.url().includes('#/new') && !(await page.$('.dialog')), page.url());
+await go('/new?date=2026-12-15');
+await page.type('.title-input', '버릴 일정');
+await page.keyboard.press('Escape');
+await wait(300);
+check('고쳤으면 뒤로 → 버릴지 물음', (await text()).includes('작성 중인 일정을 버릴까요?') && page.url().includes('#/new'));
+await page.keyboard.press('Escape');
+await wait(300);
+check('한 번 더 뒤로 → 묻는 창만 닫힘', !(await page.$('.dialog')) && (await page.$eval('.title-input', (e) => e.value)) === '버릴 일정');
+await clickText('.ed-bar button', '취소');
+await page.click('.dialog .destructive');
+await wait(400);
+check('버리기 → 저장 없이 닫힘', !page.url().includes('#/new') && !(await demo()).events.some((e) => e.title === '버릴 일정'), page.url());
+
+// 시작 시간을 옮기면 끝 시간도 같은 길이로 따라간다
+await go('/new?date=2026-12-15');
+await page.$eval('[aria-label="시작 시간"]', (el) => {
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  set.call(el, '14:30');
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+});
+await wait(200);
+check('끝 시간이 따라감 (1시간)', (await page.$eval('[aria-label="끝 시간"]', (e) => e.value)) === '15:30');
+check('오전·오후로 크게 보임', (await text()).includes('오후 2:30') && (await text()).includes('오후 3:30'));
+await go('/');
 
 // 음력 매년
 await go('/new?date=2026-12-12');
@@ -84,14 +116,14 @@ await lunarSelects[0].select('11');
 await lunarSelects[1].select('1');
 await wait();
 check('음력 11월 1일 → 양력 안내', /올해는 양력 \d+월 \d+일/.test(await text()));
-await clickText('.nav .tint-btn', '추가');
+await clickText('.ed-bar button', '저장');
 await wait(500);
 await clickText('.ev-row', '음력 테스트');
 check('음력 일정 저장', (await text()).includes('음력 11월 1일 매년 반복'));
 
 // 지우기 → 달력으로
 await clickText('.nav .tint-btn', '편집');
-await clickText('button.row', '일정 삭제');
+await clickText('.ed-delete', '일정 삭제');
 check('확인 창 뜸', (await page.$('.dialog')) !== null);
 await page.click('.dialog .destructive');
 await wait(600);
@@ -154,10 +186,9 @@ check('할 일은 알림 탭에 안 남음', !d.activity.some((a) => a.title ===
 
 // 편집 화면에서 할 일 카테고리 → 같은 날 목록에 이어 붙임
 await go('/new?date=2026-12-18');
-await clickText('button.row', '카테고리');
-await clickText('.sheet button.row', '할 일');
-await page.type('.check-edit input', '케이크 찾기');
-await clickText('.nav .tint-btn', '추가');
+await clickText('.chip', '할 일');
+await page.type('.ed-item input', '케이크 찾기');
+await clickText('.ed-bar button', '저장');
 await wait(500);
 check('같은 날 목록에 이어 붙임', (await page.$$eval('.todo-item .txt', (e) => e.map((x) => x.textContent))).join(',') === '우체국 가기,꽃 사기,케이크 찾기');
 
@@ -166,7 +197,7 @@ await go('/settings');
 await clickText('.segmented button', '남편으로 보기');
 await go('/?d=2026-12-18');
 check('남편은 할 일 추가 칸 없음', (await page.$('.todo-add')) === null && (await page.$$('.todo-item')).length === 3);
-check('남편 카테고리 고르기에 할 일 없음', await (async () => { await go('/new?date=2026-12-19'); await clickText('button.row', '카테고리'); return !(await page.$$eval('.sheet button.row', (r) => r.map((x) => x.textContent))).some((t) => t.includes('할 일')); })());
+check('남편 카테고리 고르기에 할 일 없음', await (async () => { await go('/new?date=2026-12-19'); return !(await page.$$eval('.chip', (r) => r.map((x) => x.textContent))).some((t) => t.includes('할 일')); })());
 
 // 검색
 await go('/search');

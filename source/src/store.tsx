@@ -33,8 +33,8 @@ interface StoreValue {
   versions: Record<Table, number>;
   toast: string | null;
   showToast(msg: string): void;
-  ask: { message: string; ok: string; resolve: (v: boolean) => void } | null;
-  confirm(message: string, ok?: string): Promise<boolean>;
+  ask: { message: string; ok: string; danger: boolean; resolve: (v: boolean) => void } | null;
+  confirm(message: string, ok?: string, danger?: boolean): Promise<boolean>;
   refreshAuth(): Promise<void>;
   reload(t?: Table): Promise<void>;
   ensureHolidays(years: number[]): void;
@@ -84,11 +84,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   // 브라우저 기본 확인 창 대신 앱 안의 창 (미리보기 화면에서도 동작하게)
   const confirm = useCallback(
-    (message: string, ok = '지우기') =>
+    (message: string, ok = '지우기', danger = true) =>
       new Promise<boolean>((resolve) => {
         setAsk({
           message,
           ok,
+          danger,
           resolve: (v: boolean) => {
             setAsk(null);
             resolve(v);

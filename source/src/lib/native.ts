@@ -14,6 +14,15 @@ export const isNativeApp = (): boolean => {
 /** 앱 받는 주소 (GitHub Releases 의 최신 APK) */
 export const APK_URL = 'https://github.com/yehwanhwang/calendar/releases/latest/download/calendar.apk';
 
+/** 뒤로 버튼을 화면이 다루는 기능(@capacitor/app)이 없는 옛 앱인가 — 이 앱에서는 뒤로 버튼이 앱을 그냥 닫는다 */
+export const needsAppUpdate = (): boolean => {
+  try {
+    return isNativeApp() && !Capacitor.isPluginAvailable('App');
+  } catch {
+    return false;
+  }
+};
+
 interface KakaoLoginPlugin {
   login(): Promise<{ accessToken: string }>;
   logout(): Promise<void>;

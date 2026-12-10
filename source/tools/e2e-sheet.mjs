@@ -38,7 +38,7 @@ await login(h, 1, '남편');
 check('남편 로그인·들어오기', (await text(h)).includes('12월') && !h.url().includes('code='), h.url());
 await h.goto(base + '#/new?date=2026-12-10', { waitUntil: 'networkidle0' });
 await h.type('.title-input', '성수동 브런치');
-await clickText(h, '.nav .tint-btn', '추가');
+await clickText(h, '.ed-bar button', '저장');
 await wait(800);
 check('일정 추가 → 바로 보임', (await h.$$eval('.ev-row', (r) => r.map((x) => x.textContent))).some((t) => t.includes('성수동 브런치')));
 await clickText(h, '.ev-row', '성수동 브런치');
