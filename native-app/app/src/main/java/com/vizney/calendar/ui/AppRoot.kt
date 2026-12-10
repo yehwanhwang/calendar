@@ -67,6 +67,7 @@ import com.vizney.calendar.data.Repo
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -134,6 +135,8 @@ private fun LoginScreen() {
                     if (e.reason != ClientErrorCause.Cancelled) Repo.emitError("카카오톡 로그인이 안 됐어요.")
                 } catch (e: ApiError) {
                     Repo.emitError(e.message ?: "")
+                } catch (e: CancellationException) {
+                    throw e // 로그인이 끝나 화면이 바뀐 것: 오류가 아니다
                 } catch (e: Exception) {
                     Repo.emitError("카카오 로그인을 마치지 못했어요. 다시 해 주세요.")
                 } finally {

@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -131,9 +132,17 @@ object Repo {
 
     private suspend fun checkMe(firstTime: Boolean = false) {
         try {
-            val me = rpc("me").jsonObject
-            val member = me["member"]?.takeIf { it is JsonObject }?.let { json.decodeFromJsonElement(Member.serializer(), it) }
-            val taken = me["taken"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+            val (member, taken) = try {
+                val me = rpc("me").jsonObject
+                val m = me["member"]?.takeIf { it is JsonObject }?.let { json.decodeFromJsonElement(Member.serializer(), it) }
+                m to me["taken"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+            } catch (e: ApiError) {
+                throw e
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw ApiError("server_error", e.toString()) // 뜻밖의 답이어도 원만 돌지 않게
+            }
             if (member == null) {
                 _auth.value = AuthState.NeedJoin(taken, session?.name.orEmpty())
                 return
@@ -160,7 +169,11 @@ object Repo {
     // ---- 로그인 ----
 
     /** 카카오 SDK 가 준 액세스 토큰을 서버가 확인하고 우리 앱 로그인 토큰을 준다 */
-    suspend fun loginWithKakaoToken(accessToken: String) {
+    // 로그인·가입은 화면(로그인 화면)이 사라져도 끝까지 가도록 앱 범위(scope)에서 돈다.
+    // 화면의 코루틴에서 돌리면 상태가 바뀌어 화면이 사라지는 순간 취소되어 원만 돌고 멈췄다.
+    suspend fun loginWithKakaoToken(accessToken: String) = scope.async { doLogin(accessToken) }.await()
+
+    private suspend fun doLogin(accessToken: String) {
         val d = try {
             Api.call("loginKakaoToken", buildJsonObject { put("accessToken", accessToken) }).jsonObject
         } catch (e: ApiError) {
@@ -170,12 +183,13 @@ object Repo {
         val s = Session(d["token"]!!.jsonPrimitive.content, user["id"]!!.jsonPrimitive.content, user["name"]?.jsonPrimitive?.contentOrNull.orEmpty())
         session = s
         prefs.edit().putString("session", json.encodeToString(Session.serializer(), s)).apply()
-        _auth.value = AuthState.Loading
         checkMe(firstTime = true)
         Push.register()
     }
 
-    suspend fun join(role: String, name: String) {
+    suspend fun join(role: String, name: String) = scope.async { doJoin(role, name) }.await()
+
+    private suspend fun doJoin(role: String, name: String) {
         val m = json.decodeFromJsonElement(Member.serializer(), rpc("join", buildJsonObject { put("role", role); put("name", name) }))
         _data.value = Snapshot(m.userId, members = mapOf(m.userId to m))
         _auth.value = AuthState.Ready

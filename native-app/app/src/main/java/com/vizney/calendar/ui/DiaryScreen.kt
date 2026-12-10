@@ -325,6 +325,8 @@ fun DiaryWriteScreen(screen: Screen.DiaryWrite) {
                             Photos.remember(f, prep.full)
                             Photos.remember(t, prep.thumb)
                             out.add(DiaryPhoto(f, t, prep.width, prep.height))
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             busy = null
                             Repo.emitError((e.message ?: "사진을 올리지 못했어요.") + " 다시 해 주세요.")
