@@ -88,7 +88,12 @@ fun EventScreen(screen: Screen.Event) {
     val list = rememberLazyListState()
     var draft by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf<Comment?>(null) }
-    LaunchedEffect(comments.size) { if (comments.isNotEmpty()) list.animateScrollToItem(list.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1) }
+    // 처음 열 때는 일정 내용부터 보이고, 새 메시지가 오면 아래로
+    var seenCount by remember(e.id) { mutableStateOf(comments.size) }
+    LaunchedEffect(comments.size) {
+        if (comments.size > seenCount) list.animateScrollToItem(list.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
+        seenCount = comments.size
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         TopBar({ Nav.pop() }) {
