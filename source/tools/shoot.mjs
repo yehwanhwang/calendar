@@ -18,13 +18,15 @@ if (dark) {
   await shot('03-room');
   await go('/activity');
   await shot('09-activity');
+  await go('/diary');
+  await shot('10-diary');
   await go('/settings');
   await shot('12-settings');
   await go('/new?date=2026-12-20');
   await shot('05-editor-new');
 } else {
   await shot('01-calendar-full', true);
-  const brunchDay = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('couple-calendar-demo-v3')); return d.events.find((e) => e.title === '성수동 브런치').startDate; });
+  const brunchDay = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('couple-calendar-demo-v4')); return d.events.find((e) => e.title === '성수동 브런치').startDate; });
   await page.click(`[data-date="${brunchDay}"]`).catch(() => {});
   await page.click(`[data-date="${brunchDay}"]`).catch(() => {}); // 한 번 더 누르면 그날 목록이 펼쳐진다
   await shot('02-day-selected');
@@ -43,8 +45,8 @@ if (dark) {
   await shot('07-editor-weekly', true);
   await go('/activity');
   await shot('09-activity');
-  await go('/album');
-  await shot('10-album');
+  await go('/diary');
+  await shot('10-diary'); await shot('10b-diary-full', true); await page.click('[aria-label="새 일기"]'); await shot('10c-diary-new');
   await go('/memo');
   await shot('11-memo');
   await go('/settings');
@@ -71,7 +73,7 @@ if (dark) {
   await go('/search');
   await page.type('.search-field input', '예약');
   await shot('17-search');
-  const trip = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('couple-calendar-demo-v3')); const t = d.events.find((e) => e.title === '제주 여행'); return `${t.id}?d=${t.startDate}`; });
+  const trip = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('couple-calendar-demo-v4')); const t = d.events.find((e) => e.title === '제주 여행'); return `${t.id}?d=${t.startDate}`; });
   await go('/event/' + trip);
   await shot('18-room-trip');
   await go('/?d=' + trip.split('d=')[1]);

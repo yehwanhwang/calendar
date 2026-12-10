@@ -78,9 +78,10 @@ const ev = (over = {}) => ({
 });
 
 describe('Apps Script 서버 (Code.gs 를 그대로 돌림)', () => {
-  it('setup: 탭 8개와 알림 키', () => {
+  it('setup: 탭 9개와 알림 키, 사진 폴더', () => {
     const g = setupGas();
-    expect(g.sheets.size).toBe(8);
+    expect(g.sheets.size).toBe(9);
+    expect(g.props.get('PHOTO_FOLDER')).toMatch(/^folder/);
     expect(g.props.get('VAPID_PUBLIC_KEY')).toMatch(/^[A-Za-z0-9_-]{87}$/);
     expect(g.ctx.check()).not.toContain('✗');
   });
@@ -190,6 +191,50 @@ describe('Apps Script 서버 (Code.gs 를 그대로 돌림)', () => {
     expect(kinds).toEqual(['남편:event_created', '남편:event_updated', '남편:reaction', '아내:checklist', '아내:comment']);
     expect(act.find((x) => x.kind === 'event_updated').title).toBe('브런치 11시 반');
     expect(act.find((x) => x.kind === 'checklist').detail).toBe('1/1 완료');
+  });
+
+  it('사진 일기: 드라이브에 올리고, 둘만 보고, 쓴 사람만 고치고 지운다', () => {
+    const g = setupGas();
+    const a = g.login(1);
+    const b = g.login(2);
+    g.call({ fn: 'join', token: a, p: { role: 'husband', name: '예환' } });
+    g.call({ fn: 'join', token: b, p: { role: 'wife', name: '아내' } });
+    // 진짜 JPEG 처럼 /9j/ 로 시작하는 바이트
+    const jpeg = (n) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(n)]).toString('base64');
+    const full = jpeg(3000);
+    const up = g.call({ fn: 'uploadPhoto', token: a, p: { full, thumb: jpeg(500), date: '2026-12-09' } });
+    expect(up.ok).toBe(true);
+    const files = [...g.drive.files.values()].filter((f) => f.meta.mimeType !== 'application/vnd.google-apps.folder');
+    expect(files.map((f) => f.meta.name)).toEqual([expect.stringMatching(/^2026-12-09_husband_\w+\.jpg$/), expect.stringMatching(/_s\.jpg$/)]);
+    expect(files[0].meta.parents).toEqual([g.props.get('PHOTO_FOLDER')]);
+    expect(g.call({ fn: 'uploadPhoto', token: a, p: { full: 'aGVsbG8=', thumb: 'aGVsbG8=' } }).error).toBe('bad_input:photo');
+    // 일기에 붙기 전 사진은 꺼낼 수 없다
+    expect(g.call({ fn: 'photos', token: b, p: { ids: [up.data.f] } }).data).toEqual({});
+
+    const post = { id: 'diary00001', date: '2026-12-09', body: '첫눈 산책', photos: [{ ...up.data, w: 2560, h: 1920 }] };
+    expect(g.call({ fn: 'saveDiary', token: a, p: { post } }).data).toMatchObject({ createdBy: 'k1001', likes: [], comments: [] });
+    expect(g.call({ fn: 'photos', token: b, p: { ids: [up.data.f, 'notmyfile123'] } }).data).toEqual({ [up.data.f]: full });
+    expect(g.call({ fn: 'saveDiary', token: b, p: { post: { ...post, body: '내가 고침' } } }).error).toBe('forbidden');
+    expect(g.call({ fn: 'saveDiary', token: a, p: { post: { ...post, photos: [], body: '' } } }).error).toBe('bad_input:empty');
+
+    // 하트·댓글은 상대에게 알림
+    expect(g.call({ fn: 'likeDiary', token: b, p: { id: post.id } }).data.likes).toEqual(['k1002']);
+    const cm = g.call({ fn: 'commentDiary', token: b, p: { id: post.id, commentId: 'dcomment01', body: '예쁘다' } }).data;
+    expect(cm.comments).toMatchObject([{ authorId: 'k1002', body: '예쁘다' }]);
+    expect(g.call({ fn: 'deleteDiaryComment', token: a, p: { id: post.id, commentId: 'dcomment01' } }).error).toBe('forbidden');
+    const act = g.call({ fn: 'sync', token: a, p: {} }).data.changes;
+    expect(act.activity.map((x) => x.kind).sort()).toEqual(['diary_comment', 'diary_created', 'diary_like']);
+    expect(act.diary).toHaveLength(1);
+
+    // 사진을 빼고 저장하면 그 사진은 드라이브 휴지통으로, 글을 지우면 전부
+    const up2 = g.call({ fn: 'uploadPhoto', token: a, p: { full: jpeg(300), thumb: jpeg(200) } }).data;
+    expect(g.call({ fn: "saveDiary", token: a, p: { post: { ...post, photos: [{ ...up2, w: 10, h: 10 }] } } }).error).toBeUndefined();
+    expect(g.drive.files.get(up.data.f).trashed).toBe(true);
+    expect(g.drive.files.get(up2.f).trashed).toBe(false);
+    expect(g.call({ fn: 'deleteDiary', token: b, p: { id: post.id } }).error).toBe('forbidden');
+    g.call({ fn: 'deleteDiary', token: a, p: { id: post.id } });
+    expect(g.drive.files.get(up2.f).trashed).toBe(true);
+    expect(g.drive.files.get(up2.t).trashed).toBe(true);
   });
 
   it('카테고리 지우면 일정은 옮겨지고, 할 일 목록은 하나만', () => {

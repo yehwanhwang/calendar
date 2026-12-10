@@ -1,6 +1,6 @@
-import type { Activity, CalEvent, Category, Comment, Member, MemberPrefs, Memo, Role } from './types';
+import type { Activity, CalEvent, Category, Comment, DiaryPhoto, DiaryPost, Member, MemberPrefs, Memo, Role } from './types';
 
-export type Table = 'events' | 'comments' | 'reactions' | 'memos' | 'members' | 'categories' | 'activity';
+export type Table = 'events' | 'comments' | 'reactions' | 'memos' | 'members' | 'categories' | 'activity' | 'diary';
 
 export interface AuthUser {
   id: string;
@@ -52,6 +52,18 @@ export interface Repo {
   listMemos(): Promise<Memo[]>;
   saveMemo(m: Memo): Promise<Memo>;
   deleteMemo(id: string): Promise<void>;
+
+  // 사진 일기
+  listDiary(): Promise<DiaryPost[]>;
+  /** 사진 한 장(큰 것·작은 것)을 올리고 파일 id 를 받는다. 글 저장 전에 먼저 올린다. */
+  uploadPhoto(full: Blob, thumb: Blob, date: string): Promise<Pick<DiaryPhoto, 'f' | 't'>>;
+  /** 사진을 화면에 띄울 주소(blob:). 이 기기에 한 번 받아 두면 다시 받지 않는다. */
+  photoUrl(fileId: string): Promise<string>;
+  saveDiary(p: DiaryPost): Promise<DiaryPost>;
+  deleteDiary(id: string): Promise<void>;
+  likeDiary(id: string): Promise<void>;
+  commentDiary(id: string, body: string): Promise<void>;
+  deleteDiaryComment(id: string, commentId: string): Promise<void>;
 
   // 알림 탭 (최신순)
   listActivity(): Promise<Activity[]>;

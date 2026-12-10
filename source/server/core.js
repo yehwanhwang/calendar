@@ -2,7 +2,8 @@
 //
 // env = {
 //   store: { rows(t), get(t, id), put(t, id, data, summary), remove(t, id), rev(), flush() },
-//   lock(fn), now(), random(n), prop(name), fetch(req), fetchAll(reqs), log(msg)
+//   lock(fn), now(), random(n), prop(name), fetch(req), fetchAll(reqs), log(msg),
+//   photos?: { save(b64, name) → 파일 id, read(ids) → { id: b64 }, trash(ids) }   // 사진 일기 사진(구글 드라이브)
 // }
 import { b64url, sha256hex, utf8 } from './util.js';
 import { pushRequest, vapidPairOk } from './webpush.js';
@@ -27,8 +28,12 @@ const REPEATS = ['none', 'daily', 'weekly', 'monthly', 'yearly', 'lunar_yearly']
 const COLORS = ['red', 'orange', 'yellow', 'green', 'mint', 'teal', 'blue', 'indigo', 'purple', 'pink', 'brown', 'gray'];
 const WHO = ['both', 'husband', 'wife'];
 const EMOJI = ['❤️', '👍', '😂', '😮', '😢'];
-export const TABLES = ['members', 'sessions', 'categories', 'events', 'comments', 'memos', 'activity', 'pushsubs'];
-const SYNCED = ['members', 'categories', 'events', 'comments', 'memos', 'activity'];
+export const TABLES = ['members', 'sessions', 'categories', 'events', 'comments', 'memos', 'activity', 'pushsubs', 'diary'];
+const SYNCED = ['members', 'categories', 'events', 'comments', 'memos', 'activity', 'diary'];
+/** 사진 한 장(base64 JPEG) 최대 크기: 긴 변 2560px 사진이 넉넉히 들어간다 */
+const PHOTO_MAX_B64 = 12 * 1024 * 1024;
+const PHOTOS_PER_POST = 20;
+const fileId = (v) => (typeof v === 'string' && /^[A-Za-z0-9_-]{10,100}$/.test(v) ? v : fail('bad_input:photo'));
 
 export const DEFAULT_CATEGORIES = [
   { name: '함께', color: 'purple', owner: 'both', kind: 'event', notify: true, sort: 0 },
@@ -89,6 +94,16 @@ function cleanEvent(e) {
     out.lunarLeap = false;
   }
   return out;
+}
+
+function cleanPhotos(list) {
+  if (!Array.isArray(list) || list.length > PHOTOS_PER_POST) fail('bad_input:photos');
+  return list.map((x) => ({
+    f: fileId(x?.f),
+    t: fileId(x?.t),
+    w: int(x.w, 1, 20000, 'photos'),
+    h: int(x.h, 1, 20000, 'photos'),
+  }));
 }
 
 // ---- 앱 ----
@@ -216,7 +231,7 @@ export function createApp(env) {
     store.put(
       'activity',
       aid,
-      { id: aid, actorId: actor.userId, eventId: null, memoId: null, detail: '', eventDate: null, ...entry, createdAt: nowIso() },
+      { id: aid, actorId: actor.userId, eventId: null, memoId: null, diaryId: null, detail: '', eventDate: null, ...entry, createdAt: nowIso() },
       `${entry.kind} ${entry.title}`,
     );
   }
@@ -531,6 +546,118 @@ export function createApp(env) {
         const sid = sha256hex(s.endpoint).slice(0, 40);
         store.put('pushsubs', sid, { id: sid, userId: me.userId, endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } }, me.name);
         return { ok: true };
+      }),
+
+    // -- 사진 일기 --
+    /** 사진 한 장을 큰 것(f)·작은 것(t) 두 벌로 드라이브에 올린다. 글을 저장하기 전에 먼저 올린다. */
+    uploadPhoto: (p, token) => {
+      const me = requireMember(token);
+      if (!env.photos) fail('photos_not_ready');
+      const ok = (b) => typeof b === 'string' && b.length > 100 && b.length <= PHOTO_MAX_B64 && /^\/9j\//.test(b) && /^[A-Za-z0-9+/=]+$/.test(b);
+      if (!ok(p.full) || !ok(p.thumb)) fail('bad_input:photo');
+      const day = typeof p.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.date) ? p.date : nowIso().slice(0, 10);
+      const stem = `${day}_${me.role}_${newKey(6)}`;
+      return { f: env.photos.save(p.full, `${stem}.jpg`), t: env.photos.save(p.thumb, `${stem}_s.jpg`) };
+    },
+
+    /** 사진을 꺼내 base64 로 돌려준다. 일기에 붙은 사진만. */
+    photos: (p, token) => {
+      requireMember(token);
+      if (!env.photos) fail('photos_not_ready');
+      const ids = Array.isArray(p.ids) ? p.ids.slice(0, 12).map(fileId) : fail('bad_input:ids');
+      const known = new Set();
+      for (const r of live('diary')) for (const x of r.data.photos) known.add(x.f).add(x.t);
+      const want = ids.filter((x) => known.has(x));
+      return want.length ? env.photos.read(want) : {};
+    },
+
+    saveDiary: (p, token) => {
+      const gone = [];
+      const out = write(token, (me) => {
+        const d = p.post || fail('bad_input:post');
+        const did = id(d.id);
+        const prev = data('diary', did);
+        if (prev && prev.createdBy !== me.userId) fail('forbidden');
+        const photos = cleanPhotos(d.photos ?? []);
+        const body = text(d.body ?? '', 5000, 'body');
+        if (photos.length === 0 && !body) fail('bad_input:empty');
+        const now = nowIso();
+        const saved = {
+          id: did,
+          date: date(d.date, 'date'),
+          body,
+          photos,
+          likes: prev ? prev.likes : [],
+          comments: prev ? prev.comments : [],
+          createdBy: prev ? prev.createdBy : me.userId,
+          createdAt: prev ? prev.createdAt : now,
+          updatedAt: now,
+        };
+        if (prev) {
+          const keep = new Set(photos.flatMap((x) => [x.f, x.t]));
+          for (const x of prev.photos) for (const f of [x.f, x.t]) if (!keep.has(f)) gone.push(f);
+        }
+        store.put('diary', did, saved, `${saved.date} ${body.slice(0, 40)} (사진 ${photos.length})`);
+        if (!prev) {
+          log(me, { kind: 'diary_created', diaryId: did, title: body.split('\n')[0].slice(0, 60) || `사진 ${photos.length}장`, eventDate: saved.date });
+          queuePush(me, { title: `${nim(me.name)}이 사진 일기를 올렸어요`, body: `${fmtDay(saved.date)}${body ? ` · ${body.slice(0, 80)}` : ` · 사진 ${photos.length}장`}`, url: `./#/diary?open=${did}`, tag: `diary-${did}` });
+        }
+        return saved;
+      });
+      if (gone.length && env.photos) env.photos.trash(gone);
+      return out;
+    },
+
+    deleteDiary: (p, token) => {
+      let files = [];
+      const out = write(token, (me) => {
+        const d = data('diary', id(p.id));
+        if (!d) return { id: p.id };
+        if (d.createdBy !== me.userId) fail('forbidden');
+        files = d.photos.flatMap((x) => [x.f, x.t]);
+        store.remove('diary', d.id);
+        return { id: d.id };
+      });
+      if (files.length && env.photos) env.photos.trash(files);
+      return out;
+    },
+
+    likeDiary: (p, token) =>
+      write(token, (me) => {
+        const d = data('diary', id(p.id)) ?? fail('not_found');
+        const has = d.likes.includes(me.userId);
+        const next = { ...d, likes: has ? d.likes.filter((u) => u !== me.userId) : [...d.likes, me.userId] };
+        store.put('diary', d.id, next, `${d.date} ${d.body.slice(0, 40)} (사진 ${d.photos.length})`);
+        if (!has && d.createdBy !== me.userId) {
+          log(me, { kind: 'diary_like', diaryId: d.id, title: d.body.split('\n')[0].slice(0, 60) || `사진 ${d.photos.length}장`, eventDate: d.date });
+          queuePush(me, { title: `${nim(me.name)}이 일기에 하트를 남겼어요`, body: `${fmtDay(d.date)}${d.body ? ` · ${d.body.slice(0, 60)}` : ''}`, url: `./#/diary?open=${d.id}`, tag: `diary-${d.id}` });
+        }
+        return next;
+      }),
+
+    commentDiary: (p, token) =>
+      write(token, (me) => {
+        const d = data('diary', id(p.id)) ?? fail('not_found');
+        const cid = id(p.commentId);
+        if (d.comments.some((c) => c.id === cid)) return d;
+        if (d.comments.length >= 300) fail('bad_input:too_many');
+        const c = { id: cid, authorId: me.userId, body: text(p.body, 1000, 'body', false), createdAt: nowIso() };
+        const next = { ...d, comments: [...d.comments, c] };
+        store.put('diary', d.id, next, `${d.date} ${d.body.slice(0, 40)} (사진 ${d.photos.length})`);
+        log(me, { kind: 'diary_comment', diaryId: d.id, title: d.body.split('\n')[0].slice(0, 60) || `사진 ${d.photos.length}장`, detail: c.body.slice(0, 120), eventDate: d.date });
+        queuePush(me, { title: `${me.name} · 사진 일기`, body: c.body.slice(0, 200), url: `./#/diary?open=${d.id}`, tag: `diary-${d.id}` });
+        return next;
+      }),
+
+    deleteDiaryComment: (p, token) =>
+      write(token, (me) => {
+        const d = data('diary', id(p.id)) ?? fail('not_found');
+        const c = d.comments.find((x) => x.id === p.commentId);
+        if (!c) return d;
+        if (c.authorId !== me.userId) fail('forbidden');
+        const next = { ...d, comments: d.comments.filter((x) => x.id !== c.id) };
+        store.put('diary', d.id, next, `${d.date} ${d.body.slice(0, 40)} (사진 ${d.photos.length})`);
+        return next;
       }),
 
     importBundle: (p, token) =>

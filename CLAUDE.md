@@ -1,7 +1,7 @@
 # 부부 캘린더 — 작업 안내 (Claude 용)
 
 둘(남편·아내)만 쓰는 캘린더. 두 폰 모두 안드로이드라 **안드로이드 앱**으로 쓰고, 웹(calendar.vizney.com)으로도 열린다.
-1단계(일정·일정 방 대화·할 일·알림·메모)는 끝났다. 2단계 원드라이브 사진, 3단계 AI(사진 거르기·일정 제안)는 아직이다.
+1단계(일정·일정 방 대화·할 일·알림·메모)는 끝났다. 앨범 대신 **사진 일기**(일기 탭)가 들어갔다(사진은 구글 드라이브). 일정 방 사진 자동 모음, 3단계 AI(사진 거르기·일정 제안)는 아직이다.
 
 - 답은 항상 한국어로. 코드·명령·파일 이름은 원문 그대로.
 - 사용자가 할 일(카카오·파이어베이스·Apps Script·GitHub 설정)은 번호를 붙여 짧게, 가장 직관적인 방법 하나로 안내한다.
@@ -41,7 +41,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - `source/server/core.js` 가 규칙의 원본. `npm run build` 가 `source/apps-script/Code.gs` 를 만든다.
 - 서버를 고치면 사용자가 Code.gs 를 Apps Script 에 통째로 붙여 넣고 **배포 → 배포 관리 → 연필 → 버전: 새 버전 → 배포**(URL 그대로).
 - 스크립트 속성: `KAKAO_REST_KEY`, `KAKAO_CLIENT_SECRET`, `SITE_URL`, `FCM_SERVICE_ACCOUNT`(파이어베이스 서비스 계정 JSON), 선택 `KAKAO_APP_ID`(기본 1683142). VAPID 키·REV 는 setup 이 만든다.
-- 시트는 탭 8개(members, sessions, categories, events, comments, memos, activity, pushsubs), 열은 id|rev|지움|요약|data(JSON). **시트는 아무와도 공유하지 않는다.**
+- 시트는 탭 9개(members, sessions, categories, events, comments, memos, activity, pushsubs, diary), 열은 id|rev|지움|요약|data(JSON). 없는 탭은 처음 쓸 때 만든다. **시트는 아무와도 공유하지 않는다.**
 - 이 작업 환경에서는 script.google.com 에 직접 닿지 않는다. 서버 동작은 `server/test` 의 가짜 Apps Script 와 dev-server 로 확인한다.
 
 ## 앱 (android-app/)
@@ -61,7 +61,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 
 - 흰색·검은색만. 색은 카테고리 막대, 일요일·공휴일 빨강, 지우기 버튼 빨강, 알림 배지 빨강에만.
 - 오늘은 숫자를 채운 원(라이트: 검정 원·흰 글씨), 고른 날은 옅은 회색. 달 제목은 `12월`(올해가 아닐 때만 `2027년 1월`).
-- 앨범 탭과 일정 방의 사진 자리는 `source/src/lib/features.ts` 의 `SHOW_PHOTOS` 로 숨겨 두었다(2단계에서 켠다).
+- 일정 방의 사진 자리는 `source/src/lib/features.ts` 의 `SHOW_PHOTOS` 로 숨겨 두었다.
 - 문구는 친근한 해요체.
 
 ## 참고 문서
@@ -77,3 +77,11 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 뒤로 버튼: `@capacitor/app`(android-app) + `source/src/lib/backstack.ts`. 열린 시트·확인 창·펼친 목록 → 앞 화면 → 달력 → 두 번 누르면 `minimizeApp`. 시트·창을 새로 만들면 `useBackClose(열림, 닫기)` 를 붙인다. 웹에서는 Esc 로 닫힌다.
 - 느림 대책: 사본이 있으면 서버 `me` 를 기다리지 않고 바로 연다(뒤에서 확인). `backdrop-filter` 는 쓰지 않는다(안드로이드 WebView 에서 무겁다).
 - 앱 안에서는 서비스 워커를 쓰지 않는다(Capacitor 가 화면에 넣는 기능이 빠진다).
+
+## 사진 일기 (2026-12-10, 앨범 탭 대신)
+
+- 탭 이름 `일기`, 주소 `/#/diary`(`/#/album` 도 여기로). 인스타처럼 날짜순 피드: 사진 여러 장(옆으로 넘김, 대표 사진 비율 0.8~1.91) + 글, 하트(검정, 빨강 아님)·댓글. 쓴 사람만 고치고 지운다. 사진을 누르면 검은 바탕 크게 보기.
+- 사진은 화면(`src/lib/photos.ts`)에서 줄여 올린다: 큰 것 긴 변 2560px JPEG 0.9, 작은 것 1080px 0.82. 첫 사진 EXIF 찍은 날을 날짜 기본값으로.
+- 서버: `uploadPhoto`(base64 두 벌 → 드라이브 파일 id `{f, t}`) → `saveDiary`. `photos`(id 최대 12개, 일기에 붙은 사진만)로 base64 를 받아 Cache Storage `couple-photos-v1` 에 넣어 둔다. 지우거나 뺀 사진은 드라이브 휴지통으로.
+- 드라이브 접근은 `gas-entry.js` 의 `drivePhotos`(Drive REST v3 + `ScriptApp.getOAuthToken()`, 권한 `drive.file`). 폴더 id 는 스크립트 속성 `PHOTO_FOLDER`(setup 이 만든다). 테스트는 `server/test/fake-gas.js` 의 `fakeDrive`, dev-server 는 메모리.
+- 원드라이브는 개인 계정 앱 등록이 막혀(Azure 계정 필요) 쓰지 않기로 했다.

@@ -71,6 +71,7 @@ const paths = {
     </>
   ),
   layers: <path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8zM3.5 12l8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5" />,
+  more: <path d="M5.5 12h.01M12 12h.01M18.5 12h.01" strokeWidth={3.2} />,
   pencil: <path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" />,
 } satisfies Record<string, ReactNode>;
 

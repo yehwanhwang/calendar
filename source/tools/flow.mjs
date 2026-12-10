@@ -3,7 +3,7 @@ const root = process.argv[2] || new URL('../dist', import.meta.url).pathname;
 const { page, base, wait, text, clickText, errors, close } = await open({ root, port: 4198 });
 const check = (name, ok, extra = '') => console.log((ok ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : ''));
 const go = async (hash) => { await page.goto(base + '#' + hash, { waitUntil: 'networkidle0' }); await wait(250); };
-const demo = () => page.evaluate(() => JSON.parse(localStorage.getItem('couple-calendar-demo-v3')));
+const demo = () => page.evaluate(() => JSON.parse(localStorage.getItem('couple-calendar-demo-v4')));
 
 await go('/');
 await page.evaluate(() => localStorage.clear());
@@ -12,7 +12,7 @@ await wait();
 
 // 탭 4개와 오른쪽 위 설정
 const tabs = await page.$$eval('.tabbar button', (b) => b.map((x) => x.innerText.replace(/\d+/g, '').trim()));
-check('아래 탭: 일정·알림·메모 (앨범은 2단계까지 숨김)', tabs.join(',') === '일정,알림,메모', tabs.join(','));
+check('아래 탭: 일정·일기·알림·메모', tabs.join(',') === '일정,일기,알림,메모', tabs.join(','));
 check('알림 배지 3 (안 본 아내 기록)', (await page.$eval('.tabbar .badge-num', (e) => e.textContent)) === '3');
 await page.click('[aria-label="설정"]');
 await wait();
@@ -213,6 +213,42 @@ await page.click('.palette button:nth-child(6)');
 await clickText('.sheet .tint-btn', '추가');
 await wait();
 check('카테고리 추가', (await page.$$eval('.settings button.row', (r) => r.map((x) => x.textContent))).some((t) => t.includes('병원')));
+
+// 사진 일기: 피드, 하트, 댓글, 새 일기(사진 고르기 → 줄여서 올리기), 크게 보기
+await go('/settings');
+await clickText('.segmented button', '남편으로 보기');
+await go('/diary');
+await wait(600);
+check('일기 피드: 예시 2편', (await page.$$('.post')).length === 2);
+check('사진이 그려짐', await page.$eval('.post .photo img', (i) => i.complete && i.naturalWidth > 0).catch(() => false));
+const hearts = () => page.$$eval('.post .heart', (b) => b.map((x) => x.getAttribute('aria-pressed')));
+check('내가 누른 하트', (await hearts())[0] === 'true');
+await page.click('.post .heart');
+await wait();
+check('하트 취소', (await hearts())[0] === 'false');
+await page.type('.post .post-reply input', '또 가요');
+await page.keyboard.press('Enter');
+await wait();
+check('댓글 달기', (await page.$$eval('.post:first-of-type .post-comments li', (l) => l.map((x) => x.textContent))).some((t) => t.includes('또 가요')));
+await page.click('.post .slide');
+await wait(500);
+check('사진 크게 보기', (await page.$('.viewer')) !== null && (await page.$eval('.viewer-top', (e) => e.textContent)).includes('1 / 3'));
+await page.keyboard.press('Escape');
+await wait();
+check('Esc 로 닫기', (await page.$('.viewer')) === null);
+await page.click('[aria-label="새 일기"]');
+await wait();
+const [chooser] = await Promise.all([page.waitForFileChooser(), page.click('.pick.add')]);
+await chooser.accept([new URL('./fixtures/exif.jpg', import.meta.url).pathname, new URL('./fixtures/wide.jpg', import.meta.url).pathname]);
+await wait(1500);
+check('고른 사진 2장 미리보기', (await page.$$('.pick > img')).length === 2);
+check('찍은 날(EXIF)로 날짜', (await page.$eval('.sheet input[type=date]', (e) => e.value)) === '2025-05-17');
+await page.type('.sheet textarea', '한강 피크닉');
+await clickText('.sheet .tint-btn', '올리기');
+await wait(1200);
+check('새 일기 올라감', (await page.$('.sheet')) === null && (await text()).includes('한강 피크닉'));
+const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('couple-calendar-demo-v4')).diary.find((d) => d.body === '한강 피크닉'));
+check('사진 크기: 긴 변 2560', saved && saved.photos[0].w === 2560 && saved.photos[0].h === 1920, JSON.stringify(saved?.photos.map((p) => [p.w, p.h])));
 
 console.log('errors:', JSON.stringify(errors));
 await close();

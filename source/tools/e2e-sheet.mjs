@@ -79,6 +79,36 @@ check('남편 폰에 아내 할 일 (보기만)', (await h.$$eval('.todo-item .t
 await h.reload({ waitUntil: 'domcontentloaded' });
 await h.waitForSelector('.tabbar', { timeout: 3000 });
 check('다시 열기', (await text(h)).includes('12월'));
+// 사진 일기: 남편이 올리면 아내 폰에서 사진(서버에서 받아 온 것)까지 보인다
+await h.goto(base + '#/diary', { waitUntil: 'networkidle0' });
+await h.click('[aria-label="새 일기"]');
+await wait();
+const [fc] = await Promise.all([h.waitForFileChooser(), h.click('.pick.add')]);
+await fc.accept([new URL('./fixtures/exif.jpg', import.meta.url).pathname, new URL('./fixtures/wide.jpg', import.meta.url).pathname]);
+await h.waitForFunction(() => document.querySelectorAll('.pick > img').length === 2, { timeout: 8000 });
+await h.type('.sheet textarea', '한강 피크닉');
+await clickText(h, '.sheet .tint-btn', '올리기');
+await h.waitForFunction(() => !document.querySelector('.sheet'), { timeout: 15000 });
+await wait(1500);
+check('남편: 일기 올림', (await text(h)).includes('한강 피크닉'));
+await w.goto(base + '#/diary', { waitUntil: 'networkidle0' });
+await poke(w);
+await w.waitForFunction(() => document.body.innerText.includes('한강 피크닉'), { timeout: 8000 }).catch(() => {});
+await w.waitForFunction(() => { const i = document.querySelector('.post .photo img'); return i && i.complete && i.naturalWidth > 0; }, { timeout: 8000 }).catch(() => {});
+check('아내 폰: 일기와 사진', (await text(w)).includes('한강 피크닉') && (await w.$eval('.post .photo img', (i) => i.naturalWidth).catch(() => 0)) === 1080);
+await w.click('.post .heart');
+await w.type('.post .post-reply input', '예쁘다');
+await w.keyboard.press('Enter');
+await wait(1500);
+await w.click('.post .slide');
+await w.waitForFunction(() => { const i = document.querySelector('.viewer .photo img'); return i && i.naturalWidth === 2560; }, { timeout: 8000 }).catch(() => {});
+check('아내 폰: 크게 보면 2560px 원본', (await w.$eval('.viewer .photo img', (i) => i.naturalWidth).catch(() => 0)) === 2560);
+await w.keyboard.press('Escape');
+await poke(h);
+await wait(1500);
+check('남편 폰: 하트·댓글', (await h.$eval('.post .post-likes', (e) => e.textContent).catch(() => '')).includes('좋아해요') && (await text(h)).includes('예쁘다'));
+await h.goto(base + '#/activity', { waitUntil: 'networkidle0' });
+check('남편 알림 탭: 일기 하트·댓글', (await text(h)).includes('일기에 댓글을 남겼어요') && (await text(h)).includes('일기에 하트를 남겼어요'));
 // 세 번째 사람
 const x = await phone(await browser.createBrowserContext());
 await login(x, 3, null);

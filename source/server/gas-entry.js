@@ -1,10 +1,78 @@
 // Apps Script 에 붙는 부분: 시트 저장소, 잠금, 설정 값, 인터넷, 메뉴.
-/* global SpreadsheetApp, PropertiesService, LockService, UrlFetchApp, Utilities, ContentService, CacheService */
+/* global SpreadsheetApp, PropertiesService, LockService, UrlFetchApp, Utilities, ContentService, CacheService, ScriptApp */
 import { createApp, makeVapidKeys, TABLES, vapidPairOk } from './core.js';
 import { fcmAccessToken } from './fcm.js';
 
 const HEADER = ['id', 'rev', '지움', '요약', 'data'];
 const props = () => PropertiesService.getScriptProperties();
+
+function makeTab(ss, name) {
+  const sh = ss.insertSheet(name);
+  sh.getRange(1, 1, 1, 5).setValues([HEADER]).setFontWeight('bold');
+  sh.setFrozenRows(1);
+  sh.getRange('A:E').setNumberFormat('@');
+  sh.setColumnWidth(4, 260);
+  sh.setColumnWidth(5, 420);
+  return sh;
+}
+
+// ---- 사진 일기 사진: 이 스크립트를 만든 구글 계정의 드라이브 '부부 캘린더 사진' 폴더 ----
+// 권한은 drive.file(이 스크립트가 만든 파일만)이라 드라이브의 다른 파일에는 손대지 않는다.
+const DRIVE = 'https://www.googleapis.com/drive/v3/files';
+const driveAuth = () => ({ Authorization: `Bearer ${ScriptApp.getOAuthToken()}` });
+
+function photoFolder() {
+  const p = props();
+  const saved = p.getProperty('PHOTO_FOLDER');
+  if (saved) return saved;
+  const r = UrlFetchApp.fetch(`${DRIVE}?fields=id`, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: driveAuth(),
+    payload: JSON.stringify({ name: '부부 캘린더 사진', mimeType: 'application/vnd.google-apps.folder' }),
+    muteHttpExceptions: true,
+  });
+  if (r.getResponseCode() !== 200) throw new Error(`드라이브 폴더를 만들지 못했어요 ${r.getResponseCode()} ${r.getContentText().slice(0, 200)}`);
+  const id = JSON.parse(r.getContentText()).id;
+  p.setProperty('PHOTO_FOLDER', id);
+  return id;
+}
+
+const drivePhotos = {
+  save(b64, name) {
+    const boundary = `cal${Utilities.getUuid().replace(/-/g, '')}`;
+    const head = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [photoFolder()] })}\r\n--${boundary}\r\nContent-Type: image/jpeg\r\n\r\n`;
+    const body = Utilities.newBlob(head).getBytes().concat(Utilities.base64Decode(b64), Utilities.newBlob(`\r\n--${boundary}--`).getBytes());
+    const r = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
+      method: 'post',
+      contentType: `multipart/related; boundary=${boundary}`,
+      headers: driveAuth(),
+      payload: body,
+      muteHttpExceptions: true,
+    });
+    if (r.getResponseCode() !== 200) throw new Error(`사진을 올리지 못했어요 ${r.getResponseCode()} ${r.getContentText().slice(0, 200)}`);
+    return JSON.parse(r.getContentText()).id;
+  },
+  read(ids) {
+    const h = driveAuth();
+    const res = UrlFetchApp.fetchAll(ids.map((id) => ({ url: `${DRIVE}/${id}?alt=media`, headers: h, muteHttpExceptions: true })));
+    const out = {};
+    res.forEach((r, i) => {
+      if (r.getResponseCode() === 200) out[ids[i]] = Utilities.base64Encode(r.getContent());
+    });
+    return out;
+  },
+  trash(ids) {
+    const h = driveAuth();
+    try {
+      UrlFetchApp.fetchAll(
+        ids.map((id) => ({ url: `${DRIVE}/${id}`, method: 'patch', contentType: 'application/json', headers: h, payload: JSON.stringify({ trashed: true }), muteHttpExceptions: true })),
+      );
+    } catch (e) {
+      console.log(`사진 휴지통 실패 ${e && e.message}`);
+    }
+  },
+};
 
 function sheetStore(ss) {
   const cache = {};
@@ -14,8 +82,7 @@ function sheetStore(ss) {
 
   function load(name) {
     if (cache[name]) return cache[name];
-    const sh = ss.getSheetByName(name);
-    if (!sh) throw new Error(`시트 '${name}'이 없어요. setup 을 다시 실행해 주세요.`);
+    const sh = ss.getSheetByName(name) || makeTab(ss, name);
     const last = sh.getLastRow();
     const values = last > 1 ? sh.getRange(2, 1, last - 1, 5).getValues() : [];
     const map = new Map();
@@ -130,6 +197,7 @@ function env() {
         log: (m) => console.log(m),
       });
     },
+    photos: drivePhotos,
     log: (m) => console.log(m),
   };
 }
@@ -154,15 +222,7 @@ export function doGet() {
 export function setup() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   for (const name of TABLES) {
-    let sh = ss.getSheetByName(name);
-    if (!sh) {
-      sh = ss.insertSheet(name);
-      sh.getRange(1, 1, 1, 5).setValues([HEADER]).setFontWeight('bold');
-      sh.setFrozenRows(1);
-      sh.getRange('A:E').setNumberFormat('@');
-      sh.setColumnWidth(4, 260);
-      sh.setColumnWidth(5, 420);
-    }
+    if (!ss.getSheetByName(name)) makeTab(ss, name);
   }
   const p = props();
   if (!p.getProperty('REV')) p.setProperty('REV', '0');
@@ -170,6 +230,7 @@ export function setup() {
     const k = makeVapidKeys(random);
     p.setProperties({ VAPID_PRIVATE_KEY: k.privateKey, VAPID_PUBLIC_KEY: k.publicKey });
   }
+  photoFolder(); // 사진 일기 폴더 (처음 실행 때 드라이브 권한을 묻는다)
   for (const name of ['Sheet1', '시트1']) {
     const sh = ss.getSheetByName(name);
     if (sh && sh.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(sh);
@@ -201,6 +262,7 @@ export function check() {
     `${mark(/^https:\/\/.+\/$/.test(p.getProperty('SITE_URL') || ''))} SITE_URL (끝이 / 로 끝나는 웹페이지 주소)`,
     `${mark(v.publicKey && vapidPairOk(v))} 웹 알림 키 (setup 이 만들어요)`,
     `${fcmOk(p.getProperty('FCM_SERVICE_ACCOUNT')) ? '✓' : '–'} FCM_SERVICE_ACCOUNT (앱 알림: 파이어베이스 서비스 계정 JSON 통째로)`,
+    `${mark(!!p.getProperty('PHOTO_FOLDER'))} 사진 일기 드라이브 폴더 (setup 이 만들어요)`,
     `${mark(TABLES.every((t) => SpreadsheetApp.getActiveSpreadsheet().getSheetByName(t)))} 시트 탭 ${TABLES.length}개`,
   ];
   SpreadsheetApp.getUi().alert('부부 캘린더 점검', lines.join('\n'), SpreadsheetApp.getUi().ButtonSet.OK);

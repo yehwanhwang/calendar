@@ -3,7 +3,46 @@ import vm from 'node:vm';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 
+/** 가짜 구글 드라이브: 올린 파일을 메모리에 둔다 */
+export function fakeDrive() {
+  const files = new Map();
+  let n = 0;
+  const handle = (url, o) => {
+    if (!/^https:\/\/www\.googleapis\.com\/(upload\/)?drive\//.test(url)) return null;
+    if (!String(o?.headers?.Authorization || '').startsWith('Bearer ')) return { code: 401, text: '' };
+    if (url === 'https://www.googleapis.com/drive/v3/files?fields=id') {
+      const meta = JSON.parse(o.payload);
+      const id = `folder${String(++n).padStart(8, '0')}`;
+      files.set(id, { meta, bytes: Buffer.alloc(0) });
+      return { code: 200, text: JSON.stringify({ id }) };
+    }
+    if (url.startsWith('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart')) {
+      const buf = Buffer.from(o.payload.map((b) => b & 255));
+      const boundary = /boundary=(\S+)/.exec(o.contentType)[1];
+      const parts = buf.toString('latin1').split(`--${boundary}`);
+      const meta = JSON.parse(Buffer.from(parts[1].split('\r\n\r\n')[1].trim(), 'latin1').toString('utf8'));
+      const start = buf.indexOf('\r\n\r\n', buf.indexOf('image/jpeg')) + 4;
+      const end = buf.lastIndexOf(`\r\n--${boundary}--`);
+      const id = `file${String(++n).padStart(10, '0')}`;
+      files.set(id, { meta, bytes: buf.subarray(start, end), trashed: false });
+      return { code: 200, text: JSON.stringify({ id }) };
+    }
+    const m = /^https:\/\/www\.googleapis\.com\/drive\/v3\/files\/([^?]+)(\?alt=media)?$/.exec(url);
+    if (m && files.has(m[1])) {
+      const f = files.get(m[1]);
+      if (m[2]) return { code: 200, bytes: f.bytes };
+      if (o.method === 'patch') {
+        Object.assign(f, JSON.parse(o.payload));
+        return { code: 200, text: '{}' };
+      }
+    }
+    return null;
+  };
+  return { files, handle };
+}
+
 export function fakeGas({ fetch } = {}) {
+  const drive = fakeDrive();
   const sheets = new Map(); // name -> rows (2D array, 1-based rows in API)
   const props = new Map();
   const logs = [];
@@ -44,6 +83,7 @@ export function fakeGas({ fetch } = {}) {
     deleteSheet() {},
   };
   const signed = (buf) => Array.from(buf, (b) => (b > 127 ? b - 256 : b));
+  const wrap = (r) => ({ getResponseCode: () => r.code, getContentText: () => r.text ?? '', getContent: () => signed(r.bytes ?? Buffer.from(r.text ?? '')) });
   const ctx = {
     console: { log: (m) => logs.push(String(m)) },
     SpreadsheetApp: {
@@ -63,21 +103,19 @@ export function fakeGas({ fetch } = {}) {
       DigestAlgorithm: { SHA_256: 'sha256' },
       computeDigest: (alg, s) => signed(crypto.createHash('sha256').update(String(s)).digest()),
       getUuid: () => crypto.randomUUID(),
+      base64Decode: (b64) => signed(Buffer.from(b64, 'base64')),
+      base64Encode: (bytes) => Buffer.from(bytes.map((b) => b & 255)).toString('base64'),
+      newBlob: (str) => ({ getBytes: () => signed(Buffer.from(String(str), 'utf8')) }),
       computeRsaSha256Signature: (input, pem) => signed(crypto.sign('sha256', Buffer.from(String(input)), pem)),
     },
     CacheService: {
       getScriptCache: () => ({ get: (k) => cache.get(k) ?? null, put: (k, v) => cache.set(k, v) }),
     },
     UrlFetchApp: {
-      fetch: (url, o) => {
-        const r = fetch(url, o);
-        return { getResponseCode: () => r.code, getContentText: () => r.text ?? '' };
-      },
-      fetchAll: (reqs) => reqs.map((q) => {
-        const r = fetch(q.url, q);
-        return { getResponseCode: () => r.code, getContentText: () => r.text ?? '' };
-      }),
+      fetch: (url, o) => wrap(drive.handle(url, o) ?? fetch(url, o)),
+      fetchAll: (reqs) => reqs.map((q) => wrap(drive.handle(q.url, q) ?? fetch(q.url, q))),
     },
+    ScriptApp: { getOAuthToken: () => 'ya29.script' },
     ContentService: {
       MimeType: { JSON: 'json' },
       createTextOutput: (s) => ({ content: s, setMimeType() { return this; } }),
@@ -86,5 +124,5 @@ export function fakeGas({ fetch } = {}) {
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(new URL('../../apps-script/Code.gs', import.meta.url), 'utf8'), ctx);
   const call = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).content);
-  return { ctx, call, sheets, props, logs, cache, flushes: () => flushes };
+  return { ctx, call, sheets, props, logs, cache, drive, flushes: () => flushes };
 }

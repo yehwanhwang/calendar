@@ -6,7 +6,8 @@
 //   쓰기  사본과 화면을 먼저 바꾸고, 서버에는 뒤에서 차례대로 보낸다. 실패하면 서버 내용으로 되돌리고 알린다.
 // 로그인은 카카오: 카카오 화면에 갔다가 돌아온 code 를 서버가 로그인 토큰으로 바꿔 준다.
 // 로그인 토큰은 이 기기에만 둔다(서버에는 해시만 있다).
-import type { Activity, CalEvent, Category, Comment, Member, MemberPrefs, Memo, Role } from './types';
+import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, MemberPrefs, Memo, Role } from './types';
+import { blobToBase64, photoLoader, rememberPhoto } from './photos';
 import { isNativeApp, kakaoLogin, kakaoLogout } from './native';
 import type { AuthUser, ImportBundle, Repo, Table } from './repo';
 import { config } from './config';
@@ -42,6 +43,7 @@ const TEXT: Record<string, string> = {
   too_many_requests: '잠시 뒤에 다시 해 주세요.',
   forbidden: '내가 쓴 것만 지울 수 있어요.',
   not_found: '지워졌거나 찾을 수 없어요.',
+  photos_not_ready: '사진 저장소가 아직 준비되지 않았어요(Apps Script 다시 배포).',
 };
 export const errorText = (code: string) => TEXT[code] ?? (code.startsWith('bad_input') ? '입력한 값을 확인해 주세요.' : '서버에서 문제가 생겼어요. 잠시 뒤에 다시 해 주세요.');
 
@@ -85,12 +87,13 @@ interface Cache {
   comments: Record<string, Comment>;
   memos: Record<string, Memo>;
   activity: Record<string, Activity>;
+  diary: Record<string, DiaryPost>;
 }
-type Synced = 'members' | 'categories' | 'events' | 'comments' | 'memos' | 'activity';
-const SYNCED: Synced[] = ['members', 'categories', 'events', 'comments', 'memos', 'activity'];
+type Synced = 'members' | 'categories' | 'events' | 'comments' | 'memos' | 'activity' | 'diary';
+const SYNCED: Synced[] = ['members', 'categories', 'events', 'comments', 'memos', 'activity', 'diary'];
 const keyOf = (t: Synced, r: Row & { userId?: string }) => (t === 'members' ? (r as unknown as Member).userId : r.id);
 
-const emptyCache = (userId: string): Cache => ({ v: 1, userId, rev: 0, members: {}, categories: {}, events: {}, comments: {}, memos: {}, activity: {} });
+const emptyCache = (userId: string): Cache => ({ v: 1, userId, rev: 0, members: {}, categories: {}, events: {}, comments: {}, memos: {}, activity: {}, diary: {} });
 
 let session: Session | null = null;
 let cache: Cache | null = null;
@@ -112,7 +115,13 @@ function readSession(): Session | null {
 function readCache(userId: string): Cache | null {
   try {
     const c = JSON.parse(local.get(CACHE_KEY) || 'null');
-    return c?.v === 1 && c.userId === userId ? c : null;
+    if (!(c?.v === 1 && c.userId === userId)) return null;
+    if (!c.diary) {
+      // 사진 일기 전에 만든 사본: 처음부터 다시 받아 일기도 채운다
+      c.diary = {};
+      c.rev = 0;
+    }
+    return c;
   } catch {
     return null;
   }
@@ -294,6 +303,7 @@ function send(keys: string[], fn: string, p: Record<string, unknown>, after?: (d
 }
 
 const nowIso = () => new Date().toISOString();
+const loadPhoto = photoLoader((ids) => rpc<Record<string, string>>('photos', { ids }));
 const me = () => session?.user.id ?? null;
 const values = <T>(o: Record<string, T> | undefined) => Object.values(o ?? {});
 
@@ -533,6 +543,46 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
   async deleteMemo(id) {
     remove('memos', id);
     void send([`memos:${id}`], 'deleteMemo', { id });
+  },
+
+  async listDiary() {
+    return values((await ensureCache()).diary).sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1));
+  },
+  async uploadPhoto(full, thumb, date) {
+    const [f64, t64] = await Promise.all([blobToBase64(full), blobToBase64(thumb)]);
+    const ids = await rpc<{ f: string; t: string }>('uploadPhoto', { full: f64, thumb: t64, date });
+    rememberPhoto(ids.f, full);
+    rememberPhoto(ids.t, thumb);
+    return ids;
+  },
+  photoUrl: (id) => loadPhoto(id),
+  async saveDiary(d: DiaryPost) {
+    const prev = cache?.diary[d.id];
+    const local: DiaryPost = { ...d, likes: prev?.likes ?? [], comments: prev?.comments ?? [], createdBy: prev?.createdBy ?? me(), createdAt: prev?.createdAt ?? nowIso(), updatedAt: nowIso() };
+    put('diary', local);
+    void send([`diary:${d.id}`], 'saveDiary', { post: local }, (x) => put('diary', x as DiaryPost));
+    return local;
+  },
+  async deleteDiary(id) {
+    remove('diary', id);
+    void send([`diary:${id}`], 'deleteDiary', { id });
+  },
+  async likeDiary(id) {
+    const d = cache?.diary[id];
+    const uid = me();
+    if (d && uid) put('diary', { ...d, likes: d.likes.includes(uid) ? d.likes.filter((x) => x !== uid) : [...d.likes, uid] });
+    void send([`diary:${id}`], 'likeDiary', { id }, (x) => put('diary', x as DiaryPost));
+  },
+  async commentDiary(id, body) {
+    const d = cache?.diary[id];
+    const commentId = newId();
+    if (d) put('diary', { ...d, comments: [...d.comments, { id: commentId, authorId: me(), body, createdAt: nowIso() }] });
+    void send([`diary:${id}`], 'commentDiary', { id, commentId, body }, (x) => put('diary', x as DiaryPost));
+  },
+  async deleteDiaryComment(id, commentId) {
+    const d = cache?.diary[id];
+    if (d) put('diary', { ...d, comments: d.comments.filter((c) => c.id !== commentId) });
+    void send([`diary:${id}`], 'deleteDiaryComment', { id, commentId }, (x) => put('diary', x as DiaryPost));
   },
 
   async listActivity() {
