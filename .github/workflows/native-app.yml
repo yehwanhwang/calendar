@@ -51,7 +51,7 @@ jobs:
           set -o pipefail
           chmod +x gradlew
           for i in 1 2 3; do
-            ./gradlew testReleaseUnitTest assembleRelease bundleRelease --no-daemon --stacktrace 2>&1 | tee -a build.log && exit 0
+            ./gradlew testDebugUnitTest assembleRelease bundleRelease --no-daemon 2>&1 | tee -a build.log && exit 0
             echo "빌드 실패, 30초 뒤 다시 ($i/3)" | tee -a build.log; sleep 30
           done
           exit 1
