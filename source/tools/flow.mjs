@@ -250,5 +250,62 @@ check('새 일기 올라감', (await page.$('.sheet')) === null && (await text()
 const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('couple-calendar-demo-v4')).diary.find((d) => d.body === '한강 피크닉'));
 check('사진 크기: 긴 변 2560', saved && saved.photos[0].w === 2560 && saved.photos[0].h === 1920, JSON.stringify(saved?.photos.map((p) => [p.w, p.h])));
 
+// 일정 복사: 일정 화면 '복사' → 내용이 채워진 새 일정 → 날짜 바꿔 저장 → 원본은 그대로
+await go('/');
+await go('/new?date=2026-12-11');
+await page.type('.title-input', '복사할 저녁');
+await page.click('.ed-add');
+await page.type('.ed-item input', '와인');
+await clickText('.ed-bar button', '저장');
+await wait(500);
+await clickText('.ev-row', '복사할 저녁');
+await clickText('.nav .tint-btn', '복사');
+await wait();
+check('복사 → 새 일정에 내용 채워짐', page.url().includes('/new?copy=') && (await page.$eval('.title-input', (e) => e.value)) === '복사할 저녁' && (await page.$eval('.ed-item input', (e) => e.value)) === '와인' && (await page.$('.ed-delete')) === null);
+await page.evaluate(() => {
+  const el = document.querySelector('input[aria-label="시작 날짜"]');
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '2026-12-18');
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+});
+await wait();
+await clickText('.ed-bar button', '저장');
+await wait(500);
+{
+  const list = (await demo()).events.filter((e) => e.title === '복사할 저녁');
+  check('복사본 저장, 원본 그대로', list.length === 2 && list.some((e) => e.startDate === '2026-12-11') && list.some((e) => e.startDate === '2026-12-18' && e.checklist[0]?.text === '와인'), JSON.stringify(list.map((e) => e.startDate)));
+  check('복사 저장 후 달력의 새 날짜로', !page.url().includes('/new') && !page.url().includes('/event') && (await page.$eval('.grip-date', (e) => e.textContent)).includes('12월 18일'));
+}
+
+// 빈 날짜를 누르면 그 날짜로 일정 만들기, 일정 있는 날은 그날 목록
+await go('/');
+{
+  const empty = await page.$$eval('.day[data-date]', (b) => b.map((x) => [x.dataset.date, x.getAttribute('aria-label')]).find(([, l]) => !l.includes('일정') && !l.includes('할 일'))?.[0]);
+  await page.click(`[data-date="${empty}"]`);
+  await wait();
+  check('빈 날짜 → 일정 만들기', page.url().includes(`/new?date=${empty}`) && (await page.$('.title-input')) !== null, empty);
+  await clickText('.ed-bar button', '취소');
+  await wait();
+  check('취소하면 달력, 그 날짜 골라짐', !page.url().includes('/new') && (await page.$eval('.day.selected', (e) => e.dataset.date)) === empty);
+  await page.click('[data-date="2026-12-11"]');
+  await wait();
+  check('일정 있는 날은 그날 목록', !page.url().includes('/new') && (await page.$eval('.grip-date', (e) => e.textContent)).includes('12월 11일'));
+}
+
+// 첫 일기 쓰기 버튼: 안쪽 여백
+await go('/diary');
+{
+  const pad = await page.evaluate(() => {
+    const box = document.createElement('div');
+    box.className = 'diary-empty';
+    box.innerHTML = '<button class="big-btn">첫 일기 쓰기</button>';
+    document.body.appendChild(box);
+    const b = box.querySelector('button');
+    const r = [parseFloat(getComputedStyle(b).paddingLeft), b.getBoundingClientRect().width];
+    box.remove();
+    return r;
+  });
+  check('첫 일기 쓰기 버튼 여백', pad[0] >= 20 && pad[1] >= 200, JSON.stringify(pad));
+}
+
 console.log('errors:', JSON.stringify(errors));
 await close();

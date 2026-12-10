@@ -95,6 +95,13 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
   const anniversaries = useMemo(() => upcomingAnniversaries(visible, today, 366).slice(0, 5), [visible, today]);
 
   const select = (date: string) => {
+    // 일정도 할 일도 없는 빈 날은 바로 그 날짜로 일정 만들기 (돌아오면 그 날이 골라져 있게)
+    const empty = !byDate.has(date) && (todoByDate.get(date) ?? []).every((e) => e.checklist.length === 0);
+    if (empty) {
+      if (date !== cursor.selected) setCursor({ y: cursor.y, m: cursor.m, selected: date });
+      go(`/new?date=${date}`);
+      return;
+    }
     if (date === cursor.selected) setOpen(!open);
     else setCursor({ y: cursor.y, m: cursor.m, selected: date });
   };
