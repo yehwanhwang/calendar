@@ -41,8 +41,6 @@ if (dark) {
   await page.click('h1, .nav-title').catch(() => {});
   await page.select('.repeat-select', 'weekly');
   await shot('07-editor-weekly', true);
-  await clickText('button.row', '카테고리');
-  await shot('08-category-picker');
   await go('/activity');
   await shot('09-activity');
   await go('/album');
@@ -65,9 +63,8 @@ if (dark) {
   await wait();
   await shot('15b-wife-todo-added');
   await go('/new?date=2026-12-20');
-  await clickText('button.row', '카테고리');
-  await clickText('.sheet button.row', '할 일');
-  await page.type('.check-edit input', '케이크 찾기');
+  await clickText('.chip', '할 일');
+  await page.type('.ed-item input', '케이크 찾기');
   await page.keyboard.press('Enter');
   await page.keyboard.type('꽃 사기');
   await shot('16-todo-editor');

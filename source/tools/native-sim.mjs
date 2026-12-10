@@ -105,7 +105,7 @@ await w.waitForSelector('.tabbar');
 await wait(800);
 await w.goto(base + '#/new?date=2026-12-24', { waitUntil: 'networkidle0' });
 await w.type('.title-input', '크리스마스 이브 저녁');
-await clickText(w, '.nav .tint-btn', '추가');
+await clickText(w, '.ed-bar button', '저장');
 await wait(1500);
 const pushes = await (await fetch(base + '__pushes?full=1')).json();
 const fcm = pushes.filter((r) => String(r.url).startsWith('https://fcm.googleapis.com/v1/projects/dev-project/messages:send'));
@@ -143,6 +143,26 @@ check('달력에서 뒤로 한 번 → 안내만', (await text(h)).includes('한
 await backBtn();
 await wait(300);
 check('두 번 → 앱을 뒤로 보냄', (await h.evaluate(() => window.__native.calls)).includes('App.minimizeApp'));
+
+// 4-3) 일정 추가 화면에서 뒤로 → 그 화면만 닫힘(앱은 안 나감). 쓰던 게 있으면 먼저 묻는다
+await h.evaluate(() => { window.__native.calls.length = 0; });
+await h.evaluate(() => { location.hash = '#/'; });
+await wait(400);
+await h.evaluate(() => { const b = document.querySelector('[aria-label="이 날에 일정 추가"]'); if (b) b.click(); else location.hash = '#/new?date=2026-12-26'; });
+await wait(500);
+check('일정 추가 화면 열림', h.url().includes('#/new'), h.url());
+await h.type('.title-input', '쓰다 만 일정');
+await backBtn();
+await wait(300);
+check('쓰던 중 뒤로 → 버릴지 묻기(앱은 그대로)', (await text(h)).includes('작성 중인 일정을 버릴까요?') && !(await h.evaluate(() => window.__native.calls)).includes('App.minimizeApp'));
+await h.click('.dialog .destructive');
+await wait(500);
+check('버리기 → 일정 추가 화면만 닫힘', !h.url().includes('#/new') && !!(await h.$('.month-grid')) && !(await h.evaluate(() => window.__native.calls)).includes('App.minimizeApp'), h.url());
+await h.evaluate(() => { location.hash = '#/new?date=2026-12-27'; });
+await wait(500);
+await backBtn();
+await wait(400);
+check('안 쓴 채 뒤로 → 바로 닫힘', !h.url().includes('#/new') && !(await h.$('.dialog')) && !(await h.evaluate(() => window.__native.calls)).includes('App.minimizeApp'), h.url());
 
 // 5) 앱 설정: 버전·새 버전 받기
 await h.goto(base + '#/settings', { waitUntil: 'networkidle0' });

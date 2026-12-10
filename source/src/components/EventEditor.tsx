@@ -1,11 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { back, goHome, returnToCalendar, useStore } from '../store';
 import type { CalEvent, Category, ChecklistItem, Repeat } from '../lib/types';
 import { REPEAT_LABEL } from '../lib/types';
 import { WEEKDAYS, addDays, diffDays, formatDay, newId, nowTimeKST, pad, todayKST, weekday } from '../lib/dates';
 import { lunarToSolar, solarToLunar, withLunar } from '../lib/lunar';
-import { Dot, Icon, Nav, Switch, TintButton } from './ui';
-import { CategoryPickerSheet } from './CategoryViews';
+import { Dot, Icon, Switch } from './ui';
+import { useBackClose } from '../lib/backstack';
 
 /** 칸 어디를 눌러도 날짜·시간 고르는 창이 뜨게 (지원하는 브라우저에서) */
 function openPicker(e: { currentTarget: HTMLInputElement }) {
@@ -14,6 +14,28 @@ function openPicker(e: { currentTarget: HTMLInputElement }) {
   } catch {
     /* 이미 열려 있거나 지원하지 않으면 그냥 둔다 */
   }
+}
+
+/** 오전 10:00 — 편집 화면은 삼성 캘린더처럼 오전·오후로 크게 보여 준다 */
+function ampm(t: string | null): string {
+  if (!t) return '';
+  const [h, m] = t.split(':').map(Number);
+  return `${h < 12 ? '오전' : '오후'} ${h % 12 === 0 ? 12 : h % 12}:${pad(m)}`;
+}
+
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const fromMin = (n: number) => `${pad(Math.floor(n / 60))}:${pad(n % 60)}`;
+
+/** 글을 쓰는 만큼 메모 칸이 늘어난다 */
+function useAutoGrow(value: string) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+  return ref;
 }
 
 function plusHour(t: string): string {
@@ -49,7 +71,7 @@ function blankEvent(date: string, title: string, memo: string, categoryId: strin
 }
 
 export function EventEditor({ id, query }: { id?: string; query: URLSearchParams }) {
-  const { events, saveEvent, deleteEvent, showToast, confirm, catOf, defaultCategoryId, categories } = useStore();
+  const { events, saveEvent, deleteEvent, showToast, confirm, catOf, defaultCategoryId, categories, canWriteTodo } = useStore();
   const existing = id ? events.find((e) => e.id === id) : undefined;
   const isNew = !existing;
   const [draft, setDraft] = useState<CalEvent>(() => {
@@ -62,7 +84,15 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [titleFocus, setTitleFocus] = useState(false);
-  const [picking, setPicking] = useState(false);
+  const [initial] = useState(() => JSON.stringify(draft));
+  const memoRef = useAutoGrow(draft.memo);
+  // 고른 카테고리가 옆으로 가려져 있으면 보이게 밀어 둔다
+  const chipsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = chipsRef.current;
+    const on = box?.querySelector<HTMLElement>('.chip.on');
+    if (box && on && on.offsetLeft + on.offsetWidth > box.clientWidth) box.scrollLeft = on.offsetLeft - 16;
+  }, [draft.categoryId]);
 
   const cat = catOf(draft);
   const isTodo = cat.kind === 'todo';
@@ -93,8 +123,10 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
     setTitleFocus(false);
   };
 
+  const pickableCats = categories.filter((c) => c.kind !== 'todo' || canWriteTodo || c.id === draft.categoryId);
+
   const pickCategory = (c: Category) => {
-    setPicking(false);
+    if (c.id === draft.categoryId) return;
     if (c.kind === 'todo') {
       set({
         categoryId: c.id,
@@ -128,6 +160,15 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
     if (!v) return;
     const span = Math.max(0, diffDays(draft.endDate, draft.startDate));
     set({ startDate: v, endDate: isTodo ? v : addDays(v, span), lunarMonth: null, lunarDay: null });
+  };
+
+  // 시작 시간을 옮기면 끝 시간도 같은 길이만큼 따라간다 (삼성 캘린더처럼)
+  const setStartTime = (v: string) => {
+    if (!v) return;
+    if (!draft.startTime || !draft.endTime) return set({ startTime: v });
+    const len = draft.endDate === draft.startDate ? Math.max(0, toMin(draft.endTime) - toMin(draft.startTime)) : 0;
+    const end = draft.endDate === draft.startDate ? fromMin(Math.min(23 * 60 + 59, toMin(v) + len)) : draft.endTime;
+    set({ startTime: v, endTime: end });
   };
 
   const setRepeat = (r: Repeat) => {
@@ -227,6 +268,15 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
     }
   };
 
+  // 취소·뒤로 버튼: 고친 게 있으면 버릴지 한 번 묻고, 이 화면만 닫는다 (앱은 그대로)
+  const dirty = JSON.stringify(draft) !== initial;
+  const cancel = async () => {
+    if (busy) return;
+    if (dirty && !(await confirm(isNew ? '작성 중인 일정을 버릴까요?' : '고친 내용을 버릴까요?', '버리기'))) return;
+    back(existing ? `/event/${existing.id}` : '/');
+  };
+  useBackClose(true, () => void cancel());
+
   const remove = async () => {
     if (!existing) return;
     const msg = isTodo ? '이 날의 할 일 목록을 지울까요?' : existing.repeat === 'none' ? '이 일정을 지울까요?' : '반복되는 일정 전체가 지워져요. 지울까요?';
@@ -241,23 +291,31 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
     }
   };
 
-  return (
-    <div className="screen grouped editor">
-      <Nav
-        left={<TintButton onClick={() => back('/')}>취소</TintButton>}
-        title={isTodo ? cat.name : isNew ? '새 일정' : '일정 편집'}
-        right={
-          <TintButton bold disabled={busy} onClick={save}>
-            {isNew ? '추가' : '완료'}
-          </TintButton>
-        }
-      />
+  const dateField = (label: string, value: string, onPick: (v: string) => void, min?: string) => (
+    <label className="ed-pick">
+      <span>{formatDay(value)}</span>
+      <input type="date" className="ed-native" onClick={openPicker} aria-label={label} value={value} min={min} onChange={(e) => onPick(e.target.value)} />
+    </label>
+  );
+  const timeField = (label: string, value: string | null, onPick: (v: string) => void) => (
+    <label className="ed-pick big">
+      <span>{ampm(value)}</span>
+      <input type="time" className="ed-native" onClick={openPicker} aria-label={label} value={value ?? ''} onChange={(e) => e.target.value && onPick(e.target.value)} />
+    </label>
+  );
 
-      <div className="group-wrap">
-        {!isTodo && (
-          <div className="group title-group">
+  return (
+    <div className="screen editor">
+      <h1 className="sr-only">{isTodo ? cat.name : isNew ? '새 일정' : '일정 편집'}</h1>
+
+      <div className="ed-body">
+        {/* 제목: 크게, 맨 위 */}
+        {isTodo ? (
+          <p className="ed-title todo">{cat.name}</p>
+        ) : (
+          <div className="ed-title-wrap">
             <input
-              className="row title-input"
+              className="ed-title title-input"
               placeholder="제목"
               aria-label="제목"
               value={draft.title}
@@ -266,6 +324,9 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
               onFocus={() => setTitleFocus(true)}
               onBlur={() => window.setTimeout(() => setTitleFocus(false), 150)}
               onChange={(e) => set({ title: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) e.currentTarget.blur();
+              }}
             />
             {titleFocus && suggestions.length > 0 && (
               <div className="suggest" role="listbox" aria-label="지난 일정 제목">
@@ -280,190 +341,199 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
           </div>
         )}
 
-        <div className="group">
-          <button type="button" className="row" onClick={() => setPicking(true)}>
-            <span className="k">카테고리</span>
-            <span className="v">
-              <Dot color={cat.color} small />
-              {cat.name}
-            </span>
-            <span className="chev">
-              <Icon name="right" size={16} />
-            </span>
-          </button>
+        {/* 카테고리: 한 번 눌러 바로 고른다 */}
+        <div className="ed-row ed-cats">
+          <span className="ed-ic" aria-hidden="true">
+            <Icon name="layers" size={22} />
+          </span>
+          <div className="chips" ref={chipsRef} role="radiogroup" aria-label="카테고리">
+            {pickableCats.map((c) => (
+              <button key={c.id} type="button" role="radio" aria-checked={c.id === draft.categoryId} className={`chip c-${c.color} ${c.id === draft.categoryId ? 'on' : ''}`} onClick={() => pickCategory(c)}>
+                <Dot color={c.color} small />
+                {c.name}
+              </button>
+            ))}
+          </div>
         </div>
 
         {isTodo ? (
-          <div className="group">
-            <label className="row">
-              <span className="k">날짜</span>
-              <span className="pill">
-                <input type="date" onClick={openPicker} aria-label="날짜" value={draft.startDate} onChange={(e) => setStartDate(e.target.value)} />
-              </span>
-            </label>
+          <div className="ed-row ed-line">
+            <span className="ed-ic" aria-hidden="true">
+              <Icon name="calendar" size={22} />
+            </span>
+            <span className="ed-k">날짜</span>
+            {dateField('날짜', draft.startDate, setStartDate)}
           </div>
         ) : (
           <>
-            <div className="group">
-              <label className="row">
-                <span className="k">하루 종일</span>
-                <Switch label="하루 종일" checked={allDay} onChange={setAllDay} />
-              </label>
-              <div className="row">
-                <span className="k">시작</span>
-                <span className="pills">
-                  <span className="pill">
-                    <input type="date" onClick={openPicker} aria-label="시작 날짜" value={draft.startDate} onChange={(e) => setStartDate(e.target.value)} />
-                  </span>
-                  {!allDay && (
-                    <span className="pill">
-                      <input type="time" onClick={openPicker} aria-label="시작 시간" value={draft.startTime ?? ''} onChange={(e) => set({ startTime: e.target.value })} />
-                    </span>
-                  )}
-                </span>
+            {/* 시간 */}
+            <label className="ed-row ed-line">
+              <span className="ed-ic" aria-hidden="true">
+                <Icon name="clock" size={22} />
+              </span>
+              <span className="ed-k">하루 종일</span>
+              <Switch label="하루 종일" checked={allDay} onChange={setAllDay} />
+            </label>
+            <div className="ed-when">
+              <div className="ed-end" aria-label="시작">
+                <span className="ed-cap">시작</span>
+                {dateField('시작 날짜', draft.startDate, setStartDate)}
+                {!allDay && timeField('시작 시간', draft.startTime, setStartTime)}
               </div>
-              <div className="row">
-                <span className="k">종료</span>
-                <span className="pills">
-                  <span className="pill">
-                    <input type="date" onClick={openPicker} aria-label="끝 날짜" value={draft.endDate} min={draft.startDate} onChange={(e) => e.target.value && set({ endDate: e.target.value })} />
-                  </span>
-                  {!allDay && (
-                    <span className="pill">
-                      <input type="time" onClick={openPicker} aria-label="끝 시간" value={draft.endTime ?? ''} onChange={(e) => set({ endTime: e.target.value })} />
-                    </span>
-                  )}
-                </span>
+              <span className="ed-arrow" aria-hidden="true">
+                <Icon name="right" size={20} />
+              </span>
+              <div className="ed-end" aria-label="종료">
+                <span className="ed-cap">종료</span>
+                {dateField('끝 날짜', draft.endDate, (v) => v && set({ endDate: v }), draft.startDate)}
+                {!allDay && timeField('끝 시간', draft.endTime, (v) => set({ endTime: v }))}
               </div>
             </div>
 
-            <div className="group">
-              <label className="row">
-                <span className="k">반복</span>
-                <select className="repeat-select" aria-label="반복" value={draft.repeat} onChange={(e) => setRepeat(e.target.value as Repeat)}>
-                  {(Object.keys(REPEAT_LABEL) as Repeat[]).map((r) => (
-                    <option key={r} value={r}>
-                      {REPEAT_LABEL[r]}
-                    </option>
+            {/* 반복 */}
+            <label className="ed-row ed-line">
+              <span className="ed-ic" aria-hidden="true">
+                <Icon name="repeat" size={22} />
+              </span>
+              <span className="ed-k">반복</span>
+              <select className="repeat-select ed-v" aria-label="반복" value={draft.repeat} onChange={(e) => setRepeat(e.target.value as Repeat)}>
+                {(Object.keys(REPEAT_LABEL) as Repeat[]).map((r) => (
+                  <option key={r} value={r}>
+                    {REPEAT_LABEL[r]}
+                  </option>
+                ))}
+              </select>
+              <span className="ed-chev" aria-hidden="true">
+                <Icon name="right" size={16} />
+              </span>
+            </label>
+            {draft.repeat === 'weekly' && (
+              <div className="ed-sub">
+                <div className="days-pick" role="group" aria-label="반복할 요일">
+                  {WEEKDAYS.map((w, i) => (
+                    <button key={w} type="button" aria-pressed={draft.repeatDays.includes(i)} className={draft.repeatDays.includes(i) ? 'on' : ''} onClick={() => toggleDay(i)}>
+                      {w}
+                    </button>
                   ))}
-                </select>
-                <span className="chev">
-                  <Icon name="right" size={16} />
+                </div>
+              </div>
+            )}
+            {draft.repeat === 'lunar_yearly' && lunar && (
+              <div className="ed-sub lunar-row">
+                <span className="ed-k small">
+                  <Icon name="moon" size={16} /> 음력
                 </span>
-              </label>
-              {draft.repeat === 'weekly' && (
-                <div className="row-block">
-                  <div className="days-pick" role="group" aria-label="반복할 요일">
-                    {WEEKDAYS.map((w, i) => (
-                      <button key={w} type="button" aria-pressed={draft.repeatDays.includes(i)} className={draft.repeatDays.includes(i) ? 'on' : ''} onClick={() => toggleDay(i)}>
-                        {w}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {draft.repeat === 'lunar_yearly' && lunar && (
-                <div className="row lunar-row">
-                  <span className="k">
-                    <Icon name="moon" size={16} /> 음력
+                <span className="pills">
+                  <span className="pill">
+                    <select aria-label="음력 월" value={draft.lunarMonth ?? lunar.month} onChange={(e) => setLunar(Number(e.target.value), draft.lunarDay ?? lunar.day, draft.lunarLeap)}>
+                      {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                        <option key={m} value={m}>
+                          {m}월
+                        </option>
+                      ))}
+                    </select>
                   </span>
-                  <span className="pills">
-                    <span className="pill">
-                      <select aria-label="음력 월" value={draft.lunarMonth ?? lunar.month} onChange={(e) => setLunar(Number(e.target.value), draft.lunarDay ?? lunar.day, draft.lunarLeap)}>
-                        {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-                          <option key={m} value={m}>
-                            {m}월
-                          </option>
-                        ))}
-                      </select>
-                    </span>
-                    <span className="pill">
-                      <select aria-label="음력 일" value={draft.lunarDay ?? lunar.day} onChange={(e) => setLunar(draft.lunarMonth ?? lunar.month, Number(e.target.value), draft.lunarLeap)}>
-                        {Array.from({ length: 30 }, (_, i) => i + 1).map((d) => (
-                          <option key={d} value={d}>
-                            {d}일
-                          </option>
-                        ))}
-                      </select>
-                    </span>
-                    <label className="pill leap">
-                      <input
-                        type="checkbox"
-                        checked={draft.lunarLeap}
-                        onChange={(e) => setLunar(draft.lunarMonth ?? lunar.month, draft.lunarDay ?? lunar.day, e.target.checked)}
-                      />
-                      윤달
-                    </label>
+                  <span className="pill">
+                    <select aria-label="음력 일" value={draft.lunarDay ?? lunar.day} onChange={(e) => setLunar(draft.lunarMonth ?? lunar.month, Number(e.target.value), draft.lunarLeap)}>
+                      {Array.from({ length: 30 }, (_, i) => i + 1).map((d) => (
+                        <option key={d} value={d}>
+                          {d}일
+                        </option>
+                      ))}
+                    </select>
                   </span>
-                </div>
-              )}
-              <label className="row">
-                <span className="k">기념일</span>
-                <Switch label="기념일" checked={draft.isAnniversary} onChange={setAnniversary} />
-              </label>
-            </div>
-            <p className="group-foot">
-              {draft.repeat === 'lunar_yearly' ? `올해는 양력 ${formatDay(draft.startDate)}이에요. ` : ''}
-              기념일은 달력 위 한 줄에 가까운 순으로 돌아가며 D-day를 보여 줘요.
-            </p>
+                  <label className="pill leap">
+                    <input type="checkbox" checked={draft.lunarLeap} onChange={(e) => setLunar(draft.lunarMonth ?? lunar.month, draft.lunarDay ?? lunar.day, e.target.checked)} />
+                    윤달
+                  </label>
+                </span>
+                <p className="ed-hint">올해는 양력 {formatDay(draft.startDate)}이에요.</p>
+              </div>
+            )}
+
+            {/* 기념일 */}
+            <label className="ed-row">
+              <span className="ed-ic" aria-hidden="true">
+                <Icon name="heart" size={22} />
+              </span>
+              <span className="ed-k">
+                기념일
+                <small>달력 위에 D-day로 보여 줘요</small>
+              </span>
+              <Switch label="기념일" checked={draft.isAnniversary} onChange={setAnniversary} />
+            </label>
           </>
         )}
 
-        <p className="group-label">{isTodo ? '할 일' : '준비물 체크리스트'}</p>
-        <div className="group">
-          {draft.checklist.map((c, i) => (
-            <div key={c.id} className="row check-edit">
-              <span className={`circle-check ${c.done ? 'on' : ''}`} aria-hidden="true">
-                {c.done && <Icon name="check" size={13} weight={2.6} />}
-              </span>
-              <input
-                value={c.text}
-                placeholder={isTodo ? '할 일' : '항목'}
-                aria-label={`${i + 1}번째 ${isTodo ? '할 일' : '항목'}`}
-                autoFocus={isTodo && !c.text && i === draft.checklist.length - 1}
-                enterKeyHint="next"
-                onChange={(e) => setItem(i, { text: e.target.value })}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-                    e.preventDefault();
-                    if (c.text.trim()) addItem();
-                  }
-                }}
-              />
-              <button type="button" className="icon-btn plain small" aria-label="항목 지우기" onClick={() => set({ checklist: draft.checklist.filter((x) => x.id !== c.id) })}>
-                <Icon name="close" size={16} />
-              </button>
-            </div>
-          ))}
-          <button type="button" className="row blue" onClick={addItem}>
-            <Icon name="plus" size={18} weight={2.2} /> {isTodo ? '할 일 추가' : '항목 추가'}
-          </button>
+        {/* 체크리스트 */}
+        <div className="ed-row ed-line ed-top">
+          <span className="ed-ic" aria-hidden="true">
+            <Icon name="checklist" size={22} />
+          </span>
+          <div className="ed-list">
+            <span className="ed-k">{isTodo ? '할 일' : '준비물'}</span>
+            {draft.checklist.map((c, i) => (
+              <div key={c.id} className="ed-item">
+                <span className={`circle-check ${c.done ? 'on' : ''}`} aria-hidden="true">
+                  {c.done && <Icon name="check" size={13} weight={2.6} />}
+                </span>
+                <input
+                  value={c.text}
+                  placeholder={isTodo ? '할 일' : '항목'}
+                  aria-label={`${i + 1}번째 ${isTodo ? '할 일' : '항목'}`}
+                  autoFocus={isTodo && !c.text && i === draft.checklist.length - 1}
+                  enterKeyHint="next"
+                  onChange={(e) => setItem(i, { text: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                      e.preventDefault();
+                      if (c.text.trim()) addItem();
+                    }
+                  }}
+                />
+                <button type="button" className="icon-btn plain small" aria-label="항목 지우기" onClick={() => set({ checklist: draft.checklist.filter((x) => x.id !== c.id) })}>
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
+            ))}
+            <button type="button" className="ed-add" onClick={addItem}>
+              <Icon name="plus" size={18} weight={2.2} /> {isTodo ? '할 일 추가' : '항목 추가'}
+            </button>
+          </div>
         </div>
 
+        {/* 메모 */}
         {!isTodo && (
-          <div className="group">
-            <div className="row-block">
-              <textarea rows={3} placeholder="메모 (링크, 예약 번호 등)" aria-label="메모" value={draft.memo} onChange={(e) => set({ memo: e.target.value })} />
-            </div>
-          </div>
+          <label className="ed-row ed-line ed-top">
+            <span className="ed-ic" aria-hidden="true">
+              <Icon name="note" size={22} />
+            </span>
+            <textarea ref={memoRef} className="ed-memo" rows={1} placeholder="메모 (링크, 예약 번호 등)" aria-label="메모" value={draft.memo} onChange={(e) => set({ memo: e.target.value })} />
+          </label>
         )}
 
         {error && (
-          <p className="error" role="alert">
+          <p className="error ed-error" role="alert">
             {error}
           </p>
         )}
 
         {!isNew && (
-          <div className="group">
-            <button type="button" className="row tint" disabled={busy} onClick={remove}>
-              {isTodo ? '할 일 목록 삭제' : '일정 삭제'}
-            </button>
-          </div>
+          <button type="button" className="ed-delete" disabled={busy} onClick={remove}>
+            <Icon name="trash" size={20} /> {isTodo ? '할 일 목록 삭제' : '일정 삭제'}
+          </button>
         )}
       </div>
 
-      {picking && <CategoryPickerSheet value={draft.categoryId} onPick={pickCategory} onClose={() => setPicking(false)} />}
+      {/* 아래 막대: 엄지가 닿는 곳에 취소·저장 (삼성 캘린더처럼) */}
+      <div className="ed-bar">
+        <button type="button" onClick={() => void cancel()}>
+          취소
+        </button>
+        <button type="button" className="save" disabled={busy} onClick={save}>
+          저장
+        </button>
+      </div>
     </div>
   );
 }
