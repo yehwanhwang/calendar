@@ -27,5 +27,5 @@ object Brand {
         "${from.ifBlank { "짝" }}님이 ${NAME}에 초대했어요.\n" +
             "앱을 설치하고 카카오로 로그인한 뒤 초대 코드 $code 를 넣어 주세요.\n" +
             "앱: $STORE_URL\n" +
-            "컴퓨터: $WEB_URL"
+            "컴퓨터: ${WEB_URL}#/join?code=$code"
 }

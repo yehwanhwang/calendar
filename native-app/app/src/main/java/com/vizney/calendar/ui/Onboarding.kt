@@ -213,7 +213,7 @@ fun CoupleStartScreen(a: AuthState.NeedCouple) {
 private fun NameField(name: String, onChange: (String) -> Unit) {
     val p = LocalPalette.current
     OutlinedTextField(name, { onChange(it.take(20)) }, label = { Text("내 이름") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
-    Text("짝에게 이 이름으로 보여요. 나중에 바꿀 수 있어요.", style = T.small, color = p.muted, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+    Text("짝에게 이 이름으로 보여요.", style = T.small, color = p.muted, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
 }
 
 @Composable

@@ -54,6 +54,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true // app_name 을 brandName 에서 만든다
     }
 
     compileOptions {
