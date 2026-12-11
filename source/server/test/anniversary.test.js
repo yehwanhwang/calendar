@@ -54,10 +54,13 @@ describe('기념일 규칙', () => {
   });
 
   it('둘 다 쉬는 요일을 기념일 가까운 순으로 고른다', () => {
-    const mon = { prefs: { offPattern: { weekdays: [1] } } };
+    const mon = (role) => ({ role, prefs: { offPattern: { weekdays: [1], holidays: false } } });
     // 2027-03-21 은 일요일 → 하루 뒤 월요일이 가장 가깝다
-    expect(nearOffDays([mon, mon], '2027-03-21')).toEqual(['2027-03-22', '2027-03-15', '2027-03-29']);
-    expect(nearOffDays([mon, { prefs: {} }], '2027-03-21')).toEqual([]);
+    expect(nearOffDays([mon('a'), mon('b')], '2027-03-21')).toEqual(['2027-03-22', '2027-03-15', '2027-03-29']);
+    expect(nearOffDays([mon('a'), { role: 'b', prefs: {} }], '2027-03-21')).toEqual([]);
+    // 둘이 이미 함께 일정을 잡은 월요일은 뺀다
+    const busy = { id: 'p1', title: '부모님 댁', categoryId: null, startDate: '2027-03-22', endDate: '2027-03-22', startTime: null, repeat: 'none', repeatDays: [], isAnniversary: false };
+    expect(nearOffDays([mon('a'), mon('b')], '2027-03-21', { events: [busy] })[0]).toBe('2027-03-15');
   });
 
   it('AI 에는 이름·메모를 보내지 않는다', () => {

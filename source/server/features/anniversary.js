@@ -4,6 +4,7 @@ import { DEFAULT_REMIND, REMIND_CHOICES, dueReminders, reminderText, upcomingAnn
 import { ANN_KIND_LABEL } from '../../src/lib/types.ts';
 import { addDays, diffDays, parts, weekday, WEEKDAYS } from '../../src/lib/dates.ts';
 import { aiEnvFor, aiJson, requireAiConsent } from '../ai.js';
+import { commonOffDays, holidaysBetween } from '../freetime.js';
 
 const KST = 9 * 3600000;
 /** 같은 회차 아이디어를 다시 만들 수 있는 횟수(처음 것 빼고) */
@@ -65,22 +66,19 @@ const dayText = (d) => {
 };
 
 /**
- * 기념일 앞뒤로 둘 다 쉬는 날. 휴무 패턴은 '둘의 쉬는 날' 기능(prefs.offPattern)을 읽는다.
- * freetime 은 그 기능의 commonOffDays 가 있으면 그걸 쓴다.
+ * 기념일 앞뒤로 둘 다 쉬는 날(가까운 순, 최대 4개). 휴무 패턴·휴가 일정은 '둘의 쉬는 날' 규칙(server/freetime.js)을 쓴다.
+ * 둘이 이미 함께 일정을 잡은 날은 뺀다.
  */
-export function nearOffDays(members, date, freetime) {
+export function nearOffDays(members, date, { events = [], categories = [] } = {}) {
   const from = addDays(date, -NEAR);
   const to = addDays(date, NEAR);
-  let days = [];
-  if (freetime?.commonOffDays && members.length === 2) {
-    days = freetime.commonOffDays({ a: members[0].prefs?.offPattern, b: members[1].prefs?.offPattern }, from, to, {}).map((x) => x.date);
-  } else {
-    const sets = members.map((m) => m.prefs?.offPattern?.weekdays).filter(Array.isArray);
-    if (sets.length === members.length && sets.length > 0) {
-      for (let d = from; d <= to; d = addDays(d, 1)) if (sets.every((s) => s.includes(weekday(d)))) days.push(d);
-    }
-  }
-  return days.sort((a, b) => Math.abs(diffDays(a, date)) - Math.abs(diffDays(b, date)) || a.localeCompare(b)).slice(0, 4);
+  const byRole = (r) => members.find((m) => m.role === r)?.prefs?.offPattern ?? null;
+  const r = commonOffDays({ a: byRole('a'), b: byRole('b') }, from, to, { events, categories, holidays: holidaysBetween(from, to) });
+  return r.days
+    .filter((d) => d.free !== 'planned')
+    .map((d) => d.date)
+    .sort((x, y) => Math.abs(diffDays(x, date)) - Math.abs(diffDays(y, date)) || x.localeCompare(y))
+    .slice(0, 4);
 }
 
 /** Claude 에 보낼 글. 이름·메모 같은 개인정보는 넣지 않는다. */
@@ -122,7 +120,7 @@ export default (ctx) => {
   /** Claude 로 아이디어를 만들어 annideas 표에 둔다. viewer 는 생일 주인인지 가르는 데만 쓴다 */
   async function makeIdeas(item, viewer, prev) {
     const members = live('members').map((r) => r.data);
-    const offDays = nearOffDays(members, item.date, ctx.freetime);
+    const offDays = nearOffDays(members, item.date, { events: live('events').map((r) => r.data), categories: live('categories').map((r) => r.data) });
     const pick = (k) => members.map((m) => m.prefs?.[k]).find((v) => v) ?? '';
     const prompt = ideasPrompt({
       item,
