@@ -3,5 +3,6 @@
 // ctx 에 들어 있는 것은 server/couple.js 의 "덧붙인 기능" 부분과 multi-couple/extending.md 를 본다.
 import ai from './ai.js';
 import eventDraft from './event-draft.js';
+import freetime from './freetime.js';
 
-export const FEATURES = [ai, eventDraft];
+export const FEATURES = [ai, eventDraft, freetime];
