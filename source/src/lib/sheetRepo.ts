@@ -6,12 +6,13 @@
 //   쓰기  사본과 화면을 먼저 바꾸고, 서버에는 뒤에서 차례대로 보낸다. 실패하면 서버 내용으로 되돌리고 알린다.
 // 로그인은 카카오: 카카오 화면에 갔다가 돌아온 code 를 서버가 로그인 토큰으로 바꿔 준다.
 // 로그인 토큰은 이 기기에만 둔다(서버에는 해시만 있다).
-import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, MemberPrefs, Memo, Role } from './types';
+import type { Activity, CalEvent, Category, Comment, CoupleEnded, CoupleInfo, DiaryPost, Member, MemberPrefs, Memo, Role } from './types';
 import { blobToBase64, photoLoader, rememberPhoto } from './photos';
 import { isNativeApp, kakaoLogin, kakaoLogout } from './native';
 import type { AuthUser, ImportBundle, Repo, Table } from './repo';
 import { config } from './config';
 import { newId } from './dates';
+import { normalizeInvite } from './brand';
 
 const SESSION_KEY = 'couple.session';
 const STATE_KEY = 'couple.login';
@@ -28,24 +29,30 @@ export class ApiError extends Error {
   }
 }
 
+// 사용자에게 보여 줄 문장 (앱 native-app/.../data/Api.kt 와 같게)
 const TEXT: Record<string, string> = {
-  network: '인터넷 연결을 확인해 주세요.',
-  not_authenticated: '로그인이 끝났어요. 다시 로그인해 주세요.',
-  not_member: '이 캘린더에 들어와 있지 않아요.',
+  network: '인터넷에 연결되지 않았어요. 연결을 확인하고 다시 해 주세요.',
+  not_authenticated: '로그인이 풀렸어요. 다시 로그인해 주세요.',
+  not_member: '아직 연결된 캘린더가 없어요. 새로 만들거나 초대 코드로 들어와 주세요.',
   login_failed: '카카오 로그인을 마치지 못했어요. 다시 해 주세요.',
   login_cancelled: '카카오 로그인을 취소했어요.',
-  kakao_app: '카카오톡 로그인이 안 됐어요.',
-  app_login_server: '서버가 카카오 로그인을 확인하지 못했어요.',
-  couple_full: '이미 두 사람이 쓰고 있어요.',
-  role_taken: '그 자리는 이미 있어요.',
+  kakao_app: '카카오톡으로 로그인하지 못했어요. 다시 해 주세요.',
+  app_login_server: '카카오 로그인을 확인하지 못했어요. 잠시 뒤에 다시 해 주세요.',
+  couple_full: '이 캘린더에는 이미 두 사람이 있어요.',
+  role_taken: '이 캘린더에는 이미 두 사람이 있어요.',
+  invite_invalid: '초대 코드를 찾지 못했어요. 짝에게 받은 코드를 다시 확인해 주세요.',
+  invite_expired: '기한이 지난 초대 코드예요. 짝에게 새 코드를 받아 주세요.',
+  already_in_couple: '이미 다른 캘린더에 들어가 있어요.',
+  too_many_attempts: '코드를 여러 번 틀렸어요. 한 시간 뒤에 다시 해 주세요.',
   todo_exists: '할 일 목록 카테고리는 하나만 둘 수 있어요.',
-  server_not_ready: '서버 설정이 아직 끝나지 않았어요(Apps Script 스크립트 속성).',
-  too_many_requests: '잠시 뒤에 다시 해 주세요.',
-  forbidden: '내가 쓴 것만 지울 수 있어요.',
+  server_not_ready: '서비스를 준비하고 있어요. 잠시 뒤에 다시 해 주세요.',
+  too_many_requests: '요청이 많아 잠시 쉬고 있어요. 조금 뒤에 다시 해 주세요.',
+  forbidden: '쓴 사람만 고치거나 지울 수 있어요.',
   not_found: '지워졌거나 찾을 수 없어요.',
-  photos_not_ready: '사진 저장소가 아직 준비되지 않았어요(Apps Script 다시 배포).',
+  unknown_function: '아직 쓸 수 없는 기능이에요. 서비스가 업데이트되면 쓸 수 있어요.',
+  photos_not_ready: '사진을 올릴 준비가 아직 안 됐어요. 잠시 뒤에 다시 해 주세요.',
 };
-export const errorText = (code: string) => TEXT[code] ?? (code.startsWith('bad_input') ? '입력한 값을 확인해 주세요.' : '서버에서 문제가 생겼어요. 잠시 뒤에 다시 해 주세요.');
+export const errorText = (code: string) => TEXT[code] ?? (code.startsWith('bad_input') ? '입력한 내용을 다시 확인해 주세요.' : '잠깐 문제가 생겼어요. 잠시 뒤에 다시 해 주세요.');
 
 const local = {
   get(k: string) {
@@ -97,7 +104,17 @@ const emptyCache = (userId: string): Cache => ({ v: 1, userId, rev: 0, members: 
 
 let session: Session | null = null;
 let cache: Cache | null = null;
-let meInfo: { member: Member | null; taken: Role[]; vapidPublicKey: string | null } | null = null;
+/** 서버 me 의 답. couple·ended 는 새 서버(여러 커플)에만 있다. */
+interface MeInfo {
+  member: Member | null;
+  taken?: Role[];
+  vapidPublicKey: string | null;
+  couple?: { inviteCode: string | null; inviteExpiresAt: string | null } | null;
+  ended?: CoupleEnded | null;
+}
+let meInfo: MeInfo | null = null;
+/** 마지막으로 받은 초대 코드 (me·createCouple·newInviteCode) */
+let invite: { inviteCode: string | null; inviteExpiresAt: string | null } = { inviteCode: null, inviteExpiresAt: null };
 let loginChecked = false;
 const tableListeners = new Set<(t: Table) => void>();
 const authListeners = new Set<() => void>();
@@ -135,11 +152,23 @@ function saveCache() {
 
 const emit = (t: Table) => tableListeners.forEach((fn) => fn(t));
 
+/** 캘린더에서 빠졌으면(짝 해제) 옛 사본을 지운다. 다른 커플에 들어가도 섞이지 않게. */
+function noteMe(info: MeInfo) {
+  meInfo = info;
+  if (info.vapidPublicKey) local.set(VAPID_KEY, info.vapidPublicKey);
+  if (info.couple !== undefined) invite = { inviteCode: info.couple?.inviteCode ?? null, inviteExpiresAt: info.couple?.inviteExpiresAt ?? null };
+  if (!info.member) {
+    cache = null;
+    local.del(CACHE_KEY);
+  }
+}
+
 function dropSession() {
   const had = !!session;
   session = null;
   cache = null;
   meInfo = null;
+  invite = { inviteCode: null, inviteExpiresAt: null };
   local.del(SESSION_KEY);
   local.del(CACHE_KEY);
   if (had) authListeners.forEach((fn) => fn());
@@ -173,6 +202,15 @@ async function post<T>(body: Record<string, unknown>): Promise<T> {
     throw new ApiError(code, detail);
   }
   return json.data as T;
+}
+
+/** 새 서버 함수가 아직 없을 때(예전 서버): 남은 자리에 들어간다 */
+async function legacyJoin(name: string) {
+  const taken = meInfo?.taken ?? [];
+  const role = ['husband', 'wife'].find((r) => !taken.includes(r));
+  if (!role) throw new ApiError('couple_full');
+  const m = await rpc<Member>('join', { role, name });
+  noteMe({ ...(meInfo ?? { vapidPublicKey: null }), member: m });
 }
 
 const rpc = <T>(fn: string, p: Record<string, unknown> = {}) => {
@@ -247,6 +285,10 @@ function pull(): Promise<void> {
         if (!cache) return;
         const since = cache.rev;
         merge(await rpc('sync', { since }), since === 0);
+      } catch (e) {
+        // 짝 해제로 캘린더에서 빠졌으면 처음 화면으로
+        if (e instanceof ApiError && e.code === 'not_member') void checkMeLater();
+        throw e;
       } finally {
         pulling = null;
       }
@@ -323,10 +365,9 @@ function remove(t: Synced, id: string) {
 /** 사본으로 먼저 연 뒤 서버에 로그인·멤버 상태를 확인한다. 로그인이 끝났으면 rpc 가 알아서 로그인 화면으로 보낸다. */
 async function checkMeLater() {
   try {
-    const info = await rpc<{ member: Member | null; taken: Role[]; vapidPublicKey: string | null }>('me');
+    const info = await rpc<MeInfo>('me');
     const wasMember = !!meInfo?.member;
-    meInfo = info;
-    if (info.vapidPublicKey) local.set(VAPID_KEY, info.vapidPublicKey);
+    noteMe(info);
     if (wasMember && !info.member) authListeners.forEach((fn) => fn());
   } catch {
     /* 인터넷이 없으면 사본으로 계속 본다 */
@@ -372,8 +413,7 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
       return { id: session.user.id, email: null, name: session.user.name || null };
     }
     try {
-      meInfo = await rpc<{ member: Member | null; taken: Role[]; vapidPublicKey: string | null }>('me');
-      if (meInfo.vapidPublicKey) local.set(VAPID_KEY, meInfo.vapidPublicKey);
+      noteMe(await rpc<MeInfo>('me'));
     } catch (e) {
       if (!(e instanceof ApiError) || e.code !== 'network' || !readCache(session.user.id)) throw e;
       // 인터넷이 없어도 마지막으로 본 사본으로 연다
@@ -435,12 +475,50 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     if (!meInfo?.member) return [];
     return values((await ensureCache()).members);
   },
-  async takenRoles() {
-    return meInfo?.taken ?? [];
+  coupleInfo(): CoupleInfo {
+    return { ...invite, ended: meInfo?.ended ?? null };
   },
-  async join(role, name) {
-    const m = await rpc<Member>('join', { role, name });
-    meInfo = { ...(meInfo ?? { taken: [], vapidPublicKey: null }), member: m };
+  async createCouple(name) {
+    try {
+      const d = await rpc<{ member: Member; couple: MeInfo['couple'] }>('createCouple', { name });
+      noteMe({ ...(meInfo ?? { vapidPublicKey: null }), member: d.member, couple: d.couple ?? null, ended: null });
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.code !== 'unknown_function') throw e;
+      await legacyJoin(name);
+    }
+  },
+  async joinCouple(code, name) {
+    try {
+      const d = await rpc<{ member: Member; couple: MeInfo['couple'] }>('joinCouple', { code: normalizeInvite(code), name });
+      noteMe({ ...(meInfo ?? { vapidPublicKey: null }), member: d.member, couple: d.couple ?? null, ended: null });
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.code !== 'unknown_function') throw e;
+      await legacyJoin(name);
+    }
+  },
+  async newInviteCode() {
+    const d = await rpc<{ inviteCode: string; inviteExpiresAt: string | null }>('newInviteCode');
+    invite = { inviteCode: d.inviteCode, inviteExpiresAt: d.inviteExpiresAt ?? null };
+    return this.coupleInfo();
+  },
+  async leaveCouple() {
+    await rpc('leaveCouple');
+    noteMe(await rpc<MeInfo>('me'));
+    authListeners.forEach((fn) => fn());
+  },
+  async restoreCouple() {
+    const d = await rpc<{ inviteCode: string; inviteExpiresAt: string | null }>('restoreCouple');
+    noteMe(await rpc<MeInfo>('me'));
+    invite = { inviteCode: d.inviteCode ?? null, inviteExpiresAt: d.inviteExpiresAt ?? null };
+    authListeners.forEach((fn) => fn());
+  },
+  async exportData() {
+    return rpc('exportData');
+  },
+  async deleteAccount() {
+    await rpc('deleteAccount');
+    if (isNativeApp()) await kakaoLogout();
+    dropSession();
   },
   async savePrefs(prefs: MemberPrefs) {
     const id = me();

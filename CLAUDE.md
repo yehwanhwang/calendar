@@ -1,6 +1,6 @@
-# 부부 캘린더 — 작업 안내 (Claude 용)
+# 커플 캘린더 — 작업 안내 (Claude 용)
 
-둘(남편·아내)만 쓰는 캘린더. 두 폰 모두 안드로이드라 **안드로이드 앱**으로 쓰고, 웹(calendar.vizney.com)으로도 열린다.
+커플 누구나 둘이 함께 쓰는 캘린더(처음엔 부부 둘만 쓰던 것을 2026-12-12 부터 다른 커플도 쓰게 넓히는 중). 두 폰 모두 안드로이드라 **안드로이드 앱**으로 쓰고, 웹(calendar.vizney.com)으로도 열린다.
 1단계(일정·일정 방 대화·할 일·알림·메모)는 끝났다. 앨범 대신 **사진 일기**(일기 탭)가 들어갔다(사진은 구글 드라이브). 일정 방 사진 자동 모음, 3단계 AI(사진 거르기·일정 제안)는 아직이다.
 
 - 답은 항상 한국어로. 코드·명령·파일 이름은 원문 그대로.
@@ -27,7 +27,7 @@ npm run build                  # tsc + vite → dist/, 그리고 apps-script/Cod
 npx vitest run                 # 단위·서버 테스트
 npm run serve                  # dist + 가짜 서버(/api, 가짜 카카오 /fake-kakao) 8787 포트
 node tools/flow.mjs            # 예시 데이터 화면 흐름 (puppeteer, /usr/bin/google-chrome)
-node tools/e2e-sheet.mjs       # 두 폰(남편·아내)으로 실제 규칙 확인
+node tools/e2e-sheet.mjs       # 두 폰(지우·하늘)으로 실제 규칙 확인: 캘린더 만들기 → 초대 코드로 들어가기
 node tools/native-sim.mjs      # 앱 흉내(가짜 window.Capacitor): 카카오톡 로그인, 앱 알림, 알림 눌러 열기
 bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 등은 그대로) → 커밋하고 main 에 올리면 배포
 ```
@@ -87,3 +87,12 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 서버: `uploadPhoto`(base64 두 벌 → 드라이브 파일 id `{f, t}`) → `saveDiary`. `photos`(id 최대 12개, 일기에 붙은 사진만)로 base64 를 받아 Cache Storage `couple-photos-v1` 에 넣어 둔다. 지우거나 뺀 사진은 드라이브 휴지통으로.
 - 드라이브 접근은 `gas-entry.js` 의 `drivePhotos`(Drive REST v3 + `ScriptApp.getOAuthToken()`, 권한 `drive.file`). 폴더 id 는 스크립트 속성 `PHOTO_FOLDER`(setup 이 만든다). 테스트는 `server/test/fake-gas.js` 의 `fakeDrive`, dev-server 는 메모리.
 - 원드라이브는 개인 계정 앱 등록이 막혀(Azure 계정 필요) 쓰지 않기로 했다.
+
+## 커플 누구나 (2026-12-12, 스레드 '앱 문구와 화면을 커플용으로 바꾸기')
+
+- 화면에 남편·아내를 쓰지 않는다. 서버의 자리 값 `role`(새 서버 `a`=만든 사람/`b`=들어온 사람, 예전 `husband`/`wife`)은 화면에 안 보이고 이름으로만 보인다. 카테고리 '누구 일정'은 `ownerLabel()`(함께/나/짝 이름). 사람 동그라미는 흑백(나 검정, 상대 테두리).
+- 서비스 이름은 한 곳: 웹 `source/src/lib/brand.ts` 의 `BRAND_NAME`(index.html·manifest·sw.js 의 `%BRAND_NAME%` 은 vite.config.ts 가 빌드 때 채움), 앱 `native-app/app/build.gradle.kts` 의 `brandName`(앱 이름·`Brand.kt`). 이름이 정해지면 둘 다 바꾼다.
+- 처음 화면: 소개 세 줄 + 카카오로 시작 + 약관 동의 한 줄 → '어떻게 시작할까요?'(새 캘린더 만들기 / 초대 코드로 들어가기) → 짝 초대(`/#/invite`, 코드 복사·보내기). 짝이 보낸 링크 `/#/join?code=` 는 코드를 채워 연다.
+- 서버 약속: `/mnt/project-files/multi-couple/api.md`(createCouple·joinCouple·newInviteCode·leaveCouple·restoreCouple·exportData·deleteAccount). 서버가 아직 모르면(`unknown_function`) 예전 `join` 으로 남은 자리에 들어간다.
+- 설정: 짝 초대하기 / 짝 연결 해제(30일 내려받기·되돌리기) / 계정 삭제(웹은 `/#/account/delete`, 그 화면은 '공개 출시 요건 준비하기' 스레드).
+- 미리보기 예시 두 사람은 지우(a)·하늘(b), 저장 키 `couple-calendar-demo-v5`.

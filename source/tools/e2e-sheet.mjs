@@ -25,17 +25,33 @@ async function login(p, n, role) {
   await p.click('.kakao-btn');
   await p.waitForSelector(`#u${n}`);
   await Promise.all([p.waitForNavigation(), p.click(`#u${n}`)]);
-  await p.waitForFunction(() => /누구로 들어올까요|이미 두 사람/.test(document.body.innerText));
+  await p.waitForFunction(() => /어떻게 시작할까요/.test(document.body.innerText));
   if (!role) return;
-  await clickText(p, '.role', role);
-  await clickText(p, '.big-btn', '시작하기');
+  await enter(p, role);
+}
+// 첫 사람은 새 캘린더 만들기 → 초대 코드, 둘째는 그 코드로 들어가기 (예전 서버면 코드 없이 남은 자리로)
+let inviteCode = 'ABCDEF';
+async function enter(p, role) {
+  if (role === FIRST) {
+    await clickText(p, '.choice', '새 캘린더 만들기');
+    await p.waitForFunction(() => /짝을 초대해요/.test(document.body.innerText));
+    await wait(1200);
+    const shown = await p.$eval('.invite-code', (e) => e.textContent.trim()).catch(() => '');
+    if (/^[A-Z0-9]{6}$/.test(shown)) inviteCode = shown;
+    await clickText(p, '.tint-btn', '나중에 할게요');
+  } else {
+    await clickText(p, '.choice', '초대 코드로 들어가기');
+    await p.type('.code-input', inviteCode);
+    await clickText(p, '.big-btn', '들어가기');
+  }
   await p.waitForSelector('.tabbar');
 }
+const FIRST = '지우';
 const poke = (p) => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
 
 const h = await phone(await browser.createBrowserContext());
-await login(h, 1, '남편');
-check('남편 로그인·들어오기', (await text(h)).includes('12월') && !h.url().includes('code='), h.url());
+await login(h, 1, '지우');
+check('지우 로그인·들어오기', (await text(h)).includes('12월') && !h.url().includes('code='), h.url());
 await h.goto(base + '#/new?date=2026-12-10', { waitUntil: 'networkidle0' });
 await h.type('.title-input', '성수동 브런치');
 await clickText(h, '.ed-bar button', '저장');
@@ -48,16 +64,16 @@ await wait(1200);
 check('엔터로 댓글', (await h.$$eval('.bubble', (b) => b.map((x) => x.textContent))).includes('11시에 봐요'));
 
 const w = await phone(await browser.createBrowserContext());
-await login(w, 2, '아내');
+await login(w, 2, '하늘');
 await w.goto(base + '#/?d=2026-12-10', { waitUntil: 'networkidle0' });
 await wait(800);
-check('아내 폰에 남편 일정', (await w.$$eval('.ev-row', (r) => r.map((x) => x.textContent))).some((t) => t.includes('성수동 브런치')));
+check('하늘 폰에 지우 일정', (await w.$$eval('.ev-row', (r) => r.map((x) => x.textContent))).some((t) => t.includes('성수동 브런치')));
 const badge = await w.$eval('.tabbar .badge-num', (e) => e.textContent).catch(() => '');
-check('아내 알림 배지 (일정·댓글)', badge === '2', badge);
+check('하늘 알림 배지 (일정·댓글)', badge === '2', badge);
 await w.goto(base + '#/activity', { waitUntil: 'networkidle0' });
 await wait(500);
 check('알림 탭 내용', /예환님이 댓글을 남겼어요[\s\S]*예환님이 일정을 추가했어요/.test(await text(w)));
-// 아내가 답글 → 남편 폰은 돌아오면(visibility) 받아 온다
+// 하늘가 답글 → 지우 폰은 돌아오면(visibility) 받아 온다
 await w.goto(base + '#/?d=2026-12-10', { waitUntil: 'networkidle0' });
 await clickText(w, '.ev-row', '성수동 브런치');
 await w.type('.composer textarea', '좋아요');
@@ -65,7 +81,7 @@ await w.keyboard.press('Enter');
 await wait(1200);
 await poke(h);
 await wait(1200);
-check('남편 폰에 아내 답글', (await h.$$eval('.bubble', (b) => b.map((x) => x.textContent))).includes('좋아요'));
+check('지우 폰에 하늘 답글', (await h.$$eval('.bubble', (b) => b.map((x) => x.textContent))).includes('좋아요'));
 // 할 일
 await w.goto(base + '#/?d=2026-12-11', { waitUntil: 'networkidle0' });
 await w.type('.todo-add input', '우체국 가기');
@@ -74,12 +90,12 @@ await wait(1200);
 await h.goto(base + '#/?d=2026-12-11', { waitUntil: 'networkidle0' });
 await poke(h);
 await wait(1200);
-check('남편 폰에 아내 할 일 (보기만)', (await h.$$eval('.todo-item .txt', (e) => e.map((x) => x.textContent))).includes('우체국 가기') && !(await h.$('.todo-add')));
+check('지우 폰에 하늘 할 일 (보기만)', (await h.$$eval('.todo-item .txt', (e) => e.map((x) => x.textContent))).includes('우체국 가기') && !(await h.$('.todo-add')));
 // 다시 열면 기기 사본으로 바로
 await h.reload({ waitUntil: 'domcontentloaded' });
 await h.waitForSelector('.tabbar', { timeout: 3000 });
 check('다시 열기', (await text(h)).includes('12월'));
-// 사진 일기: 남편이 올리면 아내 폰에서 사진(서버에서 받아 온 것)까지 보인다
+// 사진 일기: 지우이 올리면 하늘 폰에서 사진(서버에서 받아 온 것)까지 보인다
 await h.goto(base + '#/diary', { waitUntil: 'networkidle0' });
 await h.click('[aria-label="새 일기"]');
 await wait();
@@ -90,32 +106,37 @@ await h.type('.sheet textarea', '한강 피크닉');
 await clickText(h, '.sheet .tint-btn', '올리기');
 await h.waitForFunction(() => !document.querySelector('.sheet'), { timeout: 15000 });
 await wait(1500);
-check('남편: 일기 올림', (await text(h)).includes('한강 피크닉'));
+check('지우: 일기 올림', (await text(h)).includes('한강 피크닉'));
 await w.goto(base + '#/diary', { waitUntil: 'networkidle0' });
 await poke(w);
 await w.waitForFunction(() => document.body.innerText.includes('한강 피크닉'), { timeout: 8000 }).catch(() => {});
 await w.waitForFunction(() => { const i = document.querySelector('.post .photo img'); return i && i.complete && i.naturalWidth > 0; }, { timeout: 8000 }).catch(() => {});
-check('아내 폰: 일기와 사진', (await text(w)).includes('한강 피크닉') && (await w.$eval('.post .photo img', (i) => i.naturalWidth).catch(() => 0)) === 1080);
+check('하늘 폰: 일기와 사진', (await text(w)).includes('한강 피크닉') && (await w.$eval('.post .photo img', (i) => i.naturalWidth).catch(() => 0)) === 1080);
 await w.click('.post .heart');
 await w.type('.post .post-reply input', '예쁘다');
 await w.keyboard.press('Enter');
 await wait(1500);
 await w.click('.post .slide');
 await w.waitForFunction(() => { const i = document.querySelector('.viewer .photo img'); return i && i.naturalWidth === 2560; }, { timeout: 8000 }).catch(() => {});
-check('아내 폰: 크게 보면 2560px 원본', (await w.$eval('.viewer .photo img', (i) => i.naturalWidth).catch(() => 0)) === 2560);
+check('하늘 폰: 크게 보면 2560px 원본', (await w.$eval('.viewer .photo img', (i) => i.naturalWidth).catch(() => 0)) === 2560);
 await w.keyboard.press('Escape');
 await poke(h);
 await wait(1500);
-check('남편 폰: 하트·댓글', (await h.$eval('.post .post-likes', (e) => e.textContent).catch(() => '')).includes('좋아해요') && (await text(h)).includes('예쁘다'));
+check('지우 폰: 하트·댓글', (await h.$eval('.post .post-likes', (e) => e.textContent).catch(() => '')).includes('좋아해요') && (await text(h)).includes('예쁘다'));
 await h.goto(base + '#/activity', { waitUntil: 'networkidle0' });
-check('남편 알림 탭: 일기 하트·댓글', (await text(h)).includes('일기에 댓글을 남겼어요') && (await text(h)).includes('일기에 하트를 남겼어요'));
+check('지우 알림 탭: 일기 하트·댓글', (await text(h)).includes('일기에 댓글을 남겼어요') && (await text(h)).includes('일기에 하트를 남겼어요'));
 // 세 번째 사람
 const x = await phone(await browser.createBrowserContext());
 await login(x, 3, null);
-check('세 번째 사람은 못 들어옴', (await text(x)).includes('이미 두 사람이 쓰고 있어요'));
+await clickText(x, '.choice', '초대 코드로 들어가기');
+await x.type('.code-input', inviteCode);
+await clickText(x, '.big-btn', '들어가기');
+await wait(1200);
+check('세 번째 사람은 못 들어옴', (await text(x)).includes('이미 두 사람이 있어요') && !(await x.$('.tabbar')));
 // 로그아웃
 await h.goto(base + '#/settings', { waitUntil: 'networkidle0' });
 await clickText(h, 'button.row', '로그아웃');
+await clickText(h, '.dialog-actions button', '로그아웃');
 await wait(800);
 check('로그아웃', !!(await h.$('.kakao-btn')));
 console.log('errors:', JSON.stringify(errors));

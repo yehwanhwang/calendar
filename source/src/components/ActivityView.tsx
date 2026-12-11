@@ -26,9 +26,9 @@ function when(a: Activity, today: string): string {
   return nowTimeKST(t);
 }
 
-/** 알림: 둘이 바꾼 것들을 최신순으로 */
+/** 알림: 두 사람이 바꾼 것들을 최신순으로 */
 export function ActivityView() {
-  const { activity, me, members, events, memos, diary, markActivitySeen, repo } = useStore();
+  const { activity, me, partner, members, events, memos, diary, markActivitySeen, repo } = useStore();
   const [push, setPush] = useState(() => (isDemo ? 'on' : pushState()));
   const [pushNote, setPushNote] = useState('');
   const today = todayKST();
@@ -90,7 +90,21 @@ export function ActivityView() {
         </div>
       )}
 
-      {activity.length === 0 && <p className="empty">아직 알림이 없어요. 상대가 일정을 추가하거나 댓글을 남기면 여기에 최신순으로 쌓여요.</p>}
+      {activity.length === 0 && (
+        <p className="empty">
+          {partner
+            ? `아직 알림이 없어요. ${partner.name}님이 일정을 추가하거나 댓글을 남기면 여기에 최신순으로 쌓여요.`
+            : '짝이 들어오면, 짝이 일정을 바꾸거나 댓글을 달 때 여기에 쌓여요.'}
+          {!partner && !isDemo && (
+            <>
+              <br />
+              <button type="button" className="tint-btn bold" onClick={() => go('/invite')}>
+                짝 초대하기
+              </button>
+            </>
+          )}
+        </p>
+      )}
 
       {groups.map((g) => (
         <section key={g.label} className="act-group">
@@ -113,7 +127,7 @@ export function ActivityView() {
                 <li key={a.id}>
                   <button type="button" className={`act-row ${isNew ? 'unread' : ''}`} disabled={!linked} onClick={() => open(a)}>
                     {isNew && <span className="new-dot" aria-label="새 알림" />}
-                    <Avatar role={actor?.role ?? null} name={isMe ? (me?.name ?? '나') : (actor?.name ?? '?')} />
+                    <Avatar mine={isMe} name={isMe ? (me?.name ?? '나') : (actor?.name ?? '?')} />
                     <span className="act-main">
                       <span className="act-line">
                         <b>{who}</b> {ACTIVITY_LABEL[a.kind]}

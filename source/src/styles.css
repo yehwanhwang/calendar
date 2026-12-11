@@ -2392,10 +2392,14 @@ textarea {
   display: grid;
   place-items: center;
   flex: none;
-  background: color-mix(in srgb, var(--c) 18%, var(--bg));
-  color: color-mix(in srgb, var(--c) 85%, var(--label));
+  border: 1.5px solid var(--label);
+  color: var(--label);
   font-size: 15px;
   font-weight: 700;
+}
+.avatar.mine {
+  background: var(--label);
+  color: var(--bg);
 }
 
 .act-main {
@@ -3311,4 +3315,141 @@ a.row:active,
 
 .dialog-actions .strong {
   font-weight: 600;
+}
+
+/* ---- 처음 화면·캘린더 만들기·짝 초대 (2026-12-12, 커플 누구나) ---- */
+.auth-box.welcome,
+.auth-box.start {
+  text-align: left;
+}
+.auth-box h1.brand {
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+}
+.features {
+  list-style: none;
+  margin: 20px 0 24px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.features li {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.features b {
+  display: block;
+  font-size: 15px;
+}
+.features small {
+  display: block;
+  font-size: 13px;
+  color: var(--label2);
+}
+.feature-icon {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 50%;
+  border: 1.5px solid var(--label);
+  display: grid;
+  place-items: center;
+}
+.fine {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--label2);
+  text-align: center;
+}
+.fine.left {
+  text-align: left;
+  margin: -6px 0 6px 4px;
+}
+.fine a,
+.version a {
+  color: inherit;
+  text-decoration: underline;
+}
+.choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 18px 20px;
+  border-radius: 16px;
+  border: 1.5px solid var(--label);
+  background: var(--cell);
+  color: var(--label);
+  text-align: left;
+}
+.choice.on {
+  background: var(--label);
+  color: var(--bg);
+}
+.choice b {
+  font-size: 17px;
+}
+.choice small {
+  font-size: 13px;
+  opacity: 0.75;
+}
+.code-input {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.3em;
+  text-align: center;
+}
+.ended-card {
+  border: 1px solid var(--sep);
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 12px;
+  background: var(--cell);
+}
+.ended-card p {
+  margin: 6px 0 12px;
+  font-size: 13px;
+  color: var(--label2);
+}
+.ended-actions {
+  display: flex;
+  gap: 8px;
+}
+.invite-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 24px 32px;
+  max-width: 420px;
+  margin: 0 auto;
+}
+.invite-body h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 800;
+}
+.invite-code {
+  margin-top: 16px;
+  padding: 26px 12px;
+  border-radius: 18px;
+  border: 1.5px solid var(--label);
+  background: var(--cell);
+  color: var(--label);
+  font-size: 36px;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+}
+.invite-code:disabled {
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--label2);
+}
+.row.destructive {
+  color: var(--c-red);
 }
