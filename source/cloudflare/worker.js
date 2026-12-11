@@ -1,0 +1,266 @@
+// 클라우드플레어 서버: 요청을 받아 디렉터리(로그인·커플 목록, 하나)와 커플 저장소(커플마다 하나)에 나눠 준다.
+// 사진은 R2 버킷(PHOTOS)의 c/{커플 id}/{파일 id}. 규칙은 server/ 의 directory.js · couple.js 그대로.
+import { DurableObject } from 'cloudflare:workers';
+import { Buffer } from 'node:buffer';
+import { createDirectory } from '../server/directory.js';
+import { createCoupleApp } from '../server/couple.js';
+import { createService, safeResolve } from '../server/service.js';
+import { fcmAccessTokenAsync } from '../server/fcm.js';
+import { b64url } from '../server/util.js';
+import { sqlStore } from './sql-store.js';
+
+const random = (n) => crypto.getRandomValues(new Uint8Array(n));
+const log = (m) => console.log(m);
+/** 공개 설정(vars)과 비밀 값(secrets)을 같은 이름으로 읽는다 */
+const propsOf = (env) => (k) => (typeof env[k] === 'string' && env[k] ? env[k] : null);
+
+/** server/ 규칙이 쓰는 요청 모양 → fetch */
+async function doFetch(req) {
+  const init = { method: (req.method || 'get').toUpperCase(), headers: { ...(req.headers || {}) } };
+  if (req.payload !== undefined) {
+    if (req.payload instanceof Uint8Array || typeof req.payload === 'string') {
+      init.body = req.payload;
+      if (req.contentType) init.headers['Content-Type'] = req.contentType;
+    } else {
+      init.body = new URLSearchParams(req.payload).toString();
+      init.headers['Content-Type'] = 'application/x-www-form-urlencoded;charset=utf-8';
+    }
+  } else if (req.contentType) init.headers['Content-Type'] = req.contentType;
+  try {
+    const r = await fetch(req.url, init);
+    return { code: r.status, text: await r.text() };
+  } catch (e) {
+    log(`요청 실패 ${req.url.split('?')[0]} ${e && e.message}`);
+    return { code: 599, text: '' };
+  }
+}
+
+// ---- 앱 알림(FCM) 토큰: 같은 일꾼 안에서 50분 동안 다시 쓴다 ----
+let fcmCache = null;
+async function rsaSign(input, pem) {
+  const der = Buffer.from(pem.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64');
+  const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  return new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(input)));
+}
+function fcmAccess(env) {
+  return fcmAccessTokenAsync({
+    serviceAccount: env.FCM_SERVICE_ACCOUNT,
+    cache: { get: () => (fcmCache && fcmCache.exp > Date.now() ? fcmCache.token : null), put: (token, sec) => (fcmCache = { token, exp: Date.now() + sec * 1000 }) },
+    now: Date.now(),
+    sign: rsaSign,
+    fetch: doFetch,
+    log,
+  });
+}
+
+// ---- 사진(R2) ----
+function r2Photos(bucket, coupleId) {
+  const key = (id) => `c/${coupleId}/${id}`;
+  return {
+    async save(b64) {
+      const id = b64url(random(18));
+      await bucket.put(key(id), Buffer.from(b64, 'base64'), { httpMetadata: { contentType: 'image/jpeg' } });
+      return id;
+    },
+    async read(ids) {
+      const out = {};
+      await Promise.all(
+        ids.map(async (id) => {
+          const o = await bucket.get(key(id));
+          if (o) out[id] = Buffer.from(await o.arrayBuffer()).toString('base64');
+        }),
+      );
+      return out;
+    },
+    async remove(ids) {
+      for (let i = 0; i < ids.length; i += 1000) await bucket.delete(ids.slice(i, i + 1000).map(key));
+    },
+    async removeAll() {
+      let cursor;
+      do {
+        const list = await bucket.list({ prefix: `c/${coupleId}/`, cursor });
+        if (list.objects.length) await bucket.delete(list.objects.map((o) => o.key));
+        cursor = list.truncated ? list.cursor : undefined;
+      } while (cursor);
+    },
+  };
+}
+
+const coupleStub = (env, id) => env.COUPLE.get(env.COUPLE.idFromName(id));
+const directoryStub = (env) => env.DIRECTORY.get(env.DIRECTORY.idFromName('main'));
+
+/** 로그인·세션·사용자·커플 목록·초대 코드. 하나만 있다. */
+export class Directory extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.dir = createDirectory({
+      store: sqlStore(ctx.storage.sql, { tombstones: false }),
+      lock: (fn) => ctx.storage.transactionSync(fn),
+      now: () => Date.now(),
+      random,
+      prop: propsOf(env),
+      fetch: doFetch,
+      log,
+      couple: (id) => ({ call: (op, args) => coupleStub(env, id).internal(id, op, args ?? {}) }),
+    });
+  }
+  handle(body) {
+    return this.dir.handle(body);
+  }
+  resolve(token) {
+    return safeResolve(this.dir, token);
+  }
+  sweep() {
+    return this.dir.sweep();
+  }
+  importLegacy(legacy) {
+    return this.dir.importLegacy(legacy);
+  }
+  vapidKeys() {
+    return this.dir.vapidKeys();
+  }
+  legacyCoupleId() {
+    return this.dir.legacyCoupleId();
+  }
+  listCouples() {
+    return this.dir.listCouples();
+  }
+}
+
+/** 커플 하나의 데이터. 커플마다 하나씩 따로 있어서 서로 섞일 수 없다. */
+export class Couple extends DurableObject {
+  app(coupleId) {
+    if (this.cached && this.cached.id === coupleId) return this.cached.app;
+    const { ctx, env } = this;
+    const app = createCoupleApp({
+      store: sqlStore(ctx.storage.sql),
+      lock: (fn) => ctx.storage.transactionSync(fn),
+      now: () => Date.now(),
+      random,
+      prop: propsOf(env),
+      fetch: doFetch,
+      fetchAll: (reqs) => Promise.all(reqs.map(doFetch)),
+      log,
+      vapid: async () => {
+        if (!this.vapid) this.vapid = await directoryStub(env).vapidKeys();
+        return this.vapid;
+      },
+      fcmAccess: () => fcmAccess(env),
+      photos: r2Photos(env.PHOTOS, coupleId),
+    });
+    this.cached = { id: coupleId, app };
+    return app;
+  }
+  handle(coupleId, body, who) {
+    return this.app(coupleId).handle(body, who);
+  }
+  internal(coupleId, op, args) {
+    const fn = this.app(coupleId).internal[op];
+    if (!fn) throw new Error(`unknown internal ${op}`);
+    return fn(args);
+  }
+}
+
+/** cron 식(UTC) → 할 일 */
+const CRONS = {
+  // 매일 새벽 3시(한국): 기간이 지난 커플을 지운다
+  '0 18 * * *': (env) => directoryStub(env).sweep(),
+};
+
+/** 모든 활성 커플에 internal 일을 시킨다(cron 용). 예: CRONS 안에서 (env) => forEachCouple(env, 'weeklyDigest') */
+async function forEachCouple(env, op, args) {
+  const ids = await directoryStub(env).listCouples();
+  for (const id of ids) {
+    try {
+      await coupleStub(env, id).internal(id, op, args ?? {});
+    } catch (e) {
+      log(`커플 ${id} ${op} 실패 ${e && e.message}`);
+    }
+  }
+  return ids.length;
+}
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, X-Migrate-Key',
+  'Access-Control-Max-Age': '86400',
+};
+const reply = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' } });
+
+/** 옛 서버에서 옮기기: 비밀 값 MIGRATE_KEY 가 맞을 때만 */
+function migrateAllowed(request, env) {
+  const want = env.MIGRATE_KEY;
+  const got = request.headers.get('X-Migrate-Key') || '';
+  if (!want || want.length < 20 || got.length !== want.length) return false;
+  let diff = 0;
+  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ got.charCodeAt(i);
+  return diff === 0;
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    if (request.method === 'GET' && url.pathname === '/') return new Response('캘린더 서버가 동작 중이에요.', { headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' } });
+    if (request.method !== 'POST') return reply({ ok: false, error: 'bad_request' }, 405);
+    if (Number(request.headers.get('Content-Length') || 0) > 40 * 1024 * 1024) return reply({ ok: false, error: 'bad_input:too_large' }, 413);
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return reply({ ok: false, error: 'bad_request' }, 400);
+    }
+
+    if (url.pathname.startsWith('/admin/')) {
+      if (!migrateAllowed(request, env)) return reply({ ok: false, error: 'forbidden' }, 403);
+      const dir = directoryStub(env);
+      try {
+        if (url.pathname === '/admin/import') return reply({ ok: true, data: await dir.importLegacy(body) });
+        if (url.pathname === '/admin/photos') {
+          // 옛 드라이브 사진을 같은 id 로 넣는다: { photos: { id: base64 } }
+          const coupleId = await dir.legacyCoupleId();
+          if (!coupleId) return reply({ ok: false, error: 'import_first' }, 409);
+          let n = 0;
+          for (const [id, b64] of Object.entries(body.photos ?? {})) {
+            if (!/^[A-Za-z0-9_-]{10,100}$/.test(id) || typeof b64 !== 'string') continue;
+            await env.PHOTOS.put(`c/${coupleId}/${id}`, Buffer.from(b64, 'base64'), { httpMetadata: { contentType: 'image/jpeg' } });
+            n++;
+          }
+          return reply({ ok: true, data: { saved: n } });
+        }
+        if (url.pathname === '/admin/photos/have') {
+          // 이미 옮긴 사진 id (다시 실행할 때 건너뛰기)
+          const coupleId = await dir.legacyCoupleId();
+          const ids = (body.ids ?? []).filter((id) => typeof id === 'string');
+          const have = [];
+          for (const id of ids) if (coupleId && (await env.PHOTOS.head(`c/${coupleId}/${id}`))) have.push(id);
+          return reply({ ok: true, data: { have } });
+        }
+      } catch (e) {
+        log(`옮기기 오류 ${e && e.stack}`);
+        return reply({ ok: false, error: 'server_error' }, 500);
+      }
+      return reply({ ok: false, error: 'not_found' }, 404);
+    }
+
+    const dir = directoryStub(env);
+    const service = createService({
+      directory: { handle: (b) => dir.handle(b), resolve: (t) => dir.resolve(t) },
+      couple: (id) => ({ handle: (b, who) => coupleStub(env, id).handle(id, b, who) }),
+    });
+    try {
+      return reply(await service.handle(body));
+    } catch (e) {
+      log(`오류 ${body?.fn}: ${e && e.stack}`);
+      return reply({ ok: false, error: 'server_error' });
+    }
+  },
+
+  /** 정해진 시각에 도는 일. 새 일은 CRONS 에 넣고 wrangler.jsonc 의 triggers.crons 에도 같은 식을 넣는다. */
+  async scheduled(event, env, ctx) {
+    const job = CRONS[event.cron];
+    if (!job) return log(`모르는 cron ${event.cron}`);
+    ctx.waitUntil(job(env));
+  },
+};

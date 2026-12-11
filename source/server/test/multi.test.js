@@ -1,0 +1,273 @@
+// 여러 커플 서버(디렉터리 + 커플별 저장소) 규칙
+import { describe, expect, it } from 'vitest';
+import crypto from 'node:crypto';
+import { memoryService } from '../memory-service.js';
+
+const SITE = 'https://calendar.example/';
+const DAY = 86400000;
+
+function setup() {
+  const calls = [];
+  let clock = Date.parse('2026-12-12T00:00:00Z');
+  const fetch = (req) => {
+    calls.push(req);
+    if (req.url === 'https://kauth.kakao.com/oauth/token') return { code: 200, text: JSON.stringify({ access_token: `at-${req.payload.code}` }) };
+    if (req.url === 'https://kapi.kakao.com/v2/user/me') {
+      const n = req.headers.Authorization.replace(/^Bearer (at|app)-u/, '');
+      return { code: 200, text: JSON.stringify({ id: 1000 + Number(n), kakao_account: { profile: { nickname: `사용자${n}` } } }) };
+    }
+    if (req.url === 'https://kapi.kakao.com/v1/user/access_token_info') {
+      const t = req.headers.Authorization.replace('Bearer ', '');
+      return t.startsWith('app-u') ? { code: 200, text: JSON.stringify({ app_id: 1683142 }) } : { code: 401, text: '{}' };
+    }
+    if (req.url === 'https://kapi.kakao.com/v1/user/unlink') return { code: 200, text: '{}' };
+    if (req.url.startsWith('https://fcm.googleapis.com/')) return { code: 200, text: '{}' };
+    return { code: 404, text: '' };
+  };
+  const m = memoryService({
+    fetch,
+    now: () => clock,
+    props: { KAKAO_REST_KEY: 'REST', SITE_URL: SITE, KAKAO_ADMIN_KEY: 'ADMIN' },
+    fcmAccess: async () => ({ accessToken: 'ya29', projectId: 'p' }),
+  });
+  const call = (fn, token, p = {}) => m.call({ fn, token, p });
+  const login = async (n) => (await call('login', undefined, { code: `u${n}`, redirect_uri: SITE })).data.token;
+  return { ...m, calls, call, login, tick: (ms) => (clock += ms) };
+}
+
+const ev = (over = {}) => ({
+  id: crypto.randomUUID(),
+  title: '브런치',
+  categoryId: null,
+  startDate: '2026-12-12',
+  endDate: '2026-12-12',
+  startTime: null,
+  endTime: null,
+  repeat: 'none',
+  repeatDays: [],
+  memo: '',
+  checklist: [],
+  ...over,
+});
+const JPEG = `/9j/${'A'.repeat(200)}`;
+
+/** 두 사람이 커플이 된 상태 */
+async function couple(s, x = 1, y = 2) {
+  const a = await s.login(x);
+  const b = await s.login(y);
+  const made = await s.call('createCouple', a, { name: `이름${x}` });
+  const code = made.data.couple.inviteCode;
+  const joined = await s.call('joinCouple', b, { code: ` ${code.toLowerCase().slice(0, 3)} ${code.slice(3)} `, name: `이름${y}` });
+  return { a, b, made, joined, coupleId: made.data.couple.id };
+}
+
+describe('여러 커플 서버', () => {
+  it('가입: 로그인만 하면 커플이 없다 → 만들기 → 초대 코드로 짝 연결', async () => {
+    const s = setup();
+    const a = await s.login(1);
+    const me0 = (await s.call('me', a)).data;
+    expect(me0).toMatchObject({ user: { id: 'k1001', name: '사용자1' }, member: null, couple: null, ended: null });
+    expect(me0.vapidPublicKey).toMatch(/^[A-Za-z0-9_-]{87}$/);
+    expect((await s.call('sync', a)).error).toBe('not_member');
+
+    const made = (await s.call('createCouple', a, { name: '' })).data;
+    expect(made.member).toMatchObject({ userId: 'k1001', role: 'a', name: '사용자1' });
+    expect(made.couple).toMatchObject({ full: false, members: [{ userId: 'k1001', role: 'a', name: '사용자1' }] });
+    expect(made.couple.inviteCode).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+    expect(Date.parse(made.couple.inviteExpiresAt) - Date.parse('2026-12-12T00:00:00Z')).toBe(7 * DAY);
+    expect((await s.call('createCouple', a)).error).toBe('already_in_couple');
+
+    const b = await s.login(2);
+    const joined = (await s.call('joinCouple', b, { code: made.couple.inviteCode.toLowerCase(), name: '지수' })).data;
+    expect(joined.member).toMatchObject({ userId: 'k1002', role: 'b', name: '지수' });
+    expect(joined.couple).toMatchObject({ full: true, inviteCode: null });
+    expect((await s.call('newInviteCode', a)).error).toBe('couple_full');
+
+    const sync = (await s.call('sync', a)).data;
+    expect(sync.changes.categories.map((c) => [c.name, c.owner, c.kind]).sort()).toEqual(
+      [
+        ['함께', 'both', 'event'],
+        ['사용자1', 'a', 'event'],
+        ['지수', 'b', 'event'],
+        ['할 일', 'both', 'todo'],
+      ].sort(),
+    );
+    expect(sync.changes.members).toHaveLength(2);
+
+    const c = await s.login(3);
+    expect((await s.call('joinCouple', c, { code: made.couple.inviteCode })).error).toBe('invite_invalid');
+    const me = (await s.call('me', b)).data;
+    expect(me.couple.members.map((x) => x.name)).toEqual(['사용자1', '지수']);
+  });
+
+  it('커플끼리 데이터가 섞이지 않는다', async () => {
+    const s = setup();
+    const one = await couple(s, 1, 2);
+    const two = await couple(s, 3, 4);
+    expect(one.coupleId).not.toBe(two.coupleId);
+    const e = ev({ title: '우리만 아는 일정' });
+    expect((await s.call('saveEvent', one.a, { event: e })).ok).toBe(true);
+    expect((await s.call('sync', one.b)).data.changes.events.map((x) => x.title)).toEqual(['우리만 아는 일정']);
+    expect((await s.call('sync', two.a)).data.changes.events).toEqual([]);
+    // 같은 id 로 다른 커플이 저장해도 각자 따로
+    expect((await s.call('saveEvent', two.a, { event: { ...e, title: '다른 커플' } })).ok).toBe(true);
+    expect((await s.call('sync', one.a)).data.changes.events[0].title).toBe('우리만 아는 일정');
+    expect((await s.call('deleteEvent', two.b, { id: e.id })).ok).toBe(true);
+    expect((await s.call('sync', one.a)).data.changes.events).toHaveLength(1);
+
+    // 사진도 커플마다 따로
+    const up = (await s.call('uploadPhoto', one.a, { full: JPEG, thumb: JPEG })).data;
+    await s.call('saveDiary', one.a, { post: { id: 'diary0001', date: '2026-12-12', body: '첫 일기', photos: [{ ...up, w: 10, h: 10 }] } });
+    expect(Object.keys((await s.call('photos', one.b, { ids: [up.f] })).data)).toEqual([up.f]);
+    expect((await s.call('photos', two.a, { ids: [up.f] })).data).toEqual({});
+  });
+
+  it('초대 코드: 틀린 코드는 한 시간 10번까지, 7일이 지나면 끝, 새로 받으면 예전 코드는 끝', async () => {
+    const s = setup();
+    const a = await s.login(1);
+    const made = (await s.call('createCouple', a)).data;
+    const b = await s.login(2);
+    for (let i = 0; i < 10; i++) expect((await s.call('joinCouple', b, { code: 'ZZZZZZ' })).error).toBe('invite_invalid');
+    expect((await s.call('joinCouple', b, { code: made.couple.inviteCode })).error).toBe('too_many_attempts');
+    s.tick(3600001);
+    const fresh = (await s.call('newInviteCode', a)).data;
+    expect(fresh.inviteCode).not.toBe(made.couple.inviteCode);
+    expect((await s.call('joinCouple', b, { code: made.couple.inviteCode })).error).toBe('invite_invalid');
+    s.tick(7 * DAY + 1);
+    expect((await s.call('joinCouple', b, { code: fresh.inviteCode })).error).toBe('invite_expired');
+    // me 를 부르면 끝난 코드 대신 새 코드가 붙는다
+    const me = (await s.call('me', a)).data;
+    expect(me.couple.inviteCode).not.toBe(fresh.inviteCode);
+    expect((await s.call('joinCouple', b, { code: me.couple.inviteCode })).ok).toBe(true);
+  });
+
+  it('짝 해제: 둘 다 바로 끊기고, 30일 동안 내보내기·복구, 그 뒤 영구 삭제', async () => {
+    const s = setup();
+    const { a, b, coupleId } = await couple(s);
+    await s.call('savePush', b, { subscription: { fcmToken: 'fcm-token-of-b-xxxxxxxxxxxx' } });
+    const e = ev({ title: '기념일' });
+    await s.call('saveEvent', a, { event: e });
+    s.calls.length = 0;
+    const left = (await s.call('leaveCouple', a)).data;
+    expect(left.ok).toBe(true);
+    // 상대에게 알림
+    const push = s.calls.find((c) => c.url.startsWith('https://fcm.googleapis.com/'));
+    expect(JSON.parse(push.payload).message.notification.title).toBe('이름1님이 짝 연결을 끊었어요');
+    for (const t of [a, b]) {
+      const me = (await s.call('me', t)).data;
+      expect(me.couple).toBeNull();
+      expect(me.member).toBeNull();
+      expect(me.ended).toMatchObject({ coupleId, restorable: true });
+      expect((await s.call('sync', t)).error).toBe('not_member');
+      expect((await s.call('exportData', t)).data.events.map((x) => x.title)).toEqual(['기념일']);
+    }
+    expect((await s.call('me', a)).data.ended.byMe).toBe(true);
+    expect((await s.call('me', b)).data.ended.byMe).toBe(false);
+
+    // 복구: b 가 되살리면 a 는 restoreCouple 로 바로 들어온다
+    const r1 = (await s.call('restoreCouple', b)).data;
+    expect(r1).toMatchObject({ joined: false, member: { role: 'b' }, couple: { id: coupleId, full: false } });
+    const stranger = await s.login(9);
+    expect((await s.call('joinCouple', stranger, { code: r1.couple.inviteCode })).error).toBe('invite_invalid');
+    const r2 = (await s.call('restoreCouple', a)).data;
+    expect(r2).toMatchObject({ joined: true, member: { role: 'a' }, couple: { full: true } });
+    expect((await s.call('sync', a)).data.changes.events.map((x) => x.title)).toEqual(['기념일']);
+    expect((await s.call('me', a)).data.ended).toBeNull();
+
+    // 다시 끊고 30일이 지나면 지운다
+    const up = (await s.call('uploadPhoto', a, { full: JPEG, thumb: JPEG })).data;
+    await s.call('saveDiary', a, { post: { id: 'diary0002', date: '2026-12-12', body: '', photos: [{ ...up, w: 1, h: 1 }] } });
+    await s.call('leaveCouple', b);
+    s.tick(29 * DAY);
+    expect((await s.directory.sweep()).purged).toBe(0);
+    s.tick(2 * DAY);
+    expect((await s.call('restoreCouple', a)).error).toBe('not_restorable');
+    expect((await s.directory.sweep()).purged).toBe(1);
+    expect(s.photos(coupleId).map.size).toBe(0);
+    expect(s.couples.get(coupleId).store.rows('events').every((r) => r.deleted)).toBe(true);
+    expect((await s.call('me', a)).data.ended).toBeNull();
+    expect((await s.call('exportData', a)).error).toBe('not_member');
+    // 새 커플을 만들 수 있다
+    expect((await s.call('createCouple', a)).ok).toBe(true);
+  });
+
+  it('계정 삭제: 상대가 있으면 커플을 끝내고(복구 불가), 내 세션은 바로 끝, 카카오 연결 끊기', async () => {
+    const s = setup();
+    const { a, b, coupleId } = await couple(s);
+    await s.call('saveEvent', b, { event: ev() });
+    s.calls.length = 0;
+    const del = (await s.call('deleteAccount', a)).data;
+    expect(del).toEqual({ ok: true, kakaoUnlinked: true });
+    const unlink = s.calls.find((c) => c.url === 'https://kapi.kakao.com/v1/user/unlink');
+    expect(unlink.headers.Authorization).toBe('KakaoAK ADMIN');
+    expect(unlink.payload).toEqual({ target_id_type: 'user_id', target_id: '1001' });
+    expect((await s.call('me', a)).error).toBe('not_authenticated');
+    const meB = (await s.call('me', b)).data;
+    expect(meB.ended).toMatchObject({ coupleId, restorable: false, byMe: false });
+    expect((await s.call('exportData', b)).data.events).toHaveLength(1);
+    expect((await s.call('restoreCouple', b)).error).toBe('not_restorable');
+    // 다시 로그인하면 새 사람처럼 시작
+    const a2 = await s.login(1);
+    expect((await s.call('me', a2)).data).toMatchObject({ couple: null, ended: null });
+    // 남은 사람도 계정을 지우면 기다리지 않고 바로 지운다
+    await s.call('deleteAccount', b);
+    expect(s.couples.get(coupleId).store.rows('events').every((r) => r.deleted)).toBe(true);
+  });
+
+  it('계정 삭제: 혼자면 커플 데이터를 바로 지운다', async () => {
+    const s = setup();
+    const a = await s.login(1);
+    const { couple: c } = (await s.call('createCouple', a)).data;
+    await s.call('saveEvent', a, { event: ev() });
+    await s.call('deleteAccount', a);
+    expect(s.couples.get(c.id).store.rows('events').every((r) => r.deleted)).toBe(true);
+    const b = await s.login(2);
+    expect((await s.call('joinCouple', b, { code: c.inviteCode })).error).toBe('invite_invalid');
+  });
+
+  it('옛 서버 데이터 옮기기: 역할 바꾸기, 세션 그대로, 기존 기기는 한 번 다 받는다', async () => {
+    const s = setup();
+    const token = 'T'.repeat(43);
+    const { sha256hex } = await import('../util.js');
+    const legacy = {
+      rev: 500,
+      tables: {
+        members: [
+          { id: 'k1001', data: { userId: 'k1001', role: 'husband', name: '예빵', prefs: {} } },
+          { id: 'k1002', data: { userId: 'k1002', role: 'wife', name: '짝꿍', prefs: {} } },
+        ],
+        categories: [{ id: 'cat0000001', data: { id: 'cat0000001', name: '남편', color: 'blue', owner: 'husband', kind: 'event', notify: true, sort: 1 } }],
+        events: [{ id: 'event00001', data: { ...ev({ id: 'event00001', title: '옛 일정' }), createdBy: 'k1001' } }],
+        pushsubs: [{ id: 'sub0000001', data: { id: 'sub0000001', userId: 'k1002', kind: 'fcm', token: 'fcm-old-token-xxxxxxxxxxxx' } }],
+      },
+      sessions: [{ id: sha256hex(token).slice(0, 40), data: { userId: 'k1001', name: '예빵', expiresAt: '2027-12-01T00:00:00.000Z' } }],
+      vapid: { publicKey: 'PUB', privateKey: 'PRIV' },
+    };
+    const res = await s.directory.importLegacy(legacy);
+    expect(res).toMatchObject({ members: 2, rev: 501 });
+    const me = (await s.call('me', token)).data;
+    expect(me.member).toMatchObject({ role: 'a', name: '예빵' });
+    expect(me.couple).toMatchObject({ full: true });
+    expect(me.vapidPublicKey).toBe('PUB');
+    const sync = (await s.call('sync', token, { since: 500 })).data;
+    expect(sync.changes.events.map((x) => x.title)).toEqual(['옛 일정']);
+    expect(sync.changes.categories[0].owner).toBe('a');
+    expect(sync.changes.members.map((x) => x.role).sort()).toEqual(['a', 'b']);
+    // 다시 해도 같은 커플
+    expect((await s.directory.importLegacy(legacy)).coupleId).toBe(res.coupleId);
+    // 짝도 카카오로 로그인하면 같은 커플
+    const b = await s.login(2);
+    expect((await s.call('me', b)).data.member).toMatchObject({ role: 'b' });
+  });
+
+  it('앱 로그인(카카오톡 토큰)과 로그아웃', async () => {
+    const s = setup();
+    const t = (await s.call('loginKakaoToken', undefined, { accessToken: 'app-u5' })).data.token;
+    expect((await s.call('me', t)).data.user.id).toBe('k1005');
+    expect((await s.call('loginKakaoToken', undefined, { accessToken: 'bad' })).error).toBe('login_failed');
+    await s.call('logout', t);
+    expect((await s.call('me', t)).error).toBe('not_authenticated');
+    expect((await s.call('nope', t)).error).toBe('not_authenticated');
+    expect((await s.call('toString', t)).error).toBe('not_authenticated');
+  });
+});
