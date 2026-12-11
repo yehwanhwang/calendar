@@ -496,6 +496,21 @@ export const localRepo: Repo = {
   async listDiary() {
     return [...(load().diary ?? [])].sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1));
   },
+  /** 미리보기: AI 대신 그럴듯한 초안을 만든다 */
+  async ai<T>(fn: string, p: Record<string, unknown> = {}): Promise<T> {
+    await new Promise((r) => setTimeout(r, 400));
+    if (fn === 'setAiConsent' || fn === 'aiStatus') return { ready: true, consent: true } as T;
+    if (fn === 'parseEventDraft') {
+      const text = String(p.text ?? '').trim();
+      const first = text.split('\n')[0]?.slice(0, 20) || '캡처에서 찾은 일정';
+      const date = addDays(todayKST(), 7);
+      return {
+        note: '미리보기라 실제로 읽지 않고 예시를 채웠어요.',
+        events: [{ title: first, startDate: date, endDate: date, startTime: '19:00', endTime: '21:00', location: '강남역', categoryId: null, memo: '장소: 강남역', checklist: [] }],
+      } as T;
+    }
+    throw new Error('unknown_function');
+  },
   async uploadPhoto(full, thumb) {
     const n = newId();
     demoPhotos.set(`up-f${n}`, URL.createObjectURL(full));

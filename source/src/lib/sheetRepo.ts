@@ -6,6 +6,7 @@
 //   쓰기  사본과 화면을 먼저 바꾸고, 서버에는 뒤에서 차례대로 보낸다. 실패하면 서버 내용으로 되돌리고 알린다.
 // 로그인은 카카오: 카카오 화면에 갔다가 돌아온 code 를 서버가 로그인 토큰으로 바꿔 준다.
 // 로그인 토큰은 이 기기에만 둔다(서버에는 해시만 있다).
+import { AI_ERRORS } from './ai';
 import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, MemberPrefs, Memo, Role } from './types';
 import { blobToBase64, photoLoader, rememberPhoto } from './photos';
 import { isNativeApp, kakaoLogin, kakaoLogout } from './native';
@@ -45,7 +46,7 @@ const TEXT: Record<string, string> = {
   not_found: '지워졌거나 찾을 수 없어요.',
   photos_not_ready: '사진 저장소가 아직 준비되지 않았어요(Apps Script 다시 배포).',
 };
-export const errorText = (code: string) => TEXT[code] ?? (code.startsWith('bad_input') ? '입력한 값을 확인해 주세요.' : '서버에서 문제가 생겼어요. 잠시 뒤에 다시 해 주세요.');
+export const errorText = (code: string) => TEXT[code] ?? AI_ERRORS[code] ?? (code.startsWith('bad_input') ? '입력한 값을 확인해 주세요.' : '서버에서 문제가 생겼어요. 잠시 뒤에 다시 해 주세요.');
 
 const local = {
   get(k: string) {
@@ -548,6 +549,7 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
   async listDiary() {
     return values((await ensureCache()).diary).sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1));
   },
+  ai: (fn, p) => rpc(fn, p),
   async uploadPhoto(full, thumb, date) {
     const [f64, t64] = await Promise.all([blobToBase64(full), blobToBase64(thumb)]);
     const ids = await rpc<{ f: string; t: string }>('uploadPhoto', { full: f64, thumb: t64, date });
