@@ -37,6 +37,7 @@ private val TEXT = mapOf(
     "too_many_requests" to "잠시 뒤에 다시 해 주세요.",
     "forbidden" to "내가 쓴 것만 지울 수 있어요.",
     "not_found" to "지워졌거나 찾을 수 없어요.",
+    "unknown_function" to "서버가 아직 예전 버전이에요. Code.gs 를 새 버전으로 배포해 주세요.",
     "photos_not_ready" to "사진 저장소가 아직 준비되지 않았어요(Apps Script 다시 배포).",
 )
 

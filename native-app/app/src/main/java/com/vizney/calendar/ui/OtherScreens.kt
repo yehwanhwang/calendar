@@ -233,10 +233,11 @@ fun SettingsScreen() {
                 Photos.remember(f, prep.first)
                 Photos.remember(t, prep.second)
                 Repo.saveAvatar(com.vizney.calendar.domain.Avatar(f, t))
+                Repo.emitError("프로필 사진을 바꿨어요.")
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Repo.emitError((e.message ?: "사진을 올리지 못했어요.") + " 다시 해 주세요.")
+                Repo.emitError(if (e is com.vizney.calendar.data.ApiError) e.message ?: "" else "사진을 올리지 못했어요. 다시 해 주세요.")
             } finally {
                 avatarBusy = false
             }
