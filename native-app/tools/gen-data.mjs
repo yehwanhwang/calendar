@@ -9,6 +9,9 @@ const KoreanLunarCalendar = require('korean-lunar-calendar');
 const { getHolidayPreset } = await import(path.resolve('node_modules/@hyunbinseo/holidays-kr/dist/index.js'));
 
 const holidays = {};
+// 달력에 흔히 쓰는 이름으로 (법정 명칭 → 평소 부르는 이름). 웹 src/lib/holidays.ts 와 같게.
+const FRIENDLY = [['기독탄신일', '크리스마스'], ['1월 1일', '신정'], ['3ㆍ1절', '삼일절'], ['제22대국회의원선거', '국회의원 선거'], ['제21대 국회의원선거', '국회의원 선거']];
+const friendly = (n) => FRIENDLY.reduce((s, [a, b]) => s.replaceAll(a, b), n);
 for (let y = 2018; y <= 2030; y++) {
   try {
     Object.assign(holidays, await getHolidayPreset(String(y)));
@@ -43,7 +46,7 @@ const endDay = last + 1;
 
 const hol = Object.entries(holidays)
   .sort()
-  .map(([d, names]) => `        "${d}" to "${names.join(', ').replace(/"/g, '\\"')}",`)
+  .map(([d, names]) => `        "${d}" to "${names.map(friendly).join(', ').replace(/"/g, '\\"')}",`)
   .join('\n');
 
 const chunk = (arr, n) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));

@@ -138,14 +138,12 @@ fun CalendarScreen() {
             return
         }
         when {
-            // 시트가 펼쳐져 있을 때: 고른 날을 한 번 더 누르거나 빈 날을 누르면 시트를 접어 달력을 크게
-            Nav.sheetOpen && (date == Nav.selected || !hasItems) -> { Nav.selected = date; Nav.sheetOpen = false }
-            Nav.sheetOpen -> Nav.selected = date
-            // 접혀 있을 때: 빈 날은 바로 그 날짜로 일정 만들기
-            !hasItems && date != Nav.selected -> { Nav.selected = date; Nav.push(Screen.Editor(date = date)) }
-            // 고른 날을 한 번 더: 시트 펼치기
-            date == Nav.selected -> Nav.sheetOpen = true
-            else -> Nav.selected = date
+            // 처음 누른 날은 고르기만. 시트가 펼쳐져 있을 때 빈 날을 고르면 시트를 접어 달력을 크게.
+            date != Nav.selected -> { Nav.selected = date; if (!hasItems) Nav.sheetOpen = false }
+            // 고른 빈 날을 한 번 더: 그 날짜로 일정 만들기
+            !hasItems -> Nav.push(Screen.Editor(date = date))
+            // 고른 날(일정 있음)을 한 번 더: 시트를 펼치거나 접기
+            else -> Nav.sheetOpen = !Nav.sheetOpen
         }
         if (YearMonth.from(LocalDate.parse(date)) != month) scope.launch { pager.animateScrollToPage(pageOf(date)) }
     }
