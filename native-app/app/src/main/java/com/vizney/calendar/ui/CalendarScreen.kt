@@ -400,7 +400,8 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
     val p = LocalPalette.current
     val occs = remember(calEvents, date) { Recurrence.onDay(Recurrence.expandAll(calEvents, date, date), date) }
     val lists = todoLists.filter { it.startDate == date }
-    val todoItems = lists.flatMap { e -> e.checklist.map { e to it } }
+    // 완료한 할 일은 아래로 (안에서는 넣은 순서 그대로)
+    val todoItems = lists.flatMap { e -> e.checklist.map { e to it } }.sortedBy { it.second.done }
     val holiday = Holidays.name(date)
     val commentsBy = remember(s.comments) { s.comments.values.groupingBy { it.eventId }.eachCount() }
     var adding by remember(date) { mutableStateOf("") }
@@ -461,7 +462,7 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
             Text("할 일", style = T.sans(12.sp, FontWeight.Bold), color = p.muted, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
         }
         items(todoItems, key = { "todo-" + it.second.id }) { (e, it) ->
-            SwipeToDelete(onDelete = { Repo.removeTodo(e.id, it.id) }) {
+            SwipeToDelete(Modifier.animateItem(), onDelete = { Repo.removeTodo(e.id, it.id) }) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CheckBox(it.done, size = 18.dp, onClick = { Repo.toggleCheck(e.id, it.id) })
                     Text(
@@ -495,12 +496,12 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
 
 /** 왼쪽으로 밀어 지우기: 너비의 35% 넘게 밀고 놓으면 밀려 나가며 지운다. 뒤에는 빨간 바탕과 휴지통. */
 @Composable
-private fun SwipeToDelete(onDelete: () -> Unit, content: @Composable () -> Unit) {
+private fun SwipeToDelete(modifier: Modifier = Modifier, onDelete: () -> Unit, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
     var width by remember { mutableStateOf(1f) }
-    Box(Modifier.fillMaxWidth().onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }.clipToBounds()) {
+    Box(modifier.fillMaxWidth().onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }.clipToBounds()) {
         if (offset.value < 0f) Row(
             Modifier.matchParentSize().background(p.red).padding(end = 18.dp),
             horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
