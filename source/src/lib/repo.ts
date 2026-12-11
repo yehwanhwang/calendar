@@ -21,6 +21,8 @@ export interface Repo {
   currentUser(): Promise<AuthUser | null>;
   signInWithKakao(): Promise<void>;
   signOut(): Promise<void>;
+  /** 계정 삭제(서버 deleteAccount). 끝나면 이 기기에서도 로그아웃된다 */
+  deleteAccount(): Promise<void>;
   onAuthChange(cb: () => void): () => void;
 
   // 두 사람

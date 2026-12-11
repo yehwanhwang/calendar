@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>계정과 데이터 삭제 · {{NAME}}</title>
+    <meta name="description" content="{{NAME}} 계정과 데이터를 삭제하는 방법" />
+    <link rel="stylesheet" href="../legal.css" />
+  </head>
+  <body>
+    <main>
+      <nav class="top">
+        <a class="brand" href="../">{{NAME}}</a>
+        <a href="../privacy/">개인정보처리방침</a>
+        <a href="../terms/">이용약관</a>
+        <a href="./" aria-current="page">계정 삭제</a>
+      </nav>
+
+      <h1>{{NAME}} 계정과 데이터 삭제</h1>
+      <p class="meta">개발자 {{OPERATOR}} · 앱을 다시 설치하지 않아도 여기서 삭제할 수 있어요.</p>
+
+      <h2 id="web">웹에서 바로 삭제하기</h2>
+      <ol class="steps">
+        <li>아래 버튼을 눌러요.</li>
+        <li>카카오로 로그인해요(앱에서 쓰던 카카오 계정).</li>
+        <li>안내를 읽고 <strong>계정 삭제</strong>를 눌러요.</li>
+      </ol>
+      <a class="button" href="../#/account/delete">웹에서 계정 삭제하기</a>
+
+      <h2 id="app">앱에서 삭제하기</h2>
+      <ol class="steps">
+        <li>{{NAME}} 앱을 열어요.</li>
+        <li>오른쪽 위 <strong>설정</strong>을 눌러요.</li>
+        <li>맨 아래 <strong>계정 삭제</strong>를 누르고 한 번 더 확인해요.</li>
+      </ol>
+
+      <h2 id="email">로그인이 안 되면 메일로 요청하기</h2>
+      <p>
+        카카오 계정을 잃어버렸거나 로그인이 안 되면 <a href="mailto:{{EMAIL}}?subject=%EA%B3%84%EC%A0%95%20%EC%82%AD%EC%A0%9C%20%EC%9A%94%EC%B2%AD">{{EMAIL}}</a>로 ‘계정 삭제
+        요청’을 보내 주세요. 본인 확인을 위해 서비스에서 쓰던 표시 이름, 짝의 표시 이름, 대략의 가입 시기를 적어 주세요. 확인되면 10일 안에 삭제하고 결과를 답장으로 알려 드려요.
+      </p>
+
+      <h2 id="what">삭제하면 이렇게 돼요</h2>
+      <div class="table">
+        <table>
+          <thead>
+            <tr>
+              <th>데이터</th>
+              <th>처리</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>내 회원 정보(카카오 회원번호·닉네임·표시 이름), 로그인 정보, 알림 토큰</td>
+              <td>바로 삭제해요. 카카오와의 연결도 바로 끊어요.</td>
+            </tr>
+            <tr>
+              <td>짝과 함께 쓰던 커플 데이터(일정·할 일·메모·댓글·사진 일기·사진·프로필 사진·활동 기록)</td>
+              <td>
+                커플이 끝나요. 짝이 데이터를 챙길 수 있게 <strong>30일 동안</strong> 짝에게만 내보내기를 열어 두고, 30일이 지나면 사진까지 모두 영구 삭제해요. 짝이 없거나 이미 끝난 커플이면 바로
+                영구 삭제해요.
+              </td>
+            </tr>
+            <tr>
+              <td>따로 보관하는 정보</td>
+              <td>없어요. 법령이 보관을 요구하는 정보가 생기면 개인정보처리방침에 알릴게요.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">
+        계정을 지우지 않고 짝만 끊고 싶다면 앱 설정의 <strong>짝 해제</strong>를 쓰세요. 자세한 보관 기준은 <a href="../privacy/#retention">개인정보처리방침</a>에 있어요.
+      </p>
+
+      <footer>
+        <a href="../privacy/">개인정보처리방침</a> · <a href="../terms/">이용약관</a> · <a href="./">계정 삭제</a> · 문의
+        <a href="mailto:{{EMAIL}}">{{EMAIL}}</a>
+      </footer>
+    </main>
+  </body>
+</html>

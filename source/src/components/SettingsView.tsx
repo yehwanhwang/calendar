@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { back, useStore } from '../store';
+import { back, go, useStore } from '../store';
 import { isDemo } from '../lib/config';
 import { enablePush, isIOS, isStandalone, pushState, type PushResult } from '../lib/push';
 import type { ImportBundle } from '../lib/repo';
@@ -224,6 +224,16 @@ export function SettingsView() {
           </>
         )}
 
+        <p className="group-label">정보</p>
+        <div className="group">
+          <a className="row" href="./privacy/" target="_blank" rel="noopener">
+            개인정보처리방침
+          </a>
+          <a className="row" href="./terms/" target="_blank" rel="noopener">
+            이용약관
+          </a>
+        </div>
+
         {!isDemo && (
           <div className="group">
             <button
@@ -235,6 +245,9 @@ export function SettingsView() {
               }}
             >
               로그아웃
+            </button>
+            <button type="button" className="row tint" onClick={() => go('/account/delete')}>
+              계정 삭제
             </button>
           </div>
         )}

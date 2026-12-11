@@ -30,6 +30,9 @@ export function LoginView() {
         >
           카카오로 시작하기
         </button>
+        <p className="hint legal-links">
+          시작하면 <a href="./terms/">이용약관</a>과 <a href="./privacy/">개인정보처리방침</a>에 동의하는 것으로 봐요.
+        </p>
         {isAndroid() && !isNativeApp() && (
           <a className="tint-btn wide" href={APK_URL}>
             안드로이드 앱 받기

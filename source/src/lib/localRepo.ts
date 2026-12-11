@@ -341,6 +341,10 @@ export const localRepo: Repo = {
   },
   async signInWithKakao() {},
   async signOut() {},
+  async deleteAccount() {
+    memory = null;
+    localStorage.removeItem(KEY);
+  },
   onAuthChange() {
     return () => {};
   },

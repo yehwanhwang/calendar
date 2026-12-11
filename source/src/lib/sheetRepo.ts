@@ -44,6 +44,7 @@ const TEXT: Record<string, string> = {
   forbidden: '내가 쓴 것만 지울 수 있어요.',
   not_found: '지워졌거나 찾을 수 없어요.',
   photos_not_ready: '사진 저장소가 아직 준비되지 않았어요(Apps Script 다시 배포).',
+  unknown_function: '아직 서버가 이 기능을 몰라요. 잠시 뒤에 다시 해 주세요.',
 };
 export const errorText = (code: string) => TEXT[code] ?? (code.startsWith('bad_input') ? '입력한 값을 확인해 주세요.' : '서버에서 문제가 생겼어요. 잠시 뒤에 다시 해 주세요.');
 
@@ -423,6 +424,17 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
       /* 서버에 닿지 않아도 이 기기에서는 로그아웃 */
     }
     if (isNativeApp()) await kakaoLogout();
+    dropSession();
+  },
+
+  async deleteAccount() {
+    await rpc('deleteAccount');
+    if (isNativeApp()) await kakaoLogout().catch(() => undefined);
+    try {
+      await caches?.delete('couple-photos-v1');
+    } catch {
+      /* 사진 사본이 없어도 된다 */
+    }
     dropSession();
   },
 

@@ -9,6 +9,7 @@ import { ActivityView } from './components/ActivityView';
 import { SearchView } from './components/SearchView';
 import { SettingsView } from './components/SettingsView';
 import { JoinView, LoginView } from './components/AuthViews';
+import { AccountDeleteView, takeAfterLogin } from './components/AccountDeleteView';
 import { Icon, type IconName } from './components/ui';
 import { parts, todayKST } from './lib/dates';
 import { enablePush, registerServiceWorker } from './lib/push';
@@ -126,9 +127,18 @@ function Shell() {
     if (ready && isNativeApp()) void enablePush(repo).catch(() => undefined);
   }, [ready, repo]);
 
+  // 웹 계정 삭제처럼 로그인하러 나갔다 온 화면이 있으면 그리로 돌아간다
+  useEffect(() => {
+    if (phase === 'loading' || phase === 'signed-out') return;
+    const after = takeAfterLogin();
+    if (after) go(after, true);
+  }, [phase]);
+
+  const deleting = route.parts[0] === 'account' && route.parts[1] === 'delete';
   let body: JSX.Element;
   if (inApp) body = <InAppNotice onStay={() => setInApp(false)} />;
   else if (phase === 'loading') body = <div className="loading">불러오는 중…</div>;
+  else if (deleting) body = <AccountDeleteView />;
   else if (phase === 'signed-out') body = <LoginView />;
   else if (phase === 'joining') body = <JoinView />;
   else body = <Routes route={route} cursor={cursor} setCursor={setCursor} />;
