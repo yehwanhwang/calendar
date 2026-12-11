@@ -138,7 +138,10 @@ fun CalendarScreen() {
             return
         }
         when {
-            // 빈 날: 바로 그 날짜로 일정 만들기
+            // 시트가 펼쳐져 있을 때: 고른 날을 한 번 더 누르거나 빈 날을 누르면 시트를 접어 달력을 크게
+            Nav.sheetOpen && (date == Nav.selected || !hasItems) -> { Nav.selected = date; Nav.sheetOpen = false }
+            Nav.sheetOpen -> Nav.selected = date
+            // 접혀 있을 때: 빈 날은 바로 그 날짜로 일정 만들기
             !hasItems && date != Nav.selected -> { Nav.selected = date; Nav.push(Screen.Editor(date = date)) }
             // 고른 날을 한 번 더: 시트 펼치기
             date == Nav.selected -> Nav.sheetOpen = true
