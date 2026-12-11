@@ -274,7 +274,7 @@ fun SettingsScreen() {
             }
             Divider()
             SectionLabel("카테고리", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
-            for (c in s.sortedCategories) {
+            for (c in s.sortedCategories.filter { !it.isTodo }) {
                 SettingRow(
                     null, c.name,
                     lead = {
@@ -366,7 +366,7 @@ fun CategoryEditScreen(screen: Screen.CategoryEdit) {
                 SectionLabel("종류")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Chip("일정", !c.isTodo) { c = c.copy(kind = "event") }
-                    if (s.todoCategory == null) Chip("할 일 목록", c.isTodo) { c = c.copy(kind = "todo") }
+                    if (c.isTodo) Chip("할 일 목록", true) {}
                 }
             }
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {

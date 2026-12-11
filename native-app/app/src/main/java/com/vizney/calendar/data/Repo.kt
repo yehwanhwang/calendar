@@ -71,7 +71,8 @@ data class Snapshot(
     fun avatarOf(id: String?): String? = members[id]?.avatar?.t
     val sortedCategories get() = categories.values.sortedBy { it.sort }
     val todoCategory: Category? get() = categories.values.firstOrNull { it.isTodo }
-    val canWriteTodo: Boolean get() = todoCategory?.let { c -> me?.let { c.owner == "both" || c.owner == it.role } } ?: false
+    /** 할 일은 둘 다 쓰고 체크한다(날짜 시트에서만) */
+    val canWriteTodo: Boolean get() = me != null
     val hidden: Set<String> get() = me?.prefs?.hidden?.toSet().orEmpty()
     /** 새 일정의 기본 카테고리: '함께' 일정 카테고리 */
     val defaultCategoryId: String? get() = sortedCategories.firstOrNull { !it.isTodo && it.owner == "both" }?.id ?: sortedCategories.firstOrNull { !it.isTodo }?.id
@@ -458,11 +459,22 @@ object Repo {
 
     fun addTodo(date: String, text: String) {
         val snap = _data.value ?: return
-        val cat = snap.todoCategory ?: return
+        // 할 일 카테고리가 없으면 숨은 카테고리로 하나 만든다(화면에는 카테고리로 보이지 않는다)
+        val cat = snap.todoCategory ?: Category(
+            id = Dates.newId().replace("-", "").take(16), name = "할 일", color = "gray", owner = "both", kind = "todo", notify = false,
+            sort = (snap.categories.values.maxOfOrNull { it.sort } ?: 0) + 1,
+        ).also { saveCategory(it) }
         val item = com.vizney.calendar.domain.ChecklistItem(Dates.newId(), text)
         val existing = snap.events.values.firstOrNull { it.categoryId == cat.id && it.startDate == date }
         if (existing != null) saveEvent(existing.copy(checklist = existing.checklist + item))
         else saveEvent(CalEvent(id = Dates.newId(), title = "할 일", categoryId = cat.id, startDate = date, endDate = date, checklist = listOf(item)))
+    }
+
+    /** 할 일 하나 지우기. 그 날 목록이 비면 목록(일정)째 지운다. */
+    fun removeTodo(eventId: String, itemId: String) {
+        val e = _data.value?.events?.get(eventId) ?: return
+        val rest = e.checklist.filter { it.id != itemId }
+        if (rest.isEmpty()) deleteEvent(e.id) else saveEvent(e.copy(checklist = rest))
     }
 
     fun toggleCheck(eventId: String, itemId: String) {

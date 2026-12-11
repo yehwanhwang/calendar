@@ -160,7 +160,7 @@ fun EditorScreen(screen: Screen.Editor) {
             }
             // 카테고리
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (c in s.sortedCategories) {
+                for (c in s.sortedCategories.filter { !it.isTodo || it.id == e.categoryId }) {
                     val on = e.categoryId == c.id
                     Row(
                         Modifier.height(36.dp).clip(RoundedCornerShape(999.dp))

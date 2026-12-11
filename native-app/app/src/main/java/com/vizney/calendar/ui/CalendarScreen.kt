@@ -1,6 +1,10 @@
 package com.vizney.calendar.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.draw.clipToBounds
@@ -119,7 +123,7 @@ fun CalendarScreen() {
     val todoId = s.todoCategory?.id
     val visible = remember(s) { s.visibleEvents }
     val calEvents = remember(visible, todoId) { visible.filter { it.categoryId != todoId || todoId == null } }
-    val todoLists = remember(visible, todoId) { if (todoId == null) emptyList() else visible.filter { it.categoryId == todoId } }
+    val todoLists = remember(s.events, todoId) { if (todoId == null) emptyList() else s.events.values.filter { it.categoryId == todoId } }
     val anniversaries = remember(s.events, today) { Anniversaries.upcoming(s.events.values, today) }
     var showFilter by remember { mutableStateOf(false) }
 
@@ -393,15 +397,15 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
     val p = LocalPalette.current
     val occs = remember(calEvents, date) { Recurrence.onDay(Recurrence.expandAll(calEvents, date, date), date) }
     val lists = todoLists.filter { it.startDate == date }
-    val items = lists.flatMap { e -> e.checklist.map { e to it } }
+    val todoItems = lists.flatMap { e -> e.checklist.map { e to it } }
     val holiday = Holidays.name(date)
     val commentsBy = remember(s.comments) { s.comments.values.groupingBy { it.eventId }.eachCount() }
     var adding by remember(date) { mutableStateOf("") }
     var drag by remember { mutableStateOf(0f) }
     val open = Nav.sheetOpen
     val summary = when {
-        occs.isEmpty() && items.isEmpty() -> "일정이 없어요"
-        occs.isEmpty() -> "할 일 ${items.count { !it.second.done }}개"
+        occs.isEmpty() && todoItems.isEmpty() -> "일정이 없어요"
+        occs.isEmpty() -> "할 일 ${todoItems.count { !it.second.done }}개"
         occs.size == 1 -> occs[0].event.title
         else -> "${occs[0].event.title} 외 ${occs.size - 1}개"
     }
@@ -440,7 +444,7 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
             }
         }
         if (open) LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 16.dp)) {
-        if (occs.isEmpty() && items.isEmpty()) {
+        if (occs.isEmpty()) {
             item {
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("일정이 없어요", style = T.body, color = p.muted, modifier = Modifier.weight(1f))
@@ -449,42 +453,68 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
             }
         }
         items(occs, key = { it.key }) { o -> OccRow(o, date, s, commentsBy[o.event.id] ?: 0) }
-        if (s.todoCategory != null && (items.isNotEmpty() || s.canWriteTodo) && s.todoCategory!!.id !in s.hidden) {
-            item {
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) {
-                    Text(s.todoCategory!!.name, style = T.sans(12.sp, FontWeight.Bold), modifier = Modifier.width(56.dp).padding(top = 12.dp))
-                    Column(Modifier.weight(1f)) {
-                        for ((e, it) in items) {
-                            Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                CheckBox(it.done, size = 18.dp, enabled = s.canWriteTodo, onClick = if (s.canWriteTodo) ({ Repo.toggleCheck(e.id, it.id) }) else null)
-                                Text(
-                                    it.text, style = T.body.copy(textDecoration = if (it.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null),
-                                    color = if (it.done) p.muted else p.ink,
-                                )
-                            }
-                        }
-                        if (s.canWriteTodo) {
-                            BasicTextField(
-                                adding, { adding = it },
-                                singleLine = true,
-                                textStyle = T.body.copy(color = p.ink),
-                                cursorBrush = SolidColor(p.ink),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = { if (adding.isNotBlank()) { Repo.addTodo(date, adding.trim()); adding = "" } }),
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = 10.dp),
-                                decorationBox = { inner ->
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Icon(Ic.plus, null, tint = p.muted, modifier = Modifier.size(18.dp))
-                                        Box { if (adding.isEmpty()) Text("할 일 추가", style = T.body, color = p.muted); inner() }
-                                    }
-                                },
-                            )
-                        }
-                    }
+        // 할 일: 제목·시간 없이 이 날의 체크 목록. 옆으로 밀면 지운다.
+        item {
+            Text("할 일", style = T.sans(12.sp, FontWeight.Bold), color = p.muted, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
+        }
+        items(todoItems, key = { "todo-" + it.second.id }) { (e, it) ->
+            SwipeToDelete(onDelete = { Repo.removeTodo(e.id, it.id) }) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CheckBox(it.done, size = 18.dp, onClick = { Repo.toggleCheck(e.id, it.id) })
+                    Text(
+                        it.text, style = T.body.copy(textDecoration = if (it.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null),
+                        color = if (it.done) p.muted else p.ink, modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
+        item {
+            BasicTextField(
+                adding, { adding = it },
+                singleLine = true,
+                textStyle = T.body.copy(color = p.ink),
+                cursorBrush = SolidColor(p.ink),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (adding.isNotBlank()) { Repo.addTodo(date, adding.trim()); adding = "" } }),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 12.dp),
+                decorationBox = { inner ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Ic.plus, null, tint = p.muted, modifier = Modifier.size(18.dp))
+                        Box { if (adding.isEmpty()) Text("할 일 추가", style = T.body, color = p.muted); inner() }
+                    }
+                },
+            )
+            if (todoItems.isNotEmpty()) Text("할 일은 왼쪽으로 밀면 지워져요.", style = T.small, color = p.faint)
         }
+        }
+    }
+}
+
+/** 왼쪽으로 밀어 지우기: 너비의 35% 넘게 밀고 놓으면 밀려 나가며 지운다. 뒤에는 빨간 바탕과 휴지통. */
+@Composable
+private fun SwipeToDelete(onDelete: () -> Unit, content: @Composable () -> Unit) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    val offset = remember { Animatable(0f) }
+    var width by remember { mutableStateOf(1f) }
+    Box(Modifier.fillMaxWidth().onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }.clipToBounds()) {
+        if (offset.value < 0f) Row(
+            Modifier.matchParentSize().background(p.red).padding(end = 18.dp),
+            horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
+        ) { Icon(Ic.trash, "지우기", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(18.dp)) }
+        Box(
+            Modifier.fillMaxWidth().offset { IntOffset(offset.value.roundToInt(), 0) }.background(p.bg)
+                .draggable(
+                    rememberDraggableState { d -> scope.launch { offset.snapTo((offset.value + d).coerceIn(-width, 0f)) } },
+                    Orientation.Horizontal,
+                    onDragStopped = {
+                        if (offset.value < -width * 0.35f) {
+                            offset.animateTo(-width, tween(160))
+                            onDelete()
+                        } else offset.animateTo(0f, tween(160))
+                    },
+                ),
+        ) { content() }
     }
 }
 
@@ -526,7 +556,7 @@ private fun CategoryFilter(s: Snapshot) {
         Text("내 달력에 보일 카테고리", style = T.sans(17.sp, FontWeight.Bold))
         Text("가려도 상대 달력에는 그대로 보여요.", style = T.small, color = p.muted)
         Spacer(Modifier.height(12.dp))
-        for (c in s.sortedCategories) {
+        for (c in s.sortedCategories.filter { !it.isTodo }) {
             val on = c.id !in s.hidden
             Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ColorBar(categoryColor(c.color, p.dark), 18.dp, 4.dp)
