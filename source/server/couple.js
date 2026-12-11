@@ -10,6 +10,7 @@
 import { b64url, sha256hex } from './util.js';
 import { pushRequest } from './webpush.js';
 import { AppError, fail } from './errors.js';
+import { FEATURES } from './features/index.js';
 
 export { AppError };
 const COLLAPSE_MS = 10 * 60000;
@@ -386,7 +387,9 @@ export function createCoupleApp(env) {
         const prefs = {};
         if (Array.isArray(p.prefs?.hidden)) prefs.hidden = p.prefs.hidden.filter((x) => typeof x === 'string').slice(0, 50).map((x) => x.slice(0, 64));
         if (typeof p.prefs?.seenAt === 'string' && !Number.isNaN(Date.parse(p.prefs.seenAt))) prefs.seenAt = p.prefs.seenAt;
-        const saved = { ...me, prefs };
+        // 다른 기능이 prefs 에 둔 값(예: 쉬는 날 패턴)은 그대로 둔다
+        const { hidden: _h, seenAt: _s, ...others } = me.prefs ?? {};
+        const saved = { ...me, prefs: { ...others, ...prefs } };
         store.put('members', me.userId, saved, `${me.role} ${me.name}`);
         return saved;
       }),
@@ -681,6 +684,20 @@ export function createCoupleApp(env) {
       return { ok: true, rev: store.rev() };
     },
   };
+
+  // -- 덧붙인 기능(server/features/): 서로 이름이 겹치면 시작할 때 바로 알 수 있게 막는다 --
+  const ctx = { env, store, live, data, memberOf, requireMember, partnerOf, write, queuePush, sendPushes, newKey, nowIso, fmtDay, nim, fail, text, id, date };
+  for (const make of FEATURES) {
+    const f = make(ctx);
+    for (const [k, fn] of Object.entries(f.fns ?? {})) {
+      if (Object.hasOwn(fns, k)) throw new Error(`기능 이름 겹침: ${k}`);
+      fns[k] = fn;
+    }
+    for (const [k, fn] of Object.entries(f.internal ?? {})) {
+      if (Object.hasOwn(internal, k)) throw new Error(`내부 기능 이름 겹침: ${k}`);
+      internal[k] = fn;
+    }
+  }
 
   /** 요청 하나를 처리한다. @returns { ok, data } | { ok:false, error } */
   async function handle(body, who) {
