@@ -224,23 +224,30 @@ fun SettingsScreen() {
     var confirmLogout by remember { mutableStateOf(false) }
     var avatarBusy by remember { mutableStateOf(false) }
     var avatarMenu by remember { mutableStateOf(false) }
+    /** 고른 사진: 자르기 화면에 띄워 둔다 */
+    var cropping by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             avatarBusy = true
-            try {
-                val prep = Photos.prepareAvatar(context, uri) ?: run { Repo.emitError("사진을 읽지 못했어요."); return@launch }
-                val (f, t) = Repo.uploadPhoto(Photos.b64(prep.first), Photos.b64(prep.second), Dates.today())
-                Photos.remember(f, prep.first)
-                Photos.remember(t, prep.second)
-                Repo.saveAvatar(com.vizney.calendar.domain.Avatar(f, t))
-                Repo.emitError("프로필 사진을 바꿨어요.")
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Repo.emitError(if (e is com.vizney.calendar.data.ApiError) e.message ?: "" else "사진을 올리지 못했어요. 다시 해 주세요.")
-            } finally {
-                avatarBusy = false
-            }
+            val bmp = try { Photos.loadForCrop(context, uri) } finally { avatarBusy = false }
+            if (bmp == null) Repo.emitError("사진을 읽지 못했어요.") else cropping = bmp
+        }
+    }
+    fun uploadAvatar(src: android.graphics.Bitmap, rect: com.vizney.calendar.domain.CropRect) = scope.launch {
+        avatarBusy = true
+        try {
+            val prep = Photos.cropAvatar(src, rect) ?: run { Repo.emitError("사진을 읽지 못했어요."); return@launch }
+            val (f, t) = Repo.uploadPhoto(Photos.b64(prep.first), Photos.b64(prep.second), Dates.today())
+            Photos.remember(f, prep.first)
+            Photos.remember(t, prep.second)
+            Repo.saveAvatar(com.vizney.calendar.domain.Avatar(f, t))
+            Repo.emitError("프로필 사진을 바꿨어요.")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Repo.emitError(if (e is com.vizney.calendar.data.ApiError) e.message ?: "" else "사진을 올리지 못했어요. 다시 해 주세요.")
+        } finally {
+            avatarBusy = false
         }
     }
     fun choosePhoto() = pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -294,6 +301,12 @@ fun SettingsScreen() {
             Divider()
             SettingRow(Ic.logout, "로그아웃", danger = true) { confirmLogout = true }
             Text("부부 캘린더 ${BuildConfig.VERSION_NAME}", style = T.small, color = p.muted, modifier = Modifier.padding(20.dp))
+        }
+    }
+    cropping?.let { bmp ->
+        AvatarCropper(bmp, onCancel = { cropping = null }) { rect ->
+            cropping = null
+            uploadAvatar(bmp, rect)
         }
     }
     if (avatarMenu) {

@@ -119,24 +119,47 @@ object Photos {
         }.getOrNull()
     }
 
-    /** 프로필 사진: 가운데를 정사각형으로 잘라 640px(f)·200px(t) */
-    suspend fun prepareAvatar(context: Context, uri: Uri): Pair<ByteArray, ByteArray>? = withContext(Dispatchers.IO) {
+    /** 프로필 사진 자르기 화면에 띄울 사진: 짧은 변을 1600px 까지 줄이고 돌려 찍은 방향을 바로잡는다 */
+    suspend fun loadForCrop(context: Context, uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
         runCatching {
-            val src: Bitmap = if (Build.VERSION.SDK_INT >= 28) {
+            if (Build.VERSION.SDK_INT >= 28) {
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
                     val short = minOf(info.size.width, info.size.height)
-                    if (short > 1280) {
-                        val s = 1280f / short
+                    if (short > 1600) {
+                        val s = 1600f / short
                         d.setTargetSize((info.size.width * s).roundToInt(), (info.size.height * s).roundToInt())
                     }
                     d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 }
             } else {
-                context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it) }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
+                var sample = 1
+                while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1600) sample *= 2
+                val raw = context.contentResolver.openInputStream(uri)!!.use {
+                    BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+                }!!
+                val deg = runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { s ->
+                        when (ExifInterface(s).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                            else -> 0f
+                        }
+                    }
+                }.getOrNull() ?: 0f
+                if (deg == 0f) raw
+                else Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, android.graphics.Matrix().apply { postRotate(deg) }, true)
             }
-            val side = minOf(src.width, src.height)
-            val sq = Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
-            val big = if (side > 640) Bitmap.createScaledBitmap(sq, 640, 640, true) else sq
+        }.getOrNull()
+    }
+
+    /** 프로필 사진: 자르기 화면에서 고른 정사각형을 640px(f)·200px(t) 로 */
+    suspend fun cropAvatar(src: Bitmap, r: com.vizney.calendar.domain.CropRect): Pair<ByteArray, ByteArray>? = withContext(Dispatchers.Default) {
+        runCatching {
+            val sq = Bitmap.createBitmap(src, r.left, r.top, r.side, r.side)
+            val big = if (r.side > 640) Bitmap.createScaledBitmap(sq, 640, 640, true) else sq
             val small = Bitmap.createScaledBitmap(sq, 200, 200, true)
             jpeg(big, 88) to jpeg(small, 85)
         }.getOrNull()
