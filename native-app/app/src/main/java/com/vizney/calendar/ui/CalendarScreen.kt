@@ -1,6 +1,14 @@
 package com.vizney.calendar.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -84,6 +92,11 @@ private fun gridStart(m: YearMonth): String {
     return first.minusDays((first.dayOfWeek.value % 7).toLong()).toString()
 }
 
+private val SHEET_PEEK = 58.dp
+private val BAR_TOP = 29.dp
+private val BAR_H = 15.dp
+private val BAR_PITCH = 17.dp
+
 private fun weeksOf(m: YearMonth): Int {
     val lead = m.atDay(1).dayOfWeek.value % 7
     return (lead + m.lengthOfMonth() + 6) / 7
@@ -110,61 +123,68 @@ fun CalendarScreen() {
     var showFilter by remember { mutableStateOf(false) }
 
     fun openDay(date: String, hasItems: Boolean) {
-        if (!hasItems) {
-            Nav.selected = date
-            Nav.push(Screen.Editor(date = date))
-        } else Nav.selected = date
+        when {
+            // 빈 날: 바로 그 날짜로 일정 만들기
+            !hasItems && date != Nav.selected -> { Nav.selected = date; Nav.push(Screen.Editor(date = date)) }
+            // 고른 날을 한 번 더: 시트 펼치기
+            date == Nav.selected -> Nav.sheetOpen = true
+            else -> Nav.selected = date
+        }
         if (YearMonth.from(LocalDate.parse(date)) != month) scope.launch { pager.animateScrollToPage(pageOf(date)) }
     }
+    fun goToday() { Nav.selected = today; scope.launch { pager.animateScrollToPage(pageOf(today)) } }
+
+    BackHandler(enabled = Nav.sheetOpen && Nav.stack.isEmpty()) { Nav.sheetOpen = false }
 
     Column(Modifier.fillMaxSize()) {
-        // 머리: 2026 · 검색 · 카테고리 · 설정 / 12월 · D-day
-        Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${month.year}", style = T.num(13.sp, FontWeight.SemiBold, 0.08.em), color = p.muted)
-                Spacer(Modifier.weight(1f))
-                if (month != YearMonth.from(LocalDate.parse(today))) {
-                    Pill("오늘") { Nav.selected = today; scope.launch { pager.animateScrollToPage(pageOf(today)) } }
-                    Spacer(Modifier.width(4.dp))
+        // 머리 한 줄: 12월 (2026) · D-day · 오늘 · 검색 · 카테고리 · 설정
+        Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "오늘로") { goToday() },
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Text("${month.monthValue}", style = T.num(34.sp, FontWeight.ExtraBold, (-0.04).em).copy(lineHeight = 36.sp))
+                Text("월", style = T.sans(18.sp, FontWeight.Bold), modifier = Modifier.padding(bottom = 3.dp, start = 1.dp))
+                if (month.year != LocalDate.parse(today).year) {
+                    Text("${month.year}", style = T.num(13.sp, FontWeight.SemiBold), color = p.muted, modifier = Modifier.padding(bottom = 6.dp, start = 6.dp))
                 }
-                IconBtn(Ic.search, "검색") { Nav.push(Screen.Search) }
-                IconBtn(Ic.layers, "카테고리 보기") { showFilter = true }
-                IconBtn(Ic.settings, "설정") { Nav.push(Screen.Settings) }
             }
-            Row(verticalAlignment = Alignment.Bottom) {
+            Spacer(Modifier.width(8.dp))
+            anniversaries.firstOrNull()?.let { a ->
                 Row(
-                    Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "오늘로") { Nav.selected = today; scope.launch { pager.animateScrollToPage(pageOf(today)) } },
-                    verticalAlignment = Alignment.Bottom,
+                    Modifier.weight(1f, fill = false).clip(RoundedCornerShape(999.dp)).border(1.dp, p.line, RoundedCornerShape(999.dp))
+                        .clickable { Nav.push(Screen.Event(a.event.id, a.date)) }.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Text("${month.monthValue}", style = T.num(60.sp, FontWeight.ExtraBold, (-0.04).em).copy(lineHeight = 58.sp))
-                    Text("월", style = T.sans(26.sp, FontWeight.Bold), modifier = Modifier.padding(bottom = 6.dp, start = 2.dp))
-                }
-                Spacer(Modifier.weight(1f))
-                anniversaries.firstOrNull()?.let { a ->
-                    Row(
-                        Modifier.padding(bottom = 8.dp, end = 8.dp).clip(RoundedCornerShape(999.dp)).border(1.5.dp, p.ink, RoundedCornerShape(999.dp))
-                            .clickable { Nav.push(Screen.Event(a.event.id, a.date)) }.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(Ic.heart, null, tint = p.ink, modifier = Modifier.size(14.dp))
-                        Text(a.title, style = T.sans(13.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
-                        Text(a.ddayLabel, style = T.num(13.sp, FontWeight.ExtraBold))
-                    }
+                    Icon(Ic.heart, null, tint = p.ink, modifier = Modifier.size(11.dp))
+                    Text(a.title, style = T.sans(12.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(a.ddayLabel, style = T.num(12.sp, FontWeight.ExtraBold), maxLines = 1)
                 }
             }
+            Spacer(Modifier.weight(0.01f).widthIn(min = 4.dp))
+            if (month != YearMonth.from(LocalDate.parse(today))) Pill("오늘") { goToday() }
+            IconBtn(Ic.search, "검색") { Nav.push(Screen.Search) }
+            IconBtn(Ic.layers, "카테고리 보기") { showFilter = true }
+            IconBtn(Ic.settings, "설정") { Nav.push(Screen.Settings) }
         }
         // 요일
-        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Dates.WEEKDAYS.forEachIndexed { i, w ->
                 Text(w, style = T.sans(11.sp, FontWeight.Bold), color = if (i == 0) p.red else p.muted, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
-        HorizontalPager(pager, Modifier.fillMaxWidth().weight(1.2f), beyondViewportPageCount = 1) { page ->
-            MonthGrid(monthOf(page), calEvents, todoLists, s, today, ::openDay)
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val full = maxHeight
+            // 접힌 시트는 한 줄, 펼치면 아래 절반 남짓
+            val sheetH by animateDpAsState(if (Nav.sheetOpen) (full * 0.56f) else SHEET_PEEK, tween(240), label = "sheet")
+            Column(Modifier.fillMaxSize()) {
+                HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1) { page ->
+                    MonthGrid(monthOf(page), calEvents, todoLists, s, today, ::openDay)
+                }
+                DaySheet(Nav.selected, today, calEvents, todoLists, s, Modifier.fillMaxWidth().height(sheetH))
+            }
         }
-        Divider(thick = true)
-        DayPanel(Nav.selected, today, calEvents, todoLists, s, Modifier.weight(0.8f))
     }
 
     if (showFilter) {
@@ -198,14 +218,31 @@ private fun MonthGrid(
         m
     }
     val todoByDate = remember(todoLists) { todoLists.groupBy { it.startDate } }
+    val dotsByDate = remember(occs) {
+        val m = HashMap<String, MutableList<String?>>()
+        for (o in occs) {
+            var d = o.date
+            while (d <= o.endDate) { m.getOrPut(d) { ArrayList() }.add(o.event.categoryId); d = Dates.addDays(d, 1) }
+        }
+        m
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val rowH = maxHeight / weeks
-        val lanes = (((rowH - 31.dp) / 17.dp).toInt()).coerceIn(1, 6)
+        // 막대 줄 수: 칸 높이에 맞춰. 모자라면 숫자 아래 점만 (시트를 펼쳤을 때)
+        val fit = ((rowH - BAR_TOP) / BAR_PITCH).toInt()
+        val dotsOnly = fit < 1
         Column(Modifier.fillMaxSize()) {
             for (w in 0 until weeks) {
                 val ws = Dates.addDays(start, w * 7L)
-                val layout = remember(occs, ws, lanes) { Layout.week(occs, ws, lanes) }
-                Box(Modifier.fillMaxWidth().height(rowH)) {
+                val layout = remember(occs, ws, fit) {
+                    if (dotsOnly) null else {
+                        val l = Layout.week(occs, ws, fit.coerceAtMost(8))
+                        // 넘치면 마지막 줄을 '+N' 자리로 비운다
+                        if (fit > 1 && l.more.any { it > 0 }) Layout.week(occs, ws, fit.coerceAtMost(8) - 1) else l
+                    }
+                }
+                val lanes = if (layout == null) 0 else if (layout.more.any { it > 0 } && fit > 1) fit - 1 else fit
+                Box(Modifier.fillMaxWidth().height(rowH).clipToBounds()) {
                     Divider()
                     Row(Modifier.fillMaxSize()) {
                         for (c in 0 until 7) {
@@ -216,20 +253,21 @@ private fun MonthGrid(
                             val left = todos.count { !it.done }
                             val has = (byDate[date] ?: 0) > 0 || todos.isNotEmpty()
                             val isToday = date == today
-                            val isSel = date == Nav.selected && !isToday
+                            val isSel = date == Nav.selected
                             Box(
                                 Modifier.weight(1f).fillMaxSize()
-                                    .clickable(role = Role.Button) { onDay(date, has || date == Nav.selected) }
+                                    .background(if (isSel && !isToday) p.soft else androidx.compose.ui.graphics.Color.Transparent)
+                                    .clickable(role = Role.Button) { onDay(date, has) }
                                     .semantics { contentDescription = Dates.formatDay(date) + if (has) ", 일정 있음" else "" },
                             ) {
                                 Box(
-                                    Modifier.align(Alignment.TopCenter).padding(top = 3.dp).size(27.dp).clip(CircleShape)
-                                        .background(if (isToday) p.ink else if (isSel) p.soft else androidx.compose.ui.graphics.Color.Transparent),
+                                    Modifier.align(Alignment.TopCenter).padding(top = 3.dp).size(24.dp).clip(CircleShape)
+                                        .background(if (isToday) p.ink else androidx.compose.ui.graphics.Color.Transparent),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
                                         "${LocalDate.parse(date).dayOfMonth}",
-                                        style = T.num(15.sp, if (isToday) FontWeight.ExtraBold else FontWeight.SemiBold),
+                                        style = T.num(14.sp, if (isToday) FontWeight.ExtraBold else FontWeight.SemiBold),
                                         color = when {
                                             isToday -> p.onInk
                                             !inMonth -> p.faint
@@ -244,35 +282,48 @@ private fun MonthGrid(
                                         if (left > 0) Text("$left", style = T.num(9.sp, FontWeight.Bold))
                                     }
                                 }
+                                if (dotsOnly) {
+                                    val cats = dotsByDate[date].orEmpty()
+                                    if (cats.isNotEmpty()) Row(
+                                        Modifier.align(Alignment.TopCenter).padding(top = 30.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        for (cid in cats.take(4)) Box(Modifier.size(5.dp).clip(CircleShape).background(categoryColor(s.categories[cid]?.color, p.dark)))
+                                    }
+                                }
                             }
                         }
                     }
-                    // 막대: 이름 + 아래 색 막대
-                    for (b in layout.bars) {
-                        val cat = s.categories[b.occ.event.categoryId]
-                        val color = categoryColor(cat?.color, p.dark)
-                        BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            val colW = maxWidth / 7
-                            Column(
-                                Modifier.offset(x = colW * b.col + 3.dp, y = 32.dp + 17.dp * b.lane).width(colW * b.span - 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                    // 막대: 옅은 카테고리 색 바탕 + 왼쪽 진한 선 + 제목
+                    if (layout != null) BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val colW = maxWidth / 7
+                        for (b in layout.bars) {
+                            val cat = s.categories[b.occ.event.categoryId]
+                            val color = categoryColor(cat?.color, p.dark)
+                            val shape = RoundedCornerShape(
+                                topStart = if (b.contLeft) 0.dp else 3.dp, bottomStart = if (b.contLeft) 0.dp else 3.dp,
+                                topEnd = if (b.contRight) 0.dp else 3.dp, bottomEnd = if (b.contRight) 0.dp else 3.dp,
+                            )
+                            Row(
+                                Modifier.offset(x = colW * b.col + (if (b.contLeft) 0.dp else 2.dp), y = BAR_TOP + BAR_PITCH * b.lane)
+                                    .width(colW * b.span - (if (b.contLeft) 0.dp else 2.dp) - (if (b.contRight) 0.dp else 2.dp))
+                                    .height(BAR_H).clip(shape).background(color.copy(alpha = if (p.dark) 0.34f else 0.20f)),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                if (!b.contLeft) Box(Modifier.width(2.5.dp).fillMaxHeight().background(color))
                                 Text(
-                                    if (b.contLeft) "" else b.occ.event.title,
+                                    b.occ.event.title,
                                     style = T.sans(10.5.sp, FontWeight.Medium).copy(lineHeight = 12.sp),
                                     maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+                                    modifier = Modifier.padding(start = 3.dp, end = 1.dp),
                                 )
-                                Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(color))
                             }
                         }
-                    }
-                    // 줄이 모자라 못 보여 준 수
-                    BoxWithConstraints(Modifier.fillMaxSize()) {
-                        val colW = maxWidth / 7
+                        // 줄이 모자라 못 보여 준 수
                         layout.more.forEachIndexed { c, n ->
                             if (n > 0) Text(
                                 "+$n", style = T.num(10.sp, FontWeight.Bold), color = p.muted,
-                                modifier = Modifier.offset(x = colW * c + 4.dp, y = 32.dp + 17.dp * lanes),
+                                modifier = Modifier.offset(x = colW * c + 5.dp, y = BAR_TOP + BAR_PITCH * lanes + 1.dp),
                             )
                         }
                     }
@@ -283,7 +334,7 @@ private fun MonthGrid(
 }
 
 @Composable
-private fun DayPanel(date: String, today: String, calEvents: List<CalEvent>, todoLists: List<CalEvent>, s: Snapshot, modifier: Modifier) {
+private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, todoLists: List<CalEvent>, s: Snapshot, modifier: Modifier) {
     val p = LocalPalette.current
     val occs = remember(calEvents, date) { Recurrence.onDay(Recurrence.expandAll(calEvents, date, date), date) }
     val lists = todoLists.filter { it.startDate == date }
@@ -291,19 +342,49 @@ private fun DayPanel(date: String, today: String, calEvents: List<CalEvent>, tod
     val holiday = Holidays.name(date)
     val commentsBy = remember(s.comments) { s.comments.values.groupingBy { it.eventId }.eachCount() }
     var adding by remember(date) { mutableStateOf("") }
-    LazyColumn(modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 16.dp)) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${LocalDate.parse(date).dayOfMonth}", style = T.num(22.sp, FontWeight.ExtraBold, (-0.02).em))
-                Text(Dates.WEEKDAYS_LONG[Dates.weekday(date)], style = T.sans(15.sp, FontWeight.Bold))
+    var drag by remember { mutableStateOf(0f) }
+    val open = Nav.sheetOpen
+    val summary = when {
+        occs.isEmpty() && items.isEmpty() -> "일정이 없어요"
+        occs.isEmpty() -> "할 일 ${items.count { !it.second.done }}개"
+        occs.size == 1 -> occs[0].event.title
+        else -> "${occs[0].event.title} 외 ${occs.size - 1}개"
+    }
+    Column(
+        modifier.clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(p.bg)
+            .border(1.dp, p.line, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)),
+    ) {
+        // 손잡이 + 날짜 한 줄: 누르거나 위로 끌면 펼치고, 아래로 끌면 접는다
+        Column(
+            Modifier.fillMaxWidth()
+                .draggable(
+                    rememberDraggableState { drag += it },
+                    Orientation.Vertical,
+                    onDragStarted = { drag = 0f },
+                    onDragStopped = { if (drag < -30f) Nav.sheetOpen = true else if (drag > 30f) Nav.sheetOpen = false },
+                )
+                .clickable(onClickLabel = if (open) "접기" else "펼치기") { Nav.sheetOpen = !open },
+        ) {
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp).size(32.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(p.line))
+            Row(
+                Modifier.fillMaxWidth().height(44.dp).padding(start = 20.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("${LocalDate.parse(date).dayOfMonth}", style = T.num(20.sp, FontWeight.ExtraBold, (-0.02).em))
+                Text(Dates.WEEKDAYS_LONG[Dates.weekday(date)], style = T.sans(14.sp, FontWeight.Bold))
                 if (date == today) Text(
                     "오늘", style = T.sans(11.sp, FontWeight.Bold), color = p.onInk,
-                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(p.ink).padding(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(p.ink).padding(horizontal = 7.dp, vertical = 1.dp),
                 )
-                if (holiday != null) Text(holiday, style = T.sans(12.sp, FontWeight.Medium), color = p.red, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (holiday != null) Text(holiday, style = T.sans(12.sp, FontWeight.Medium), color = p.red, maxLines = 1)
+                Text(
+                    if (open) "" else summary, style = T.sans(13.sp), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 4.dp),
+                )
+                IconBtn(Ic.plus, "이 날 일정 추가", size = 20.dp) { Nav.push(Screen.Editor(date = date)) }
             }
-            Spacer(Modifier.height(6.dp))
         }
+        if (open) LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 16.dp)) {
         if (occs.isEmpty() && items.isEmpty()) {
             item {
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -347,6 +428,7 @@ private fun DayPanel(date: String, today: String, calEvents: List<CalEvent>, tod
                     }
                 }
             }
+        }
         }
     }
 }

@@ -28,6 +28,8 @@ object Nav {
     var selected by mutableStateOf(Dates.today())
     /** 달력이 보여 줄 달 (그 달의 아무 날) */
     var jumpTo by mutableStateOf<String?>(null)
+    /** 아래 하루 일정 시트를 펼쳤는지 (평소엔 한 줄로 접혀 달력이 화면을 채운다) */
+    var sheetOpen by mutableStateOf(false)
 
     fun push(s: Screen) {
         stack.add(s)
@@ -51,6 +53,7 @@ object Nav {
         if (date != null) {
             selected = date
             jumpTo = date
+            sheetOpen = true
         }
     }
 
