@@ -11,6 +11,7 @@
   },
   "license": "UNLICENSED",
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@capacitor/core": "9.1.0",
     "@capacitor/push-notifications": "9.0.2",
     "@hyunbinseo/holidays-kr": "^5.2027.2",
