@@ -159,7 +159,7 @@ fun EventScreen(screen: Screen.Event) {
                 if (comments.isEmpty()) Text("이 일정에 대해 이야기해 보세요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 24.dp))
             }
             items(comments, key = { it.id }) { c ->
-                Bubble(c, mine = c.authorId == s.userId, name = c.authorName ?: s.nameOf(c.authorId), onLong = { picking = c }, onReact = { Repo.toggleReaction(c.id, it) })
+                Bubble(c, mine = c.authorId == s.userId, name = c.authorName ?: s.nameOf(c.authorId), photo = s.avatarOf(c.authorId), onLong = { picking = c }, onReact = { Repo.toggleReaction(c.id, it) })
             }
         }
         // 보내기
@@ -218,7 +218,7 @@ private fun DetailRow(icon: androidx.compose.ui.graphics.vector.ImageVector, con
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(c: Comment, mine: Boolean, name: String, onLong: () -> Unit, onReact: (String) -> Unit) {
+private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = null, onLong: () -> Unit, onReact: (String) -> Unit) {
     val p = LocalPalette.current
     val shape = if (mine) RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp) else RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
     val grouped = c.reactions.groupBy { it.emoji }
@@ -227,7 +227,7 @@ private fun Bubble(c: Comment, mine: Boolean, name: String, onLong: () -> Unit, 
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom,
     ) {
-        if (!mine) { Avatar(name, filled = false, size = 28.dp); Spacer(Modifier.width(8.dp)) }
+        if (!mine) { Avatar(name, filled = false, size = 28.dp, photo = photo); Spacer(Modifier.width(8.dp)) }
         Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
             Text(
                 c.body,

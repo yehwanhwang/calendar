@@ -87,3 +87,13 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 서버: `uploadPhoto`(base64 두 벌 → 드라이브 파일 id `{f, t}`) → `saveDiary`. `photos`(id 최대 12개, 일기에 붙은 사진만)로 base64 를 받아 Cache Storage `couple-photos-v1` 에 넣어 둔다. 지우거나 뺀 사진은 드라이브 휴지통으로.
 - 드라이브 접근은 `gas-entry.js` 의 `drivePhotos`(Drive REST v3 + `ScriptApp.getOAuthToken()`, 권한 `drive.file`). 폴더 id 는 스크립트 속성 `PHOTO_FOLDER`(setup 이 만든다). 테스트는 `server/test/fake-gas.js` 의 `fakeDrive`, dev-server 는 메모리.
 - 원드라이브는 개인 계정 앱 등록이 막혀(Azure 계정 필요) 쓰지 않기로 했다.
+
+## 네이티브 앱 (native-app/, 2026-12-11~, PR 6)
+
+- Kotlin + Jetpack Compose 로 새로 만든 앱. 디자인은 '흑백 에디토리얼'(시안 https://claude.ai/artifact/U5szZfeTEnb5ef5mctgBxc). 서버·데이터는 그대로 쓴다.
+- 패키지 `com.vizney.calendar`·서명 키가 기존 앱과 같아 깔린 앱 위에 업데이트된다. 카카오 키 해시도 같다.
+- `.github/workflows/native-app.yml`: `native-app/**` 가 바뀌면 어느 브랜치든 단위 테스트 → APK·AAB → prerelease `native-N` 에 `calendar-native.apk`/`.aab`. 빌드 기록은 `ci-logs-native` 브랜치.
+- 이 작업 환경에서는 안드로이드 SDK 를 받을 수 없어(dl.google.com 막힘) 빌드는 CI 로만 확인한다.
+- 공휴일·음력 자료: `cd source && node ../native-app/tools/gen-data.mjs`.
+- 달력: 아래 하루 일정은 접힌 한 줄 시트(같은 날 다시 누르기·위로 끌기로 펼침). 일정은 옅은 카테고리색 바탕 막대. 일정 복사는 달력에서 여러 날 골라 한 번에.
+- 프로필 사진: `uploadPhoto` 로 올린 `{f, t}` 를 서버 `saveAvatar` 로 members 에 `avatar` 로 붙인다(바꾸거나 빼면 옛 파일은 휴지통). `photos` 는 일기 사진과 프로필 사진만 꺼내 준다. 웹은 아직 이름 첫 글자만.

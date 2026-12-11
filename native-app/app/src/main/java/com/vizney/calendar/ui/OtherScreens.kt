@@ -5,6 +5,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.material3.CircularProgressIndicator
+import com.vizney.calendar.data.Photos
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -110,7 +113,7 @@ fun ActivityScreen() {
                 }.padding(horizontal = 20.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top,
             ) {
-                Avatar(s.nameOf(a.actorId), filled = mine, size = 36.dp)
+                Avatar(s.nameOf(a.actorId), filled = mine, size = 36.dp, photo = s.avatarOf(a.actorId))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("$name ${Labels.ACTIVITY[a.kind] ?: ""}", style = T.sans(14.sp, FontWeight.Medium), color = p.muted)
                     if (a.title.isNotBlank()) Text(a.title, style = T.bodyBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -194,13 +197,14 @@ fun MemoEditScreen(screen: Screen.MemoEdit) {
 // ---- 설정 ----
 
 @Composable
-private fun SettingRow(icon: ImageVector?, title: String, sub: String? = null, danger: Boolean = false, trailing: (@Composable () -> Unit)? = null, onClick: (() -> Unit)? = null) {
+private fun SettingRow(icon: ImageVector?, title: String, sub: String? = null, danger: Boolean = false, lead: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null, onClick: (() -> Unit)? = null) {
     val p = LocalPalette.current
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         if (icon != null) Icon(icon, null, tint = if (danger) p.red else p.ink, modifier = Modifier.size(20.dp))
+        lead?.invoke()
         Column(Modifier.weight(1f)) {
             Text(title, style = T.body, color = if (danger) p.red else p.ink)
             if (sub != null) Text(sub, style = T.small, color = p.muted)
@@ -218,6 +222,27 @@ fun SettingsScreen() {
     val s = snap ?: return
     val me = s.me
     var confirmLogout by remember { mutableStateOf(false) }
+    var avatarBusy by remember { mutableStateOf(false) }
+    var avatarMenu by remember { mutableStateOf(false) }
+    val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            avatarBusy = true
+            try {
+                val prep = Photos.prepareAvatar(context, uri) ?: run { Repo.emitError("사진을 읽지 못했어요."); return@launch }
+                val (f, t) = Repo.uploadPhoto(Photos.b64(prep.first), Photos.b64(prep.second), Dates.today())
+                Photos.remember(f, prep.first)
+                Photos.remember(t, prep.second)
+                Repo.saveAvatar(com.vizney.calendar.domain.Avatar(f, t))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Repo.emitError((e.message ?: "사진을 올리지 못했어요.") + " 다시 해 주세요.")
+            } finally {
+                avatarBusy = false
+            }
+        }
+    }
+    fun choosePhoto() = pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) { Push.register(); Repo.emitError("알림을 켰어요.") } else Repo.emitError("폰 설정 → 앱 → 부부 캘린더 → 알림에서 켤 수 있어요.")
     }
@@ -226,7 +251,21 @@ fun SettingsScreen() {
         TopBar({ Nav.pop() }, title = "설정")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Avatar(me?.name ?: "나", filled = true, size = 52.dp)
+                Box(
+                    Modifier.size(60.dp).clip(CircleShape).clickable(onClickLabel = "프로필 사진 바꾸기", enabled = !avatarBusy) {
+                        if (me?.avatar != null) avatarMenu = true else choosePhoto()
+                    },
+                ) {
+                    Avatar(me?.name ?: "나", filled = true, size = 60.dp, photo = me?.avatar?.t)
+                    if (avatarBusy) Box(Modifier.matchParentSize().background(p.bg.copy(alpha = 0.6f)), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = p.ink, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                    }
+                    // 사진 바꾸기 표시
+                    Box(
+                        Modifier.align(Alignment.BottomEnd).size(22.dp).clip(CircleShape).background(p.bg).padding(2.dp).clip(CircleShape).background(p.ink),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Ic.photo, null, tint = p.onInk, modifier = Modifier.size(11.dp)) }
+                }
                 Column(Modifier.weight(1f)) {
                     Text(me?.name ?: "", style = T.sans(20.sp, FontWeight.ExtraBold))
                     Text((Labels.WHO[me?.role] ?: "") + (s.partner?.let { " · 함께 쓰는 사람: ${it.name}" } ?: " · 상대를 기다리고 있어요"), style = T.small, color = p.muted)
@@ -237,6 +276,10 @@ fun SettingsScreen() {
             for (c in s.sortedCategories) {
                 SettingRow(
                     null, c.name,
+                    lead = {
+                        // 카테고리 색을 바로 보이게: 동그란 색 점
+                        Box(Modifier.size(20.dp).clip(CircleShape).background(categoryColor(c.color, p.dark)))
+                    },
                     sub = listOfNotNull(Labels.WHO[c.owner], if (c.isTodo) "할 일 목록" else null, if (!c.notify) "알림 끔" else null, if (c.id in s.hidden) "내 달력에서 가림" else null).joinToString(" · "),
                     trailing = { Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(18.dp)) },
                 ) { Nav.push(Screen.CategoryEdit(c.id)) }
@@ -251,6 +294,23 @@ fun SettingsScreen() {
             SettingRow(Ic.logout, "로그아웃", danger = true) { confirmLogout = true }
             Text("부부 캘린더 ${BuildConfig.VERSION_NAME}", style = T.small, color = p.muted, modifier = Modifier.padding(20.dp))
         }
+    }
+    if (avatarMenu) {
+        AlertDialog(
+            onDismissRequest = { avatarMenu = false }, containerColor = p.bg,
+            title = { Text("프로필 사진", style = T.sans(18.sp, FontWeight.Bold)) },
+            text = { Text("새 사진으로 바꾸거나 사진을 뺄 수 있어요.", style = T.body, color = p.muted) },
+            confirmButton = { TextButton({ avatarMenu = false; choosePhoto() }) { Text("사진 바꾸기", style = T.label, color = p.ink) } },
+            dismissButton = {
+                TextButton({
+                    avatarMenu = false
+                    scope.launch {
+                        avatarBusy = true
+                        try { Repo.saveAvatar(null) } catch (e: com.vizney.calendar.data.ApiError) { Repo.emitError(e.message ?: "") } finally { avatarBusy = false }
+                    }
+                }) { Text("사진 빼기", style = T.label, color = p.red) }
+            },
+        )
     }
     if (confirmLogout) {
         AlertDialog(

@@ -94,8 +94,13 @@ fun ColorBar(color: Color, w: Dp, h: Dp) {
 
 /** 이름 첫 글자 동그라미 (나는 검정, 상대는 테두리) */
 @Composable
-fun Avatar(name: String, filled: Boolean, size: Dp = 34.dp) {
+fun Avatar(name: String, filled: Boolean, size: Dp = 34.dp, photo: String? = null) {
     val p = LocalPalette.current
+    if (photo != null) {
+        // 프로필 사진이 있으면 동그랗게
+        com.vizney.calendar.ui.DriveImage(photo, Modifier.size(size).clip(CircleShape))
+        return
+    }
     Box(
         Modifier.size(size).clip(CircleShape)
             .then(if (filled) Modifier.background(p.ink) else Modifier.border(1.5.dp, p.ink, CircleShape)),

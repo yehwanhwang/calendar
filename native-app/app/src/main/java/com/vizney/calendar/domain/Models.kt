@@ -116,7 +116,12 @@ data class Member(
     val role: String,
     val name: String = "",
     val prefs: MemberPrefs = MemberPrefs(),
+    /** 프로필 사진(드라이브 파일 id: 큰 것 f, 작은 것 t) */
+    val avatar: Avatar? = null,
 )
+
+@Serializable
+data class Avatar(val f: String, val t: String)
 
 @Serializable
 data class Activity(

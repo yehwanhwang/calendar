@@ -3910,6 +3910,22 @@ var CoupleCal = (() => {
         store.put("members", me.userId, saved, `${me.role} ${me.name}`);
         return saved;
       }),
+      /** 프로필 사진: uploadPhoto 로 올린 {f, t} 를 내 정보에 붙인다. null 이면 뺀다. 바뀐 옛 사진은 드라이브 휴지통으로. */
+      saveAvatar: (p, token) => {
+        let gone = [];
+        const out = write(token, (me) => {
+          const a = p.avatar ? { f: fileId(p.avatar.f), t: fileId(p.avatar.t) } : null;
+          const prev = me.avatar;
+          const saved = { ...me };
+          if (a) saved.avatar = a;
+          else delete saved.avatar;
+          if (prev && prev.f !== a?.f) gone = [prev.f, prev.t];
+          store.put("members", me.userId, saved, `${me.role} ${me.name}`);
+          return saved;
+        });
+        if (gone.length && env2.photos) env2.photos.trash(gone);
+        return out;
+      },
       savePush: (p, token) => write(token, (me) => {
         const s = p.subscription;
         if (s && isStr(s.fcmToken, 4096) && s.fcmToken.length > 20) {
@@ -3940,6 +3956,7 @@ var CoupleCal = (() => {
         const ids = Array.isArray(p.ids) ? p.ids.slice(0, 12).map(fileId) : fail("bad_input:ids");
         const known = /* @__PURE__ */ new Set();
         for (const r of live("diary")) for (const x of r.data.photos) known.add(x.f).add(x.t);
+        for (const r of live("members")) if (r.data.avatar) known.add(r.data.avatar.f).add(r.data.avatar.t);
         const want = ids.filter((x) => known.has(x));
         return want.length ? env2.photos.read(want) : {};
       },

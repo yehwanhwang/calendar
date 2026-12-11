@@ -146,7 +146,7 @@ private fun PostCard(post: DiaryPost, s: Snapshot, full: Boolean, onPhoto: (Int)
     var confirmDelete by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Avatar(author, filled = mine)
+            Avatar(author, filled = mine, photo = s.avatarOf(post.createdBy))
             Column(Modifier.weight(1f)) {
                 Text(author, style = T.sans(14.sp, FontWeight.Bold))
                 Text(Dates.formatDayLong(post.date), style = T.small, color = p.muted)
@@ -193,7 +193,7 @@ private fun PostCard(post: DiaryPost, s: Snapshot, full: Boolean, onPhoto: (Int)
             for (c in shown) {
                 if (full) {
                     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
-                        Avatar(s.nameOf(c.authorId), filled = c.authorId == s.userId, size = 26.dp)
+                        Avatar(s.nameOf(c.authorId), filled = c.authorId == s.userId, size = 26.dp, photo = s.avatarOf(c.authorId))
                         Column(Modifier.weight(1f)) {
                             NameLine(s.nameOf(c.authorId), c.body)
                             Text(Dates.ago(c.createdAt), style = T.sans(11.sp), color = p.muted)

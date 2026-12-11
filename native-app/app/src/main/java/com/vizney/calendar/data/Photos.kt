@@ -119,6 +119,29 @@ object Photos {
         }.getOrNull()
     }
 
+    /** 프로필 사진: 가운데를 정사각형으로 잘라 640px(f)·200px(t) */
+    suspend fun prepareAvatar(context: Context, uri: Uri): Pair<ByteArray, ByteArray>? = withContext(Dispatchers.IO) {
+        runCatching {
+            val src: Bitmap = if (Build.VERSION.SDK_INT >= 28) {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
+                    val short = minOf(info.size.width, info.size.height)
+                    if (short > 1280) {
+                        val s = 1280f / short
+                        d.setTargetSize((info.size.width * s).roundToInt(), (info.size.height * s).roundToInt())
+                    }
+                    d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                }
+            } else {
+                context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it) }
+            }
+            val side = minOf(src.width, src.height)
+            val sq = Bitmap.createBitmap(src, (src.width - side) / 2, (src.height - side) / 2, side, side)
+            val big = if (side > 640) Bitmap.createScaledBitmap(sq, 640, 640, true) else sq
+            val small = Bitmap.createScaledBitmap(sq, 200, 200, true)
+            jpeg(big, 88) to jpeg(small, 85)
+        }.getOrNull()
+    }
+
     private fun scaled(b: Bitmap, longSide: Int): Bitmap {
         val long = max(b.width, b.height)
         if (long <= longSide) return b

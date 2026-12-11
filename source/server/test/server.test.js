@@ -237,6 +237,29 @@ describe('Apps Script 서버 (Code.gs 를 그대로 돌림)', () => {
     expect(g.drive.files.get(up2.t).trashed).toBe(true);
   });
 
+  it('프로필 사진: 올려서 붙이면 둘 다 보고, 바꾸거나 빼면 옛 사진은 휴지통으로', () => {
+    const g = setupGas();
+    const a = g.login(1);
+    const b = g.login(2);
+    g.call({ fn: 'join', token: a, p: { role: 'husband', name: '예환' } });
+    g.call({ fn: 'join', token: b, p: { role: 'wife', name: '아내' } });
+    const jpeg = (n) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.randomBytes(n)]).toString('base64');
+    const thumb = jpeg(200);
+    const up = g.call({ fn: 'uploadPhoto', token: a, p: { full: jpeg(400), thumb } }).data;
+    expect(g.call({ fn: 'saveAvatar', token: a, p: { avatar: up } }).data.avatar).toEqual(up);
+    expect(g.call({ fn: 'photos', token: b, p: { ids: [up.t] } }).data).toEqual({ [up.t]: thumb });
+    const me = g.call({ fn: 'sync', token: b, p: {} }).data.changes.members.find((m) => m.userId === 'k1001');
+    expect(me.avatar).toEqual(up);
+    // 다른 설정을 저장해도 사진은 그대로
+    expect(g.call({ fn: 'savePrefs', token: a, p: { prefs: { hidden: [] } } }).data.avatar).toEqual(up);
+    const up2 = g.call({ fn: 'uploadPhoto', token: a, p: { full: jpeg(400), thumb: jpeg(200) } }).data;
+    g.call({ fn: 'saveAvatar', token: a, p: { avatar: up2 } });
+    expect(g.drive.files.get(up.f).trashed).toBe(true);
+    expect(g.call({ fn: 'saveAvatar', token: a, p: { avatar: null } }).data.avatar).toBeUndefined();
+    expect(g.drive.files.get(up2.t).trashed).toBe(true);
+    expect(g.call({ fn: 'saveAvatar', token: a, p: { avatar: { f: 'x', t: 'y' } } }).error).toBe('bad_input:photo');
+  });
+
   it('카테고리 지우면 일정은 옮겨지고, 할 일 목록은 하나만', () => {
     const g = setupGas();
     const a = g.login(1);

@@ -67,6 +67,8 @@ data class Snapshot(
     val partner: Member? get() = members.values.firstOrNull { it.userId != userId }
     fun nameOf(id: String?): String = members[id]?.name?.ifBlank { null } ?: members[id]?.role?.let { if (it == "husband") "남편" else "아내" } ?: "알 수 없음"
     fun roleOf(id: String?): String? = members[id]?.role
+    /** 프로필 사진 작은 것의 드라이브 id (없으면 null) */
+    fun avatarOf(id: String?): String? = members[id]?.avatar?.t
     val sortedCategories get() = categories.values.sortedBy { it.sort }
     val todoCategory: Category? get() = categories.values.firstOrNull { it.isTodo }
     val canWriteTodo: Boolean get() = todoCategory?.let { c -> me?.let { c.owner == "both" || c.owner == it.role } } ?: false
@@ -431,6 +433,16 @@ object Repo {
         val uid = myId ?: return
         edit { s -> s.members[uid]?.let { s.copy(members = s.members + (uid to it.copy(prefs = prefs))) } ?: s }
         send(listOf("members:$uid"), "savePrefs", buildJsonObject { put("prefs", enc(MemberPrefs.serializer(), prefs)) })
+    }
+
+    /** 프로필 사진을 고른 사진으로 바꾼다(올리기까지 기다림). null 이면 뺀다. */
+    suspend fun saveAvatar(avatar: com.vizney.calendar.domain.Avatar?) {
+        val uid = myId ?: return
+        val saved = json.decodeFromJsonElement(
+            Member.serializer(),
+            rpc("saveAvatar", buildJsonObject { put("avatar", if (avatar == null) kotlinx.serialization.json.JsonNull else enc(com.vizney.calendar.domain.Avatar.serializer(), avatar)) }),
+        )
+        edit { s -> s.copy(members = s.members + (uid to saved)) }
     }
 
     fun markActivitySeen() {
