@@ -10,6 +10,7 @@ import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.DiaryComment
 import com.vizney.calendar.domain.DiaryPhoto
 import com.vizney.calendar.domain.DiaryPost
+import com.vizney.calendar.domain.Lunar
 import com.vizney.calendar.domain.Member
 import com.vizney.calendar.domain.MemberPrefs
 import com.vizney.calendar.domain.Memo
@@ -337,6 +338,23 @@ object Repo {
             edit { it.copy(events = it.events + (saved.id to saved)) }
         }
         return local
+    }
+
+    /** 일정을 고른 날들에 그대로 복사한다(시간·카테고리·메모·준비물 그대로, 준비물 체크는 풀고 새 id) */
+    fun copyEventTo(srcId: String, dates: List<String>): Int {
+        val src = _data.value?.events?.get(srcId) ?: return 0
+        val span = Dates.diffDays(src.endDate, src.startDate)
+        for (d in dates.distinct().sorted()) {
+            saveEvent(
+                Lunar.withLunar(src.copy(
+                    id = Dates.newId(), startDate = d, endDate = Dates.addDays(d, span),
+                    checklist = src.checklist.map { it.copy(id = Dates.newId(), done = false, doneBy = null) },
+                    lunarMonth = null, lunarDay = null, lunarLeap = false,
+                    sourceUid = null, createdBy = null, createdAt = "", updatedBy = null, updatedAt = "",
+                )),
+            )
+        }
+        return dates.distinct().size
     }
 
     fun deleteEvent(id: String) {

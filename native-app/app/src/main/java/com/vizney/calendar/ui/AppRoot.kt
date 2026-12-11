@@ -246,7 +246,7 @@ private fun Home() {
                 Tab.Memo -> MemoScreen()
             }
         }
-        BottomNav(unseen)
+        if (Nav.copyFrom == null || Nav.tab != Tab.Calendar) BottomNav(unseen)
     }
 }
 

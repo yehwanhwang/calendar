@@ -97,7 +97,7 @@ fun EventScreen(screen: Screen.Event) {
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         TopBar({ Nav.pop() }) {
-            Pill("복사") { Nav.push(Screen.Editor(copyOf = e.id, date = occ.date)) }
+            Pill("복사") { Nav.startCopy(e.id, occ.date) }
             Pill("편집", filled = true) { Nav.push(Screen.Editor(id = e.id, date = occ.date)) }
             Spacer(Modifier.width(6.dp))
         }

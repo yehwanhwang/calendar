@@ -30,6 +30,24 @@ object Nav {
     var jumpTo by mutableStateOf<String?>(null)
     /** 아래 하루 일정 시트를 펼쳤는지 (평소엔 한 줄로 접혀 달력이 화면을 채운다) */
     var sheetOpen by mutableStateOf(false)
+    /** 일정 복사 중: 이 일정을 달력에서 고른 날들(copyPicks)로 */
+    var copyFrom by mutableStateOf<String?>(null)
+    val copyPicks = mutableStateListOf<String>()
+
+    fun startCopy(eventId: String, fromDate: String) {
+        copyPicks.clear()
+        copyFrom = eventId
+        stack.clear()
+        tab = Tab.Calendar
+        sheetOpen = false
+        selected = fromDate
+        jumpTo = fromDate
+    }
+
+    fun endCopy() {
+        copyFrom = null
+        copyPicks.clear()
+    }
 
     fun push(s: Screen) {
         stack.add(s)

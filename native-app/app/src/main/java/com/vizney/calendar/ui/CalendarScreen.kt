@@ -1,6 +1,7 @@
 package com.vizney.calendar.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -122,7 +123,16 @@ fun CalendarScreen() {
     val anniversaries = remember(s.events, today) { Anniversaries.upcoming(s.events.values, today) }
     var showFilter by remember { mutableStateOf(false) }
 
+    val copying = Nav.copyFrom?.let { s.events[it] }
+    LaunchedEffect(Nav.copyFrom, copying) { if (Nav.copyFrom != null && copying == null) Nav.endCopy() } // 그새 지워진 일정
+
     fun openDay(date: String, hasItems: Boolean) {
+        if (copying != null) {
+            // 복사할 날 고르기: 누를 때마다 넣고 빼기
+            if (date in Nav.copyPicks) Nav.copyPicks.remove(date) else Nav.copyPicks.add(date)
+            if (YearMonth.from(LocalDate.parse(date)) != month) scope.launch { pager.animateScrollToPage(pageOf(date)) }
+            return
+        }
         when {
             // 빈 날: 바로 그 날짜로 일정 만들기
             !hasItems && date != Nav.selected -> { Nav.selected = date; Nav.push(Screen.Editor(date = date)) }
@@ -134,9 +144,21 @@ fun CalendarScreen() {
     }
     fun goToday() { Nav.selected = today; scope.launch { pager.animateScrollToPage(pageOf(today)) } }
 
-    BackHandler(enabled = Nav.sheetOpen && Nav.stack.isEmpty()) { Nav.sheetOpen = false }
+    BackHandler(enabled = Nav.sheetOpen && Nav.stack.isEmpty() && copying == null) { Nav.sheetOpen = false }
+    BackHandler(enabled = copying != null && Nav.stack.isEmpty()) { Nav.endCopy() }
 
     Column(Modifier.fillMaxSize()) {
+        if (copying != null) Row(
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBtn(Ic.close, "복사 그만두기") { Nav.endCopy() }
+            Column(Modifier.weight(1f)) {
+                Text("‘${copying.title.ifBlank { "제목 없음" }}’ 복사", style = T.sans(17.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("옮길 날을 모두 눌러 주세요. 다시 누르면 빠져요.", style = T.small, color = p.muted, maxLines = 1)
+            }
+            Text("${month.monthValue}월", style = T.num(20.sp, FontWeight.ExtraBold))
+        } else
         // 머리 한 줄: 12월 (2026) · D-day · 오늘 · 검색 · 카테고리 · 설정
         Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
@@ -182,6 +204,7 @@ fun CalendarScreen() {
                 HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1) { page ->
                     MonthGrid(monthOf(page), calEvents, todoLists, s, today, ::openDay)
                 }
+                if (copying != null) CopyBar(copying) else
                 DaySheet(Nav.selected, today, calEvents, todoLists, s, Modifier.fillMaxWidth().height(sheetH))
             }
         }
@@ -253,10 +276,12 @@ private fun MonthGrid(
                             val left = todos.count { !it.done }
                             val has = (byDate[date] ?: 0) > 0 || todos.isNotEmpty()
                             val isToday = date == today
-                            val isSel = date == Nav.selected
+                            val picked = Nav.copyFrom != null && date in Nav.copyPicks
+                            val isSel = date == Nav.selected && Nav.copyFrom == null
                             Box(
                                 Modifier.weight(1f).fillMaxSize()
                                     .background(if (isSel && !isToday) p.soft else androidx.compose.ui.graphics.Color.Transparent)
+                                    .then(if (picked) Modifier.padding(1.dp).border(2.dp, p.ink, RoundedCornerShape(6.dp)) else Modifier)
                                     .clickable(role = Role.Button) { onDay(date, has) }
                                     .semantics { contentDescription = Dates.formatDay(date) + if (has) ", 일정 있음" else "" },
                             ) {
@@ -276,6 +301,10 @@ private fun MonthGrid(
                                         },
                                     )
                                 }
+                                if (picked) Box(
+                                    Modifier.align(Alignment.BottomEnd).padding(4.dp).size(16.dp).clip(CircleShape).background(p.ink),
+                                    contentAlignment = Alignment.Center,
+                                ) { Icon(Ic.check, "고름", tint = p.onInk, modifier = Modifier.size(11.dp)) }
                                 if (todos.isNotEmpty()) {
                                     Row(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Icon(Ic.check, null, tint = if (left == 0) p.faint else p.ink, modifier = Modifier.size(9.dp))
@@ -329,6 +358,32 @@ private fun MonthGrid(
                     }
                 }
             }
+        }
+    }
+}
+
+/** 복사 중 아래 막대: 고른 날 수 + 복사하기 */
+@Composable
+private fun CopyBar(src: CalEvent) {
+    val p = LocalPalette.current
+    val n = Nav.copyPicks.size
+    Row(
+        Modifier.fillMaxWidth().background(p.bg).navigationBarsPadding().padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(if (n == 0) "고른 날이 없어요" else "${n}일 골랐어요", style = T.bodyBold)
+            if (n > 0) Text(
+                Nav.copyPicks.sorted().joinToString(", ") { val d = LocalDate.parse(it); "${d.monthValue}/${d.dayOfMonth}" },
+                style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        BigButton("복사하기", enabled = n > 0) {
+            val dates = Nav.copyPicks.toList()
+            val done = Repo.copyEventTo(src.id, dates)
+            Nav.endCopy()
+            dates.minOrNull()?.let { Nav.selected = it }
+            Repo.emitError("${done}일에 복사했어요.")
         }
     }
 }
