@@ -363,7 +363,9 @@ export const localRepo: Repo = {
   async leaveCouple() {
     resetDemo();
   },
-  async restoreCouple() {},
+  async restoreCouple() {
+    return true;
+  },
   async exportData() {
     return load();
   },

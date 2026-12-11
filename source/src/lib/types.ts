@@ -155,6 +155,10 @@ export interface CoupleEnded {
   endedAt: string;
   purgeAt: string;
   byMe: boolean;
+  /** 아직 되돌릴 수 있는지 */
+  restorable?: boolean;
+  /** 짝이 먼저 되돌려 기다리고 있는지(누르면 바로 다시 함께) */
+  partnerRestored?: boolean;
 }
 
 /** 지금 커플 상태 */

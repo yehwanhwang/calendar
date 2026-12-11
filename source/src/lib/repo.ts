@@ -35,7 +35,8 @@ export interface Repo {
   newInviteCode(): Promise<CoupleInfo>;
   /** 짝 연결 해제: 두 사람 모두 나가고 30일 동안 내려받기·되돌리기 */
   leaveCouple(): Promise<void>;
-  restoreCouple(): Promise<void>;
+  /** 되돌리기. 짝이 먼저 되돌려 바로 함께가 됐으면 true */
+  restoreCouple(): Promise<boolean>;
   exportData(): Promise<unknown>;
   /** 계정 삭제: 내 정보·세션을 지우고 카카오 연결을 끊는다 */
   deleteAccount(): Promise<void>;

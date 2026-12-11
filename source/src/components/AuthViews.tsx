@@ -123,18 +123,34 @@ export function JoinView() {
       <div className="auth-box start">
         {ended && (
           <div className="ended-card">
-            <b>{ended.byMe ? '짝 연결을 해제했어요' : '짝이 연결을 해제했어요'}</b>
+            <b>{ended.partnerRestored ? '짝이 예전 캘린더를 되돌렸어요' : ended.byMe ? '짝 연결을 해제했어요' : '짝이 연결을 해제했어요'}</b>
             <p>
-              예전 캘린더의 일정·메모·일기는 {dayLabel(ended.purgeAt) ? `${dayLabel(ended.purgeAt)}까지` : '30일 동안'} 보관했다가 모두 지워요. 그 전에
-              내려받거나 되돌릴 수 있어요.
+              {ended.partnerRestored
+                ? '되돌리기를 누르면 바로 다시 함께 써요.'
+                : `예전 캘린더의 일정·메모·일기는 ${dayLabel(ended.purgeAt) ? `${dayLabel(ended.purgeAt)}까지` : '30일 동안'} 보관했다가 모두 지워요. 그 전에 내려받${ended.restorable === false ? '을' : '거나 되돌릴'} 수 있어요.`}
             </p>
             <div className="ended-actions">
               <button type="button" className="tint-btn" disabled={busy} onClick={() => void act(download)}>
                 내려받기
               </button>
-              <button type="button" className="tint-btn bold" disabled={busy} onClick={() => void act(() => repo.restoreCouple(), () => go('/invite', true))}>
-                되돌리기
-              </button>
+              {ended.restorable !== false && (
+                <button
+                  type="button"
+                  className="tint-btn bold"
+                  disabled={busy}
+                  onClick={() => {
+                    let joined = false;
+                    void act(
+                      async () => {
+                        joined = await repo.restoreCouple();
+                      },
+                      () => go(joined ? '/' : '/invite', true),
+                    );
+                  }}
+                >
+                  되돌리기
+                </button>
+              )}
             </div>
           </div>
         )}

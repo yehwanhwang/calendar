@@ -44,6 +44,8 @@ const TEXT: Record<string, string> = {
   invite_expired: '기한이 지난 초대 코드예요. 짝에게 새 코드를 받아 주세요.',
   already_in_couple: '이미 다른 캘린더에 들어가 있어요.',
   too_many_attempts: '코드를 여러 번 틀렸어요. 한 시간 뒤에 다시 해 주세요.',
+  not_restorable: '이제는 되돌릴 수 없어요. 보관 기간이 지났거나 짝이 다른 캘린더로 옮겼어요.',
+  server_moved: '서버를 옮기는 중이에요. 새로 고침해 주세요.',
   todo_exists: '할 일 목록 카테고리는 하나만 둘 수 있어요.',
   server_not_ready: '서비스를 준비하고 있어요. 잠시 뒤에 다시 해 주세요.',
   too_many_requests: '요청이 많아 잠시 쉬고 있어요. 조금 뒤에 다시 해 주세요.',
@@ -507,10 +509,12 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     authListeners.forEach((fn) => fn());
   },
   async restoreCouple() {
-    const d = await rpc<{ inviteCode: string; inviteExpiresAt: string | null }>('restoreCouple');
-    noteMe(await rpc<MeInfo>('me'));
-    invite = { inviteCode: d.inviteCode ?? null, inviteExpiresAt: d.inviteExpiresAt ?? null };
-    authListeners.forEach((fn) => fn());
+    // 먼저 부른 사람은 옛 캘린더로 돌아가 초대 코드를 받고(joined=false), 짝이 먼저 되돌렸으면 바로 다시 함께(joined=true)
+    const d = await rpc<{ member: Member; couple: MeInfo['couple']; joined: boolean }>('restoreCouple');
+    cache = null;
+    local.del(CACHE_KEY);
+    noteMe({ ...(meInfo ?? { vapidPublicKey: null }), member: d.member, couple: d.couple ?? null, ended: null });
+    return d.joined;
   },
   async exportData() {
     return rpc('exportData');
