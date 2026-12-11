@@ -325,7 +325,8 @@ object Repo {
             outbox.withLock {
                 try {
                     val d = rpc(fn, p)
-                    after?.invoke(d)
+                    // 그사이 같은 것을 또 바꿨으면(빠르게 여러 번 누름) 늦게 온 옛 답으로 화면을 되돌리지 않는다
+                    if (keys.all { (pending[it] ?: 0) <= 1 }) after?.invoke(d)
                 } catch (e: ApiError) {
                     _errors.tryEmit("${e.message} 방금 바꾼 내용은 저장되지 않았어요.")
                     edit { it.copy(rev = 0) } // 다음 동기화에서 전부 다시 받아 서버 내용으로 맞춘다

@@ -399,8 +399,18 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
     val occs = remember(calEvents, date) { Recurrence.onDay(Recurrence.expandAll(calEvents, date, date), date) }
     val lists = todoLists.filter { it.startDate == date }
     // 완료한 할 일은 아래로 (안에서는 넣은 순서 그대로)
-    val todoItems = lists.flatMap { e -> e.checklist.map { e to it } }
-        .sortedWith(compareBy({ it.first.createdBy != null && it.first.createdBy != s.userId }, { it.second.done }))
+    val rawTodos = lists.flatMap { e -> e.checklist.map { e to it } }
+    // 완료한 할 일은 아래로 가되, 연달아 누르는 동안은 자리를 그대로 두었다가 손을 뗀 뒤 옮긴다
+    // (바로 옮기면 손가락 아래 항목이 바뀌어 다른 걸 누르게 된다)
+    val doneKey = rawTodos.joinToString(",") { it.second.id + ":" + it.second.done }
+    var settledDone by remember(date) { mutableStateOf(rawTodos.associate { it.second.id to it.second.done }) }
+    LaunchedEffect(doneKey) {
+        kotlinx.coroutines.delay(900)
+        settledDone = rawTodos.associate { it.second.id to it.second.done }
+    }
+    val todoItems = rawTodos.sortedWith(
+        compareBy({ it.first.createdBy != null && it.first.createdBy != s.userId }, { settledDone[it.second.id] ?: it.second.done }),
+    )
     val holiday = Holidays.name(date)
     val commentsBy = remember(s.comments) { s.comments.values.groupingBy { it.eventId }.eachCount() }
     var adding by remember(date) { mutableStateOf("") }
