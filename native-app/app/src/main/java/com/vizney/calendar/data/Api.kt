@@ -39,6 +39,13 @@ private val TEXT = mapOf(
     "not_found" to "지워졌거나 찾을 수 없어요.",
     "unknown_function" to "서버가 아직 예전 버전이에요. Code.gs 를 새 버전으로 배포해 주세요.",
     "photos_not_ready" to "사진 저장소가 아직 준비되지 않았어요(Apps Script 다시 배포).",
+    // AI 도우미 (server/ai.js)
+    "ai_not_configured" to "AI 도우미가 아직 준비되지 않았어요(서버에 키를 넣어야 해요).",
+    "ai_consent_required" to "AI 도우미를 먼저 켜 주세요.",
+    "ai_limit" to "오늘 AI 도우미를 많이 써서 내일 다시 쓸 수 있어요.",
+    "ai_busy" to "AI 도우미가 바빠요. 잠시 뒤에 다시 해 주세요.",
+    "ai_refused" to "이 내용은 AI 도우미가 읽지 못했어요.",
+    "ai_failed" to "AI 도우미가 답을 만들지 못했어요. 다시 해 주세요.",
 )
 
 fun errorText(code: String): String = TEXT[code]

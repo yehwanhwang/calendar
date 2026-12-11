@@ -235,6 +235,9 @@ object Repo {
         }
     }
 
+    /** 덧붙인 기능(server/features/)을 부른다: AI 도우미 등. 오류는 ApiError(message = 한국어 문장) */
+    suspend fun callFn(fn: String, p: JsonObject = JsonObject(emptyMap())): JsonElement = rpc(fn, p)
+
     // ---- 사본 ----
 
     private fun readCache(userId: String): Snapshot? = runCatching {
