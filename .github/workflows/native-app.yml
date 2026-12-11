@@ -68,6 +68,27 @@ jobs:
             --title "새 네이티브 앱 미리 보기 ${{ github.run_number }} (${{ github.ref_name }})" \
             --notes "새로 만든 네이티브 앱 미리 보기예요. 폰에서 calendar-native.apk 를 받아 설치하면 지금 앱 위에 업데이트돼요."
 
+      # 플레이 스토어 내부 테스트 트랙에 올린다 → 두 폰이 플레이 스토어로 자동 업데이트.
+      # 비밀 값 PLAY_SERVICE_ACCOUNT_JSON 이 있고 native-app·main 브랜치일 때만. 첫 번째 AAB 는 플레이 콘솔에 직접 올려야 한다.
+      - name: 플레이 스토어 확인
+        id: play
+        if: steps.key.outputs.mode == 'release' && (github.ref_name == 'native-app' || github.ref_name == 'main')
+        env:
+          SA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$SA" ]; then echo "upload=yes" >> "$GITHUB_OUTPUT"; else echo "플레이 서비스 계정이 없어 스토어에는 안 올려요." | tee -a build.log; fi
+
+      - name: 플레이 스토어 내부 테스트에 올리기
+        if: steps.play.outputs.upload == 'yes'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.vizney.calendar
+          releaseFiles: native-app/calendar-native.aab
+          releaseName: 2.0.${{ github.run_number }}
+          track: internal
+          status: completed
+
       - name: 빌드 기록 남기기 (ci-logs-native 브랜치)
         if: always()
         env:
