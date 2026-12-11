@@ -4,6 +4,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+// 서비스 이름: 여기 한 곳만 바꾸면 앱 이름(홈 화면·알림 설정)과 화면 문구가 함께 바뀐다
+val brandName = "커플 캘린더"
+
 val kakaoKey: String = providers.gradleProperty("KAKAO_NATIVE_APP_KEY").get()
 val apiUrl: String = providers.gradleProperty("API_URL").get()
 // 플레이 스토어와 지금 깔린 앱(웹 감싼 앱, versionCode = 실행 번호) 위에 올라가도록 1000 부터
@@ -22,6 +25,8 @@ android {
         buildConfigField("String", "API_URL", "\"$apiUrl\"")
         buildConfigField("String", "KAKAO_NATIVE_APP_KEY", "\"$kakaoKey\"")
         manifestPlaceholders["kakaoNativeAppKey"] = kakaoKey
+        buildConfigField("String", "BRAND_NAME", "\"$brandName\"")
+        resValue("string", "app_name", brandName)
     }
 
     signingConfigs {

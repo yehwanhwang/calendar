@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">부부 캘린더</string>
+    <!-- app_name 은 build.gradle.kts 의 brandName 에서 만든다(서비스 이름은 한 곳에서) -->
 </resources>
