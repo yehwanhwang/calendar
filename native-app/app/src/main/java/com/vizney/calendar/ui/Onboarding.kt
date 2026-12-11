@@ -246,15 +246,23 @@ private fun EndedCard(e: Ended, busy: Boolean, act: (suspend () -> Unit) -> Unit
         Modifier.fillMaxWidth().padding(bottom = 28.dp).clip(RoundedCornerShape(18.dp)).border(1.dp, p.line, RoundedCornerShape(18.dp)).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(if (e.byMe) "짝 연결을 해제했어요" else "짝이 연결을 해제했어요", style = T.bodyBold)
         Text(
-            "예전 캘린더의 일정·메모·일기는 ${until ?: "30일 뒤"}${if (until != null) "까지" else ""} 보관했다가 모두 지워요. 그 전에 내려받거나 되돌릴 수 있어요.",
+            when {
+                e.partnerRestored -> "짝이 예전 캘린더를 되돌렸어요"
+                e.byMe -> "짝 연결을 해제했어요"
+                else -> "짝이 연결을 해제했어요"
+            },
+            style = T.bodyBold,
+        )
+        Text(
+            if (e.partnerRestored) "되돌리기를 누르면 바로 다시 함께 써요."
+            else "예전 캘린더의 일정·메모·일기는 ${until?.let { "${it}까지" } ?: "30일 동안"} 보관했다가 모두 지워요. 그 전에 내려받${if (e.restorable) "거나 되돌릴" else "을"} 수 있어요.",
             style = T.small, color = p.muted,
         )
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("내려받기", enabled = !busy) { act { shareExport(context, Repo.exportData()) } }
-            Pill("되돌리기", filled = true, enabled = !busy) { act { Repo.restoreCouple() } }
+            if (e.restorable) Pill("되돌리기", filled = true, enabled = !busy) { act { Repo.restoreCouple() } }
         }
     }
 }

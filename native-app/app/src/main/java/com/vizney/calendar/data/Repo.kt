@@ -112,7 +112,16 @@ data class Snapshot(
 
 /** 짝 해제 뒤 30일 동안 서버가 알려 주는 것 */
 @Serializable
-data class Ended(val coupleId: String = "", val endedAt: String = "", val purgeAt: String = "", val byMe: Boolean = false)
+data class Ended(
+    val coupleId: String = "",
+    val endedAt: String = "",
+    val purgeAt: String = "",
+    val byMe: Boolean = false,
+    /** 아직 되돌릴 수 있는지 */
+    val restorable: Boolean = true,
+    /** 짝이 먼저 되돌려 기다리고 있는지(누르면 바로 다시 함께) */
+    val partnerRestored: Boolean = false,
+)
 
 sealed interface AuthState {
     data object Loading : AuthState
@@ -291,12 +300,15 @@ object Repo {
         checkMe(firstTime = true)
     }.await()
 
-    /** 30일 안에 되돌리기: 옛 캘린더로 돌아가고, 짝에게 보낼 새 초대 코드를 받는다 */
+    /** 30일 안에 되돌리기: 먼저 부른 사람은 옛 캘린더로 돌아가 초대 코드를 받고, 짝이 먼저 되돌렸으면 바로 다시 함께 */
     suspend fun restoreCouple() = scope.async {
-        readCouple(rpc("restoreCouple"))
+        val d = rpc("restoreCouple").jsonObject
+        readCouple(d["couple"])
+        val joined = d["joined"]?.jsonPrimitive?.contentOrNull == "true"
         _ended.value = null
+        cacheFile.delete()
         checkMe(firstTime = true)
-        _justCreated.value = true
+        _justCreated.value = !joined
     }.await()
 
     /** 내보내기: 서버가 준 JSON 그대로 */
