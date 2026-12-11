@@ -2,7 +2,8 @@
 // 기능 파일 모양: export default (ctx) => ({ fns: { 화면이 부르는 함수 }, internal: { 서버(cron 등)만 부르는 함수 } })
 // ctx 에 들어 있는 것은 server/couple.js 의 "덧붙인 기능" 부분과 multi-couple/extending.md 를 본다.
 import ai from './ai.js';
+import anniversary from './anniversary.js';
 import eventDraft from './event-draft.js';
 import freetime from './freetime.js';
 
-export const FEATURES = [ai, eventDraft, freetime];
+export const FEATURES = [ai, eventDraft, freetime, anniversary];

@@ -43,6 +43,12 @@ export interface CalEvent {
   lunarDay: number | null;
   lunarLeap: boolean;
   isAnniversary: boolean;
+  /** 기념일 종류 (isAnniversary 일 때만). 없으면 other */
+  annKind?: AnnKind | null;
+  /** 시작일부터 날을 센다 (사귄 날: 100일·200일…). 사귄 날은 기본으로 켠다 */
+  countDays?: boolean | null;
+  /** 생일이면 누구 생일인지 (members.userId) */
+  annFor?: string | null;
   memo: string;
   checklist: ChecklistItem[];
   sourceUid: string | null;
@@ -112,11 +118,20 @@ export interface DiaryPost {
   updatedAt: string;
 }
 
+export type AnnKind = 'dating' | 'wedding' | 'birthday' | 'other';
+export const ANN_KIND_LABEL: Record<AnnKind, string> = { dating: '사귄 날', wedding: '결혼기념일', birthday: '생일', other: '기타' };
+
 export interface MemberPrefs {
   /** 내 달력에서 가린 카테고리 */
   hidden?: string[];
   /** 알림 탭을 마지막으로 본 때 */
   seenAt?: string;
+  /** 기념일 미리 알림: 며칠 전에 (0 = 당일). 없으면 [14, 7, 1, 0] */
+  annRemind?: number[];
+  /** 기념일 아이디어용: 자주 가는 동네 */
+  area?: string;
+  /** 기념일 아이디어용: 선물 예산 */
+  giftBudget?: string;
 }
 
 export interface Member {

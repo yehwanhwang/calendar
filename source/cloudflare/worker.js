@@ -167,6 +167,8 @@ const CRONS = {
   '0 18 * * *': (env) => directoryStub(env).sweep(),
   // 매주 목요일 저녁 8시(한국): 다음 주 둘 다 쉬는 날 알림(server/features/freetime.js)
   '0 11 * * 4': (env) => forEachCouple(env, 'weeklyDateSuggest'),
+  // 매일 아침 9시(한국): 기념일 미리 알림(features/anniversary.js)
+  '0 0 * * *': (env) => forEachCouple(env, 'annReminders'),
 };
 
 /** 모든 활성 커플에 internal 일을 시킨다(cron 용). 예: CRONS 안에서 (env) => forEachCouple(env, 'weeklyDigest') */
