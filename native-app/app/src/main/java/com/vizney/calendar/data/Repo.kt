@@ -51,6 +51,9 @@ import java.io.File
 data class Session(val token: String, val userId: String, val name: String = "")
 
 /** 폰에 두는 사본. 서버와 같은 표 7개. */
+/** prefs.hidden 에 이 문자열이 있으면 상대 할 일도 보인다 */
+const val PARTNER_TODOS = "~partner-todos"
+
 @Serializable
 data class Snapshot(
     val userId: String,
@@ -71,8 +74,16 @@ data class Snapshot(
     fun avatarOf(id: String?): String? = members[id]?.avatar?.t
     val sortedCategories get() = categories.values.sortedBy { it.sort }
     val todoCategory: Category? get() = categories.values.firstOrNull { it.isTodo }
-    /** 할 일은 둘 다 쓰고 체크한다(날짜 시트에서만) */
+    /** 할 일은 각자 자기 것만 쓰고 체크한다(날짜 시트에서만) */
     val canWriteTodo: Boolean get() = me != null
+    /** 상대 할 일도 볼지: 서버 설정(prefs.hidden)에 표시 문자열로 둔다(서버를 바꾸지 않으려고) */
+    val showPartnerTodos: Boolean get() = PARTNER_TODOS in hidden
+    /** 내 달력에 보일 할 일 목록: 기본은 내 것만 */
+    val visibleTodoLists: List<CalEvent> get() {
+        val todo = todoCategory?.id ?: return emptyList()
+        val showPartner = showPartnerTodos
+        return events.values.filter { it.categoryId == todo && (it.createdBy == null || it.createdBy == userId || showPartner) }
+    }
     val hidden: Set<String> get() = me?.prefs?.hidden?.toSet().orEmpty()
     /** 새 일정의 기본 카테고리: '함께' 일정 카테고리 */
     val defaultCategoryId: String? get() = sortedCategories.firstOrNull { !it.isTodo && it.owner == "both" }?.id ?: sortedCategories.firstOrNull { !it.isTodo }?.id
@@ -465,7 +476,7 @@ object Repo {
             sort = (snap.categories.values.maxOfOrNull { it.sort } ?: 0) + 1,
         ).also { saveCategory(it) }
         val item = com.vizney.calendar.domain.ChecklistItem(Dates.newId(), text)
-        val existing = snap.events.values.firstOrNull { it.categoryId == cat.id && it.startDate == date }
+        val existing = snap.events.values.firstOrNull { it.categoryId == cat.id && it.startDate == date && it.createdBy == myId }
         if (existing != null) saveEvent(existing.copy(checklist = existing.checklist + item))
         else saveEvent(CalEvent(id = Dates.newId(), title = "할 일", categoryId = cat.id, startDate = date, endDate = date, checklist = listOf(item)))
     }

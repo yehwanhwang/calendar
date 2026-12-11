@@ -123,7 +123,7 @@ fun CalendarScreen() {
     val todoId = s.todoCategory?.id
     val visible = remember(s) { s.visibleEvents }
     val calEvents = remember(visible, todoId) { visible.filter { it.categoryId != todoId || todoId == null } }
-    val todoLists = remember(s.events, todoId) { if (todoId == null) emptyList() else s.events.values.filter { it.categoryId == todoId } }
+    val todoLists = remember(s) { s.visibleTodoLists }
     val anniversaries = remember(s.events, today) { Anniversaries.upcoming(s.events.values, today) }
     var showFilter by remember { mutableStateOf(false) }
 
@@ -401,7 +401,8 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
     val occs = remember(calEvents, date) { Recurrence.onDay(Recurrence.expandAll(calEvents, date, date), date) }
     val lists = todoLists.filter { it.startDate == date }
     // 완료한 할 일은 아래로 (안에서는 넣은 순서 그대로)
-    val todoItems = lists.flatMap { e -> e.checklist.map { e to it } }.sortedBy { it.second.done }
+    val todoItems = lists.flatMap { e -> e.checklist.map { e to it } }
+        .sortedWith(compareBy({ it.first.createdBy != null && it.first.createdBy != s.userId }, { it.second.done }))
     val holiday = Holidays.name(date)
     val commentsBy = remember(s.comments) { s.comments.values.groupingBy { it.eventId }.eachCount() }
     var adding by remember(date) { mutableStateOf("") }
@@ -462,15 +463,20 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
             Text("할 일", style = T.sans(12.sp, FontWeight.Bold), color = p.muted, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
         }
         items(todoItems, key = { "todo-" + it.second.id }) { (e, it) ->
-            SwipeToDelete(Modifier.animateItem(), onDelete = { Repo.removeTodo(e.id, it.id) }) {
+            val mine = e.createdBy == null || e.createdBy == s.userId
+            val row: @Composable () -> Unit = {
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CheckBox(it.done, size = 18.dp, onClick = { Repo.toggleCheck(e.id, it.id) })
+                    CheckBox(it.done, size = 18.dp, enabled = mine, onClick = if (mine) ({ Repo.toggleCheck(e.id, it.id) }) else null)
                     Text(
                         it.text, style = T.body.copy(textDecoration = if (it.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null),
-                        color = if (it.done) p.muted else p.ink, modifier = Modifier.weight(1f),
+                        color = if (it.done || !mine) p.muted else p.ink, modifier = Modifier.weight(1f),
                     )
+                    if (!mine) Text(s.nameOf(e.createdBy), style = T.small, color = p.muted)
                 }
             }
+            // 내 할 일만 밀어서 지운다
+            if (mine) SwipeToDelete(Modifier.animateItem(), onDelete = { Repo.removeTodo(e.id, it.id) }) { row() }
+            else Box(Modifier.animateItem()) { row() }
         }
         item {
             BasicTextField(
@@ -488,7 +494,7 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
                     }
                 },
             )
-            if (todoItems.isNotEmpty()) Text("할 일은 왼쪽으로 밀면 지워져요.", style = T.small, color = p.faint)
+            if (todoItems.any { (e, _) -> e.createdBy == null || e.createdBy == s.userId }) Text("할 일은 왼쪽으로 밀면 지워져요.", style = T.small, color = p.faint)
         }
         }
     }
@@ -575,6 +581,26 @@ private fun CategoryFilter(s: Snapshot) {
                     colors = SwitchDefaults.colors(checkedTrackColor = p.ink, checkedThumbColor = p.onInk, uncheckedTrackColor = p.soft, uncheckedBorderColor = p.faint, uncheckedThumbColor = p.faint),
                 )
             }
+        }
+        // 할 일: 기본은 내 것만. 상대 할 일도 볼지 여기서 고른다.
+        val partner = s.partner
+        Spacer(Modifier.height(10.dp))
+        Divider()
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Ic.check, null, tint = p.ink, modifier = Modifier.size(18.dp))
+            Column(Modifier.weight(1f)) {
+                Text("${partner?.let { s.nameOf(it.userId) } ?: "상대"}의 할 일도 보기", style = T.body)
+                Text("끄면 내 할 일만 보여요.", style = T.small, color = p.muted)
+            }
+            Switch(
+                checked = s.showPartnerTodos,
+                onCheckedChange = { on ->
+                    val hidden = s.hidden.toMutableSet()
+                    if (on) hidden.add(com.vizney.calendar.data.PARTNER_TODOS) else hidden.remove(com.vizney.calendar.data.PARTNER_TODOS)
+                    s.me?.let { me -> Repo.savePrefs(me.prefs.copy(hidden = hidden.toList())) }
+                },
+                colors = SwitchDefaults.colors(checkedTrackColor = p.ink, checkedThumbColor = p.onInk, uncheckedTrackColor = p.soft, uncheckedBorderColor = p.faint, uncheckedThumbColor = p.faint),
+            )
         }
     }
 }
