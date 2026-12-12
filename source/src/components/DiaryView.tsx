@@ -181,7 +181,7 @@ function PostCard({ post, highlight, onEdit, onOpen }: { post: DiaryPost; highli
   return (
     <article ref={ref} className={`post ${highlight ? 'highlight' : ''}`} aria-label={`${label} 일기`}>
       <header className="post-head">
-        <Avatar role={author?.role ?? null} name={author?.name ?? '?'} />
+        <Avatar mine={!!author && author.userId === me?.userId} name={author?.name ?? '?'} />
         <span className="who">
           <b>{authorName}</b>
           <small>{label}</small>
@@ -223,7 +223,7 @@ function PostCard({ post, highlight, onEdit, onOpen }: { post: DiaryPost; highli
             const who = members.find((m) => m.userId === c.authorId);
             return (
               <li key={c.id}>
-                <Avatar role={who?.role ?? null} name={who?.name ?? '?'} />
+                <Avatar mine={!!who && who.userId === me?.userId} name={who?.name ?? '?'} />
                 <div className="c-main">
                   <p>
                     <b>{nameFor(c.authorId)}</b> {c.body}
@@ -244,7 +244,7 @@ function PostCard({ post, highlight, onEdit, onOpen }: { post: DiaryPost; highli
       )}
       <p className="post-time">{ago(post.createdAt)}</p>
       <div className="post-reply">
-        <Avatar role={me?.role ?? null} name={me?.name ?? '?'} />
+        <Avatar mine name={me?.name ?? '?'} />
         <input
           placeholder={`${authorName}님에게 댓글 달기…`}
           aria-label="댓글"
@@ -334,7 +334,7 @@ export function DiaryView({ openId }: { openId: string | null }) {
       {diary.length === 0 && (
         <div className="diary-empty">
           <Icon name="photo" size={40} weight={1.3} />
-          <p>둘이 함께한 날을 사진과 글로 남겨 보세요. 올린 일기는 둘이 같이 봐요.</p>
+          <p>함께한 날을 사진과 글로 남겨 보세요. 올린 일기는 두 사람이 같이 봐요.</p>
           <button type="button" className="big-btn" onClick={() => setEditing('new')}>
             첫 일기 쓰기
           </button>

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { go, useStore } from '../store';
-import type { Category, ColorName, Who } from '../lib/types';
-import { COLORS } from '../lib/types';
+import type { Category, ColorName, Member, Who } from '../lib/types';
+import { COLORS, ROLE_PAIR, ownerLabel } from '../lib/types';
+import { partnerCall } from '../lib/brand';
 import { newId } from '../lib/dates';
-import { Dot, Icon, OWNER_LABEL, Segmented, Sheet, Switch, TintButton } from './ui';
+import { Dot, Icon, Segmented, Sheet, Switch, TintButton } from './ui';
 
 const COLOR_LABEL: Record<ColorName, string> = {
   red: '빨강',
@@ -20,15 +21,15 @@ const COLOR_LABEL: Record<ColorName, string> = {
   gray: '회색',
 };
 
-function catSub(c: Category): string {
-  const parts = [c.kind === 'todo' ? '할 일 목록' : OWNER_LABEL[c.owner]];
+function catSub(c: Category, me: Member | null, partner: Member | null): string {
+  const parts = [c.kind === 'todo' ? '할 일 목록' : ownerLabel(c.owner, me, partner)];
   if (!c.notify) parts.push('알림 끔');
   return parts.join(' · ');
 }
 
 /** 달력에 보일 카테고리 고르기 (나에게만 적용) */
 export function CategoryFilterSheet({ onClose }: { onClose: () => void }) {
-  const { categories, hidden, toggleHidden } = useStore();
+  const { categories, hidden, toggleHidden, me, partner } = useStore();
   return (
     <Sheet title="카테고리" onClose={onClose} left={<span />} right={<TintButton bold onClick={onClose}>완료</TintButton>}>
       <div className="group-wrap">
@@ -41,12 +42,12 @@ export function CategoryFilterSheet({ onClose }: { onClose: () => void }) {
                   {on && <Icon name="check" size={13} weight={2.8} />}
                 </span>
                 <span className="k">{c.name}</span>
-                <span className="v">{catSub(c)}</span>
+                <span className="v">{catSub(c, me, partner)}</span>
               </button>
             );
           })}
         </div>
-        <p className="group-foot">끈 카테고리는 내 달력에서만 가려져요. 상대 달력에는 그대로 보여요.</p>
+        <p className="group-foot">끈 카테고리는 내 달력에서만 가려져요. {partnerCall(partner?.name)} 달력에는 그대로 보여요.</p>
         <div className="group">
           <button
             type="button"
@@ -66,7 +67,7 @@ export function CategoryFilterSheet({ onClose }: { onClose: () => void }) {
 
 /** 일정 편집에서 카테고리 고르기 */
 export function CategoryPickerSheet({ value, onPick, onClose }: { value: string | null; onPick: (c: Category) => void; onClose: () => void }) {
-  const { categories, canWriteTodo } = useStore();
+  const { categories, canWriteTodo, me, partner } = useStore();
   const list = categories.filter((c) => c.kind !== 'todo' || canWriteTodo);
   return (
     <Sheet title="카테고리" onClose={onClose}>
@@ -76,7 +77,7 @@ export function CategoryPickerSheet({ value, onPick, onClose }: { value: string 
             <button key={c.id} type="button" className={`row c-${c.color}`} role="radio" aria-checked={c.id === value} onClick={() => onPick(c)}>
               <Dot color={c.color} />
               <span className="k">{c.name}</span>
-              <span className="v">{catSub(c)}</span>
+              <span className="v">{catSub(c, me, partner)}</span>
               <span className="check-mark">{c.id === value && <Icon name="check" size={18} weight={2.4} />}</span>
             </button>
           ))}
@@ -93,7 +94,8 @@ export function blankCategory(sort: number): Category {
 
 /** 카테고리 이름·색·누구·알림 고치기 */
 export function CategoryEditorSheet({ category, onClose }: { category: Category; onClose: () => void }) {
-  const { categories, events, repo, reload, showToast, confirm } = useStore();
+  const { categories, events, repo, reload, showToast, confirm, me, partner } = useStore();
+  const partnerName = partner?.name?.trim() || '짝';
   const isNew = !categories.some((c) => c.id === category.id);
   const [c, setC] = useState<Category>(category);
   const [busy, setBusy] = useState(false);
@@ -181,11 +183,9 @@ export function CategoryEditorSheet({ category, onClose }: { category: Category;
               label="누구 일정"
               value={c.owner}
               onChange={(owner) => set({ owner })}
-              options={[
-                { value: 'both', label: '함께' },
-                { value: 'husband', label: '남편' },
-                { value: 'wife', label: '아내' },
-              ]}
+              options={['both', me?.role, partner?.role ?? (me ? ROLE_PAIR[me.role] : undefined)]
+                .filter((v): v is string => !!v)
+                .map((v) => ({ value: v, label: ownerLabel(v, me, partner) }))}
             />
           </div>
         </div>
@@ -213,11 +213,11 @@ export function CategoryEditorSheet({ category, onClose }: { category: Category;
 
         <div className="group">
           <label className="row">
-            <span className="k">상대에게 알림</span>
-            <Switch label="상대에게 알림" checked={c.notify} onChange={(notify) => set({ notify })} />
+            <span className="k">{partnerName}에게 알림</span>
+            <Switch label={`${partnerName}에게 알림`} checked={c.notify} onChange={(notify) => set({ notify })} />
           </label>
         </div>
-        <p className="group-foot">끄면 이 카테고리 일정은 상대에게 푸시 알림이 가지 않고 알림 탭에도 남지 않아요. 출근·운동처럼 늘 반복되는 일정에 좋아요.</p>
+        <p className="group-foot">끄면 이 카테고리 일정은 {partnerCall(partner?.name)}에게 폰 알림이 가지 않고 알림 탭에도 남지 않아요. 출근·운동처럼 늘 반복되는 일정에 좋아요.</p>
 
         {!isNew && others.length > 0 && (
           <div className="group">

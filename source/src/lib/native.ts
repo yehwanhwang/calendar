@@ -70,7 +70,7 @@ export async function enableNativePush(save: (fcmToken: string) => Promise<void>
   await PushNotifications.createChannel({
     id: 'updates',
     name: '일정·댓글',
-    description: '상대가 일정을 바꾸거나 댓글을 달면 알려 줘요.',
+    description: '짝이 일정을 바꾸거나 댓글을 달면 알려 줘요.',
     importance: 4,
     visibility: 1,
     vibration: true,

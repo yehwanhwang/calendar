@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import puppeteer from 'puppeteer-core';
 const port = 8791;
 const base = `http://localhost:${port}/`;
-const srv = spawn('node', ['scripts/dev-server.mjs', String(port), 'dist'], { cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'inherit'] });
+const srv = spawn('node', ['scripts/dev-server.mjs', String(port), 'dist', ...(process.env.LEGACY ? ['--legacy'] : [])], { cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'inherit'] });
 await new Promise((r) => srv.stdout.once('data', r));
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], headless: true, env: { ...process.env, LANG: 'ko_KR.UTF-8' } });
 let fails = 0;
@@ -74,7 +74,7 @@ check('웹(안드로이드 크롬) 로그인 화면에 앱 받기', (await text(
 const href = await web.$eval('.auth-box a', (a) => a.href).catch(() => '');
 check('앱 받기 주소', href.endsWith('/releases/latest/download/calendar.apk'), href);
 
-// 2) 앱(남편): 앱 안 화면(wv)이어도 '크롬에서 열어요'로 넘기지 않음 → 카카오톡 로그인
+// 2) 앱(지우): 앱 안 화면(wv)이어도 '크롬에서 열어요'로 넘기지 않음 → 카카오톡 로그인
 const h = await phone({ native: true, n: 1, ua: WV_UA });
 await h.goto(base, { waitUntil: 'networkidle0' });
 const t0 = await text(h);
@@ -83,10 +83,13 @@ check('앱: 앱 받기 버튼 없음', !t0.includes('안드로이드 앱 받기'
 const navs = [];
 h.on('framenavigated', (f) => f === h.mainFrame() && navs.push(f.url()));
 await h.click('.kakao-btn');
-await h.waitForFunction(() => /누구로 들어올까요/.test(document.body.innerText), { timeout: 8000 });
+await h.waitForFunction(() => /어떻게 시작할까요/.test(document.body.innerText), { timeout: 8000 });
 check('앱: 카카오톡 로그인 → 페이지 이동 없이 들어오기 화면', navs.length === 0, navs.join(','));
-await clickText(h, '.role', '남편');
-await clickText(h, '.big-btn', '시작하기');
+await clickText(h, '.choice', '새 캘린더 만들기');
+// 여러 커플 서버: 짝 초대 화면에서 코드를 읽는다. 예전 서버: 바로 달력.
+await h.waitForFunction(() => /^[A-Z0-9]{6}$/.test(document.querySelector('.invite-code')?.textContent?.trim() ?? '') || !!document.querySelector('.tabbar'), { timeout: 15000 });
+const shownCode = await h.$eval('.invite-code', (e) => e.textContent.trim()).catch(() => '');
+if (shownCode) await clickText(h, '.tint-btn', '나중에 할게요');
 await h.waitForSelector('.tabbar');
 await wait(1200);
 const calls = await h.evaluate(() => window.__native.calls);
@@ -94,13 +97,14 @@ check('앱: 들어오자마자 알림 권한 묻고 등록', ['PushNotifications
 check('앱: 알림 누름 듣기', calls.includes('PushNotifications.addListener:pushNotificationActionPerformed'));
 check('앱: 서비스 워커 안 씀', await h.evaluate(async () => !(await navigator.serviceWorker?.getRegistration?.())));
 
-// 3) 아내(앱)도 들어와서 일정 추가 → 남편 폰으로 FCM 요청
+// 3) 하늘(앱)도 들어와서 일정 추가 → 지우 폰으로 FCM 요청
 const w = await phone({ native: true, n: 2, ua: WV_UA });
 await w.goto(base, { waitUntil: 'networkidle0' });
 await w.click('.kakao-btn');
-await w.waitForFunction(() => /누구로 들어올까요/.test(document.body.innerText), { timeout: 8000 });
-await clickText(w, '.role', '아내');
-await clickText(w, '.big-btn', '시작하기');
+await w.waitForFunction(() => /어떻게 시작할까요/.test(document.body.innerText), { timeout: 8000 });
+await clickText(w, '.choice', '초대 코드로 들어가기');
+await w.type('.code-input', /^[A-Z0-9]{6}$/.test(shownCode) ? shownCode : 'ABCDEF');
+await clickText(w, '.big-btn', '들어가기');
 await w.waitForSelector('.tabbar');
 await wait(800);
 await w.goto(base + '#/new?date=2026-12-24', { waitUntil: 'networkidle0' });
@@ -110,11 +114,11 @@ await wait(1500);
 const pushes = await (await fetch(base + '__pushes?full=1')).json();
 const fcm = pushes.filter((r) => String(r.url).startsWith('https://fcm.googleapis.com/v1/projects/dev-project/messages:send'));
 const body = fcm.length ? JSON.parse(fcm[fcm.length - 1].payload) : null;
-check('아내가 일정 추가 → 남편 앱으로 FCM 요청', !!body && body.message.token.startsWith('fcm-token-of-user-1-'), `fcm=${fcm.length}`);
+check('하늘가 일정 추가 → 지우 앱으로 FCM 요청', !!body && body.message.token.startsWith('fcm-token-of-user-1-'), `fcm=${fcm.length}`);
 check('FCM 알림 내용', !!body && /일정을 추가했어요/.test(body.message.notification.title) && body.message.android.notification.channel_id === 'updates', body ? body.message.notification.title : '');
 check('자기 자신에게는 안 보냄', !fcm.some((r) => JSON.parse(r.payload).message.token.startsWith('fcm-token-of-user-2-')));
 
-// 4) 남편이 알림을 누름 → 그 일정으로
+// 4) 지우이 알림을 누름 → 그 일정으로
 const url = body?.message?.data?.url ?? '';
 // 실제로는 알림을 누르면 앱이 앞으로 나오며(visibilitychange) 새 내용을 받아 온다
 await h.evaluate((u) => {
@@ -178,7 +182,7 @@ await h.evaluate(async () => {
 });
 await wait(500);
 await h.evaluate(async () => {
-  const b = [...document.querySelectorAll('.sheet button, .alert button, dialog button')].find((x) => /로그아웃/.test(x.textContent || ''));
+  const b = [...document.querySelectorAll('.sheet button, .alert button, dialog button, .dialog-actions button')].find((x) => /로그아웃/.test(x.textContent || ''));
   b?.click();
 });
 await wait(1000);

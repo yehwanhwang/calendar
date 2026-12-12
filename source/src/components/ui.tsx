@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { go } from '../store';
 import { useBackClose } from '../lib/backstack';
-import type { ColorName, Who } from '../lib/types';
+import type { ColorName } from '../lib/types';
 
 // SF Symbols 느낌의 선 아이콘
 const paths = {
@@ -201,12 +201,10 @@ export function Dot({ color, small = false }: { color: ColorName; small?: boolea
   return <span className={`dot c-${color} ${small ? 'small' : ''}`} aria-hidden="true" />;
 }
 
-export const OWNER_LABEL: Record<Who, string> = { both: '함께', husband: '남편', wife: '아내' };
-
-/** 사람 동그라미: 남편 파랑, 아내 분홍 */
-export function Avatar({ role, name }: { role: 'husband' | 'wife' | null; name: string }) {
+/** 사람 동그라미: 나는 검정 원, 상대는 테두리 (흑백) */
+export function Avatar({ mine, name }: { mine: boolean; name: string }) {
   return (
-    <span className={`avatar ${role === 'wife' ? 'c-pink' : role === 'husband' ? 'c-blue' : 'c-gray'}`} aria-hidden="true">
+    <span className={`avatar ${mine ? 'mine' : ''}`} aria-hidden="true">
       {name.slice(0, 1) || '?'}
     </span>
   );

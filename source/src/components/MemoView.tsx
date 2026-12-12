@@ -85,7 +85,7 @@ export function MemoView({ openId }: { openId: string | null }) {
             ))}
           </div>
         )}
-        <p className="group-foot">메모 {memos.length}개 · 둘이 같이 봐요</p>
+        <p className="group-foot">메모 {memos.length}개 · 두 사람이 같이 봐요</p>
       </div>
       {editing && (
         <MemoSheet
