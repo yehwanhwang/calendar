@@ -69,3 +69,9 @@ export function vapidPairOk(vapid) {
     return false;
   }
 }
+
+/** 새 알림 키 한 쌍 */
+export function makeVapidKeys(random) {
+  const d = secretKey(random);
+  return { privateKey: b64url(d), publicKey: b64url(p256.getPublicKey(d, false)) };
+}

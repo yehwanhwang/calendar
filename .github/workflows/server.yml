@@ -1,0 +1,108 @@
+name: 서버(클라우드플레어)
+
+# source/server, source/cloudflare 가 main 에 올라오면 테스트하고 클라우드플레어에 배포한다.
+# 비밀 값 CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID 가 없으면 테스트와 묶기 확인만 한다.
+on:
+  push:
+    branches: [main, multi-couple]
+    paths: ['source/server/**', 'source/cloudflare/**', '.github/workflows/server.yml']
+  pull_request:
+    paths: ['source/server/**', 'source/cloudflare/**', '.github/workflows/server.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: server-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: source
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+      WRANGLER_HIDE_BANNER: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+      - run: npm ci
+      - name: 서버 테스트
+        run: |
+          set -o pipefail
+          npx vitest run server 2>&1 | tee -a /tmp/deploy.log
+
+      - name: 배포할 수 있는지
+        id: can
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$TOKEN" ] && [ -n "$ACCOUNT" ] && [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "mode=deploy" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=check" >> "$GITHUB_OUTPUT"
+            echo "비밀 값이 없거나 PR 이라 묶기 확인만 해요." | tee -a /tmp/deploy.log
+          fi
+
+      - name: 묶기 확인
+        if: steps.can.outputs.mode == 'check'
+        working-directory: source/cloudflare
+        run: |
+          set -o pipefail
+          npx wrangler deploy --dry-run --outdir /tmp/cf-out 2>&1 | tee -a /tmp/deploy.log
+
+      - name: 사진 버킷 만들기(처음 한 번)
+        if: steps.can.outputs.mode == 'deploy'
+        working-directory: source/cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if npx wrangler r2 bucket list 2>&1 | tee -a /tmp/deploy.log | grep -q "calendar-photos"; then
+            echo "사진 버킷 있음" | tee -a /tmp/deploy.log
+          else
+            npx wrangler r2 bucket create calendar-photos --location apac 2>&1 | tee -a /tmp/deploy.log
+          fi
+
+      - name: 배포
+        if: steps.can.outputs.mode == 'deploy'
+        working-directory: source/cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -o pipefail
+          for i in 1 2 3; do
+            npx wrangler deploy 2>&1 | tee -a /tmp/deploy.log && exit 0
+            echo "배포 실패, 20초 뒤 다시 ($i/3)" | tee -a /tmp/deploy.log; sleep 20
+          done
+          exit 1
+
+      - name: 배포 기록 남기기 (ci-logs-server 브랜치)
+        if: always() && github.event_name != 'pull_request'
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "result=${{ job.status }} run=${{ github.run_number }} sha=${{ github.sha }} mode=${{ steps.can.outputs.mode }}"
+            grep -oE "https://[a-z0-9.-]+\.workers\.dev" /tmp/deploy.log | sort -u | sed 's/^/주소: /' || true
+            echo "----- 오류로 보이는 줄"
+            grep -nE "✘|ERROR|Error|FAIL" /tmp/deploy.log | grep -v "error_code" | head -60 || true
+            echo "----- 끝부분"
+            tail -n 200 /tmp/deploy.log 2>/dev/null || echo "기록 없음"
+          } > /tmp/latest.txt
+          mkdir logs && cd logs
+          git init -q -b ci-logs-server
+          cp /tmp/latest.txt deploy.log
+          git add deploy.log
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "server ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" ci-logs-server

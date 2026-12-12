@@ -99,7 +99,9 @@ describe('lunar', () => {
 describe('holidays', () => {
   it('knows Christmas and substitute holidays', async () => {
     const y2026 = await loadHolidays(2026);
-    expect(y2026['2026-12-25']).toEqual(['기독탄신일']);
+    expect(y2026['2026-12-25']).toEqual(['크리스마스']);
+    expect(y2026['2026-01-01']).toEqual(['신정']);
+    expect(y2026['2026-03-01']).toEqual(['삼일절']);
     const unknown = await loadHolidays(1990);
     expect(unknown).toEqual({});
   });
