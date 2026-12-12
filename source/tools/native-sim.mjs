@@ -72,7 +72,7 @@ const web = await phone({ native: false, n: 0, ua: CHROME_UA });
 await web.goto(base, { waitUntil: 'networkidle0' });
 check('웹(안드로이드 크롬) 로그인 화면에 앱 받기', (await text(web)).includes('안드로이드 앱 받기'));
 const href = await web.$eval('.auth-box a', (a) => a.href).catch(() => '');
-check('앱 받기 주소(플레이 스토어)', href.includes('play.google.com/store/apps/details?id=com.vizney.calendar'), href);
+check('앱 받기 주소', href.endsWith('/releases/latest/download/calendar.apk'), href);
 
 // 2) 앱(지우): 앱 안 화면(wv)이어도 '크롬에서 열어요'로 넘기지 않음 → 카카오톡 로그인
 const h = await phone({ native: true, n: 1, ua: WV_UA });
@@ -86,10 +86,10 @@ await h.click('.kakao-btn');
 await h.waitForFunction(() => /어떻게 시작할까요/.test(document.body.innerText), { timeout: 8000 });
 check('앱: 카카오톡 로그인 → 페이지 이동 없이 들어오기 화면', navs.length === 0, navs.join(','));
 await clickText(h, '.choice', '새 캘린더 만들기');
-await h.waitForFunction(() => /짝을 초대해요/.test(document.body.innerText), { timeout: 8000 });
-await wait(1200);
+// 여러 커플 서버: 짝 초대 화면에서 코드를 읽는다. 예전 서버: 바로 달력.
+await h.waitForFunction(() => /^[A-Z0-9]{6}$/.test(document.querySelector('.invite-code')?.textContent?.trim() ?? '') || !!document.querySelector('.tabbar'), { timeout: 15000 });
 const shownCode = await h.$eval('.invite-code', (e) => e.textContent.trim()).catch(() => '');
-await clickText(h, '.tint-btn', '나중에 할게요');
+if (shownCode) await clickText(h, '.tint-btn', '나중에 할게요');
 await h.waitForSelector('.tabbar');
 await wait(1200);
 const calls = await h.evaluate(() => window.__native.calls);

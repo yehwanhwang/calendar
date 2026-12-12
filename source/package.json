@@ -1,7 +1,7 @@
 {
   "name": "couple-calendar",
   "version": "0.1.0",
-  "description": "둘만 쓰는 부부 캘린더 (화면: GitHub Pages, 서버: 구글 시트 + Apps Script, 로그인: 카카오)",
+  "description": "둘이 함께 쓰는 커플 캘린더 (화면: GitHub Pages, 서버: 구글 시트 + Apps Script, 로그인: 카카오)",
   "scripts": {
     "dev": "vite",
     "serve": "node scripts/dev-server.mjs 8787 dist",

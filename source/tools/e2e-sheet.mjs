@@ -21,11 +21,14 @@ async function clickText(p, sel, t) {
   throw new Error(`없음 ${sel} ${t}`);
 }
 async function login(p, n, role) {
-  await p.goto(base, { waitUntil: 'networkidle0' });
+  // 둘째 사람은 짝이 보낸 초대 링크(?invite=코드)로 들어온다
+  const invited = role && role !== FIRST;
+  await p.goto(invited ? `${base}?invite=${inviteCode.toLowerCase()}` : base, { waitUntil: 'networkidle0' });
+  if (invited) check('초대 링크: 처음 화면에 초대 안내, 주소에서 코드 뗌', (await text(p)).includes('짝이 보낸 초대예요') && !p.url().includes('invite='), p.url());
   await p.click('.kakao-btn');
   await p.waitForSelector(`#u${n}`);
   await Promise.all([p.waitForNavigation(), p.click(`#u${n}`)]);
-  await p.waitForFunction(() => /어떻게 시작할까요/.test(document.body.innerText));
+  await p.waitForFunction(() => /어떻게 시작할까요|초대 코드를 넣어 주세요|아직 준비하고 있어요/.test(document.body.innerText));
   if (!role) return;
   await enter(p, role);
 }
@@ -34,14 +37,14 @@ let inviteCode = 'ABCDEF';
 async function enter(p, role) {
   if (role === FIRST) {
     await clickText(p, '.choice', '새 캘린더 만들기');
-    await p.waitForFunction(() => /짝을 초대해요/.test(document.body.innerText));
-    await wait(1200);
-    const shown = await p.$eval('.invite-code', (e) => e.textContent.trim()).catch(() => '');
-    if (/^[A-Z0-9]{6}$/.test(shown)) inviteCode = shown;
-    await clickText(p, '.tint-btn', '나중에 할게요');
+    // 여러 커플 서버: 짝 초대 화면에서 코드를 읽는다. 예전 서버: 바로 달력.
+    await p.waitForFunction(() => /^[A-Z0-9]{6}$/.test(document.querySelector('.invite-code')?.textContent?.trim() ?? '') || !!document.querySelector('.tabbar'), { timeout: 15000 });
+    if (await p.$('.invite-code')) {
+      inviteCode = await p.$eval('.invite-code', (e) => e.textContent.trim());
+      await clickText(p, '.tint-btn', '나중에 할게요');
+    }
   } else {
-    await clickText(p, '.choice', '초대 코드로 들어가기');
-    await p.type('.code-input', inviteCode);
+    check('초대 링크: 로그인 뒤 코드가 채워져 있음', (await p.$eval('.code-input', (e) => e.value).catch(() => '')) === inviteCode);
     await clickText(p, '.big-btn', '들어가기');
   }
   await p.waitForSelector('.tabbar');
@@ -129,12 +132,14 @@ check('지우 알림 탭: 일기 하트·댓글', (await text(h)).includes('일�
 // 세 번째 사람
 const x = await phone(await browser.createBrowserContext());
 await login(x, 3, null);
-await clickText(x, '.choice', '초대 코드로 들어가기');
-await x.type('.code-input', inviteCode);
-await clickText(x, '.big-btn', '들어가기');
-await wait(1200);
-// 예전 서버: 자리가 다 참, 새 서버: 쓴 코드는 끝남
-check('세 번째 사람은 못 들어옴', /이미 두 사람이 있어요|초대 코드를 찾지 못했어요/.test(await text(x)) && !(await x.$('.tabbar')));
+// 예전 서버: 두 자리가 다 차서 '아직 준비하고 있어요'. 새 서버: 이미 쓴 코드로는 못 들어옴.
+if (!(await text(x)).includes('아직 준비하고 있어요')) {
+  await clickText(x, '.choice', '초대 코드로 들어가기');
+  await x.type('.code-input', inviteCode);
+  await clickText(x, '.big-btn', '들어가기');
+  await wait(1200);
+}
+check('세 번째 사람은 못 들어옴', /아직 준비하고 있어요|이미 두 사람이 있어요|초대 코드를 찾지 못했어요/.test(await text(x)) && !(await x.$('.tabbar')));
 // 로그아웃
 await h.goto(base + '#/settings', { waitUntil: 'networkidle0' });
 await clickText(h, 'button.row', '로그아웃');

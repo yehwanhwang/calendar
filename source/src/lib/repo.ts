@@ -89,6 +89,9 @@ export interface Repo {
   /** 뒤에서 보낸 저장이 실패했을 때 */
   onError?(cb: (msg: string) => void): () => void;
 
+  /** 서버에서 바뀐 것을 지금 받아 온다 (짝이 들어오기를 기다리는 화면에서) */
+  refresh?(): Promise<void>;
+
   /** 상대가 바꾼 내용이 들어오면 알려 준다 */
   subscribe(cb: (table: Table) => void): () => void;
 }

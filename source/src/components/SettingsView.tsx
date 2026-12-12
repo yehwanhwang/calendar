@@ -9,7 +9,7 @@ import { APK_URL, appInfo, isNativeApp } from '../lib/native';
 import { isAndroid } from '../lib/device';
 import { Avatar, BackButton, Dot, Icon, Nav, Segmented } from './ui';
 import { ownerLabel } from '../lib/types';
-import { BRAND_NAME, PRIVACY_URL, STORE_URL, TERMS_URL } from '../lib/brand';
+import { APP_DOWNLOAD_URL, BRAND_NAME, LEGAL_PAGES_LIVE, PRIVACY_URL, TERMS_URL, partnerCall } from '../lib/brand';
 import { CategoryEditorSheet, blankCategory } from './CategoryViews';
 
 const PUSH_TEXT: Record<PushResult, string> = {
@@ -30,6 +30,10 @@ export function SettingsView() {
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
   const native = isNativeApp();
+  /** 초대 코드·짝 해제·계정 삭제는 여러 커플 서버에서만 보인다 */
+  const { multi, full } = repo.coupleInfo();
+  // 짝이 지금 들어와 있는지(되돌린 캘린더에는 아직 돌아오지 않은 짝의 줄이 남아 있다)
+  const together = full ?? !!partner;
   const [appVersion, setAppVersion] = useState('');
   useEffect(() => {
     if (native) void appInfo().then((i) => setAppVersion(i.version));
@@ -71,10 +75,30 @@ export function SettingsView() {
   };
 
 
-  const leave = async () => {
-    const who = partner?.name ?? '짝';
+  const deleteAccount = async () => {
+    const who = partnerCall(partner?.name);
     const ok = await confirm(
-      `${who}님과 연결을 해제할까요? 두 사람 모두 바로 이 캘린더에서 나가고 ${who}님에게 알림이 가요. 일정·메모·일기는 30일 동안 보관해 그 안에 내려받거나 되돌릴 수 있고, 그 뒤에는 모두 지워져요.`,
+      `계정을 삭제할까요? ${
+        together
+          ? `${who}과의 연결이 끝나요. ${who}은 30일 동안 데이터를 내려받을 수 있고, 그 뒤 캘린더의 모든 데이터가 영구 삭제돼요.`
+          : '캘린더의 모든 일정·메모·일기와 사진이 바로 영구 삭제돼요.'
+      } 내 정보와 로그인 기록도 지우고 카카오 연결도 끊어요. 되돌릴 수 없어요.`,
+      '삭제',
+      true,
+    );
+    if (!ok) return;
+    try {
+      await repo.deleteAccount();
+      await refreshAuth();
+    } catch (e) {
+      showToast((e as Error).message);
+    }
+  };
+
+  const leave = async () => {
+    const who = partnerCall(partner?.name);
+    const ok = await confirm(
+      `${who}과 연결을 해제할까요? 두 사람 모두 바로 이 캘린더에서 나가고 ${who}에게 알림이 가요. 일정·메모·일기는 30일 동안 보관해 그 안에 내려받거나 되돌릴 수 있고, 그 뒤에는 모두 지워져요.`,
       '연결 해제',
       true,
     );
@@ -101,19 +125,25 @@ export function SettingsView() {
             <span className="k">{me?.name ?? user?.name ?? '나'}</span>
             <span className="v">나</span>
           </div>
-          {partner ? (
+          {partner && (
             <div className="row">
               <Avatar mine={false} name={partner.name} />
               <span className="k">{partner.name}</span>
-              <span className="v">함께 쓰는 사람</span>
+              <span className="v">{together ? '함께 쓰는 사람' : '아직 돌아오지 않았어요'}</span>
             </div>
-          ) : (
-            <button type="button" className="row blue" onClick={() => go('/invite')}>
-              <Icon name="plus" size={18} weight={2.2} /> 짝 초대하기
-            </button>
           )}
+          {!together &&
+            (multi ? (
+              <button type="button" className="row blue" onClick={() => go('/invite')}>
+                <Icon name="plus" size={18} weight={2.2} /> 짝 초대하기
+              </button>
+            ) : (
+              <div className="row">
+                <span className="hint">짝이 아직 들어오지 않았어요. 짝이 같은 주소에서 카카오로 로그인하면 돼요.</span>
+              </div>
+            ))}
         </div>
-        {!partner && !isDemo && <p className="group-foot">초대 코드를 보내면 짝이 이 캘린더에 들어와요.</p>}
+        {!together && multi && <p className="group-foot">초대를 보내면 짝이 이 캘린더에 들어와요.</p>}
 
         <p className="group-label">카테고리</p>
         <div className="group">
@@ -146,7 +176,7 @@ export function SettingsView() {
           {push ||
             (isIOS() && !isStandalone() && !isDemo
               ? '아이폰은 먼저 공유 버튼 > 홈 화면에 추가를 해 주세요.'
-              : '짝이 일정을 추가·수정·삭제하거나 댓글을 달면 알려 줘요.')}
+              : `${partnerCall(partner?.name)}이 일정을 추가·수정·삭제하거나 댓글을 달면 알려 줘요.`)}
         </p>
 
         {native ? (
@@ -168,7 +198,7 @@ export function SettingsView() {
             <>
               <p className="group-label">앱</p>
               <div className="group">
-                <a className="row blue" href={STORE_URL}>
+                <a className="row blue" href={APP_DOWNLOAD_URL}>
                   <Icon name="right" size={18} /> 안드로이드 앱 받기
                 </a>
               </div>
@@ -258,23 +288,29 @@ export function SettingsView() {
               >
                 로그아웃
               </button>
-              {partner && (
+              {multi && together && (
                 <button type="button" className="row destructive" onClick={leave}>
                   짝 연결 해제
                 </button>
               )}
-              <button type="button" className="row destructive" onClick={() => go('/account/delete')}>
-                계정 삭제
-              </button>
+              {multi && (
+                <button type="button" className="row destructive" onClick={deleteAccount}>
+                  계정 삭제
+                </button>
+              )}
             </div>
-            <p className="group-foot">
-              짝 연결을 해제하면 두 사람 모두 이 캘린더에서 나가요. 30일 동안은 내려받거나 되돌릴 수 있어요.
-            </p>
+            {multi && together && <p className="group-foot">짝 연결을 해제하면 두 사람 모두 이 캘린더에서 나가요. 30일 동안은 내려받거나 되돌릴 수 있어요.</p>}
           </>
         )}
         <p className="version">
           {BRAND_NAME}
-          {isDemo ? ' · 미리보기' : ''} · <a href={TERMS_URL}>이용약관</a> · <a href={PRIVACY_URL}>개인정보처리방침</a>
+          {isDemo ? ' · 미리보기' : ''}
+          {LEGAL_PAGES_LIVE && (
+            <>
+              {' '}
+              · <a href={TERMS_URL}>이용약관</a> · <a href={PRIVACY_URL}>개인정보처리방침</a>
+            </>
+          )}
         </p>
       </div>
       {editing && <CategoryEditorSheet category={editing} onClose={() => setEditing(null)} />}

@@ -167,6 +167,12 @@ export interface CoupleInfo {
   inviteCode: string | null;
   inviteExpiresAt: string | null;
   ended: CoupleEnded | null;
+  /** 지금 두 사람이 다 들어와 있는지. 예전 서버이거나 아직 못 물어봤으면 null(그때는 짝 줄이 있는지로 본다) */
+  full: boolean | null;
+  /** 서버가 초대 코드·짝 해제·계정 삭제를 아는지(여러 커플 서버). 예전 서버면 false 라 그 메뉴를 숨긴다. */
+  multi: boolean;
+  /** 예전 서버(캘린더 하나)에 이미 두 사람이 있어 더 들어갈 수 없는지 */
+  closed: boolean;
 }
 
 /** 알림 탭에 쌓이는 변경 기록 */

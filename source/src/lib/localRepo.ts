@@ -353,12 +353,12 @@ export const localRepo: Repo = {
   },
   // 미리보기에는 커플 만들기·초대가 없다(예시 두 사람이 이미 들어와 있다)
   coupleInfo() {
-    return { inviteCode: null, inviteExpiresAt: null, ended: null };
+    return { inviteCode: null, inviteExpiresAt: null, ended: null, full: null, multi: false, closed: false };
   },
   async createCouple() {},
   async joinCouple() {},
   async newInviteCode() {
-    return { inviteCode: 'K7P2QX', inviteExpiresAt: null, ended: null };
+    return { inviteCode: 'K7P2QX', inviteExpiresAt: null, ended: null, full: null, multi: false, closed: false };
   },
   async leaveCouple() {
     resetDemo();

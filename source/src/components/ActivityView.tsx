@@ -94,8 +94,8 @@ export function ActivityView() {
         <p className="empty">
           {partner
             ? `아직 알림이 없어요. ${partner.name}님이 일정을 추가하거나 댓글을 남기면 여기에 최신순으로 쌓여요.`
-            : '짝이 들어오면, 짝이 일정을 바꾸거나 댓글을 달 때 여기에 쌓여요.'}
-          {!partner && !isDemo && (
+            : '아직 알림이 없어요. 짝이 들어와 일정을 바꾸거나 댓글을 달면 여기에 쌓여요.'}
+          {!partner && !isDemo && repo.coupleInfo().multi && (
             <>
               <br />
               <button type="button" className="tint-btn bold" onClick={() => go('/invite')}>

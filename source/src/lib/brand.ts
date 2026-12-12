@@ -4,9 +4,16 @@ export const BRAND_NAME = '커플 캘린더';
 export const BRAND_TAGLINE = '둘이 함께 쓰는 일정, 대화, 사진 일기';
 
 export const WEB_URL = 'https://calendar.vizney.com/';
-export const STORE_URL = 'https://play.google.com/store/apps/details?id=com.vizney.calendar';
 export const PRIVACY_URL = 'https://calendar.vizney.com/privacy/';
 export const TERMS_URL = 'https://calendar.vizney.com/terms/';
+/** 이용약관·개인정보처리방침 페이지가 사이트에 올라갔는지. 올라가기 전에는 동의 문구와 링크를 보이지 않는다(release-legal 을 합칠 때 true 로). */
+export const LEGAL_PAGES_LIVE = false;
+
+const STORE_URL = 'https://play.google.com/store/apps/details?id=com.vizney.calendar';
+const APK_URL = 'https://github.com/yehwanhwang/calendar/releases/latest/download/calendar.apk';
+/** 플레이 스토어에 공개됐는지. 공개 전에는 '앱 받기'가 지금처럼 APK 로 간다(공개하면 true 로). */
+export const STORE_LIVE = false;
+export const APP_DOWNLOAD_URL = STORE_LIVE ? STORE_URL : APK_URL;
 
 /** 초대 코드: 6자리, 헷갈리는 0·O·1·I 는 뺀 글자 (서버와 같게) */
 export const INVITE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -16,12 +23,51 @@ export const INVITE_LENGTH = 6;
 export const normalizeInvite = (code: string) =>
   [...code.toUpperCase()].filter((c) => INVITE_CHARS.includes(c)).join('').slice(0, INVITE_LENGTH);
 
+/** 초대 링크: 열면 코드가 채워져 있다. 카카오톡 안 화면에서 크롬으로 넘어갈 때도 남도록 # 뒤가 아니라 ? 뒤에 둔다. */
+export const inviteLink = (code: string) => `${WEB_URL}?invite=${code}`;
+
 /** 짝에게 보낼 초대 문구 */
 export const inviteMessage = (code: string, from: string) =>
-  `${from.trim() || '짝'}님이 ${BRAND_NAME}에 초대했어요.\n` +
-  `앱을 설치하고 카카오로 로그인한 뒤 초대 코드 ${code} 를 넣어 주세요.\n` +
-  `앱: ${STORE_URL}\n` +
-  `컴퓨터: ${WEB_URL}#/join?code=${code}`;
+  `${from.trim() ? `${from.trim()}님이` : '짝이'} ${BRAND_NAME}에 초대했어요.\n` +
+  `아래 주소를 열어 카카오로 로그인하면 같은 캘린더를 써요.\n` +
+  `${inviteLink(code)}\n` +
+  `초대 코드: ${code}`;
+
+const INVITE_KEY = 'couple.invite';
+const INVITE_KEEP_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 초대 링크(?invite=코드)로 들어왔으면 코드를 이 기기에 적어 두고 주소에서는 뗀다.
+ * 카카오 로그인으로 주소가 바뀌어도 남는다. 하루가 지난 것은 버린다.
+ */
+export function pendingInvite(): string {
+  try {
+    const url = new URL(window.location.href);
+    const fromLink = normalizeInvite(url.searchParams.get('invite') ?? '');
+    if (fromLink.length === INVITE_LENGTH) {
+      localStorage.setItem(INVITE_KEY, JSON.stringify({ code: fromLink, at: Date.now() }));
+      url.searchParams.delete('invite');
+      window.history.replaceState(window.history.state, '', url.toString());
+      return fromLink;
+    }
+    const saved = JSON.parse(localStorage.getItem(INVITE_KEY) || 'null');
+    if (saved && typeof saved.code === 'string' && Date.now() - saved.at < INVITE_KEEP_MS) return normalizeInvite(saved.code);
+  } catch {
+    /* 저장소를 못 쓰면 링크의 코드 없이 */
+  }
+  return '';
+}
+
+export function clearPendingInvite() {
+  try {
+    localStorage.removeItem(INVITE_KEY);
+  } catch {
+    /* 무시 */
+  }
+}
+
+/** 이름 뒤에 '님'을 붙인다. 아직 짝이 없으면 그냥 '짝'. */
+export const partnerCall = (name: string | null | undefined) => (name?.trim() ? `${name.trim()}님` : '짝');
 
 /** '12월 18일' (ISO 시각 → 이 기기 시간대 날짜) */
 export function dayLabel(iso: string | null | undefined): string | null {

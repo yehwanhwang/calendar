@@ -18,6 +18,7 @@ const SESSION_KEY = 'couple.session';
 const STATE_KEY = 'couple.login';
 const CACHE_KEY = 'couple.cache.v1';
 const VAPID_KEY = 'couple.vapid';
+const MULTI_KEY = 'couple.multi';
 const POLL_MS = 20000;
 
 export class ApiError extends Error {
@@ -111,7 +112,7 @@ interface MeInfo {
   member: Member | null;
   taken?: Role[];
   vapidPublicKey: string | null;
-  couple?: { inviteCode: string | null; inviteExpiresAt: string | null } | null;
+  couple?: { inviteCode: string | null; inviteExpiresAt: string | null; full?: boolean } | null;
   ended?: CoupleEnded | null;
 }
 let meInfo: MeInfo | null = null;
@@ -154,11 +155,16 @@ function saveCache() {
 
 const emit = (t: Table) => tableListeners.forEach((fn) => fn(t));
 
+/** 여러 커플 서버인지: me 에 couple·ended 가 있거나, 전에 그런 답을 받은 적이 있다 */
+const isMulti = () => meInfo?.couple !== undefined || meInfo?.ended !== undefined || local.get(MULTI_KEY) === '1';
+
 /** 캘린더에서 빠졌으면(짝 해제) 옛 사본을 지운다. 다른 커플에 들어가도 섞이지 않게. */
 function noteMe(info: MeInfo) {
   meInfo = info;
   if (info.vapidPublicKey) local.set(VAPID_KEY, info.vapidPublicKey);
   if (info.couple !== undefined) invite = { inviteCode: info.couple?.inviteCode ?? null, inviteExpiresAt: info.couple?.inviteExpiresAt ?? null };
+  // 여러 커플 서버(me 에 couple·ended 가 있다): 초대·짝 해제 메뉴를 보인다. 사본으로 먼저 열 때도 알게 적어 둔다.
+  if (info.couple !== undefined || info.ended !== undefined) local.set(MULTI_KEY, '1');
   if (!info.member) {
     cache = null;
     local.del(CACHE_KEY);
@@ -278,6 +284,8 @@ function merge(res: { rev: number; changes: Record<Synced, Row[]>; deleted: Reco
   cache.rev = Math.max(cache.rev, res.rev);
   saveCache();
   touched.forEach((t) => emit(t));
+  // 짝이 들어오거나 나갔을 수 있다: 지금 둘 다 있는지(me.couple.full)를 다시 묻는다
+  if (!full && touched.has('members') && isMulti()) void checkMeLater();
 }
 
 function pull(): Promise<void> {
@@ -369,8 +377,10 @@ async function checkMeLater() {
   try {
     const info = await rpc<MeInfo>('me');
     const wasMember = !!meInfo?.member;
+    const wasFull = meInfo?.couple?.full;
     noteMe(info);
     if (wasMember && !info.member) authListeners.forEach((fn) => fn());
+    else if (wasFull !== info.couple?.full) emit('members'); // 짝 줄을 보여 주는 화면이 다시 그리게
   } catch {
     /* 인터넷이 없으면 사본으로 계속 본다 */
   }
@@ -477,8 +487,20 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     if (!meInfo?.member) return [];
     return values((await ensureCache()).members);
   },
+  async refresh() {
+    if (!session || !cache) return;
+    await pull().catch(() => {});
+    if (isMulti()) await checkMeLater();
+  },
   coupleInfo(): CoupleInfo {
-    return { ...invite, ended: meInfo?.ended ?? null };
+    const multi = isMulti();
+    return {
+      ...invite,
+      ended: meInfo?.ended ?? null,
+      full: meInfo?.couple?.full ?? null,
+      multi,
+      closed: !multi && !meInfo?.member && (meInfo?.taken?.length ?? 0) >= 2,
+    };
   },
   async createCouple(name) {
     try {

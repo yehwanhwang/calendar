@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { go, useStore } from '../store';
 import { Icon, type IconName } from './ui';
 import { isNativeApp } from '../lib/native';
 import { isAndroid } from '../lib/device';
-import { BRAND_NAME, BRAND_TAGLINE, INVITE_LENGTH, PRIVACY_URL, STORE_URL, TERMS_URL, dayLabel, normalizeInvite } from '../lib/brand';
+import { APP_DOWNLOAD_URL, BRAND_NAME, BRAND_TAGLINE, INVITE_LENGTH, LEGAL_PAGES_LIVE, PRIVACY_URL, TERMS_URL, clearPendingInvite, dayLabel, normalizeInvite, pendingInvite } from '../lib/brand';
 
 const FEATURES: Array<{ icon: IconName; title: string; sub: string }> = [
   { icon: 'calendar', title: '같이 보는 달력', sub: '두 사람의 일정이 한 달력에 모여요. 바뀌면 바로 알려 줘요.' },
@@ -15,12 +15,13 @@ const FEATURES: Array<{ icon: IconName; title: string; sub: string }> = [
 export function LoginView() {
   const { repo, showToast } = useStore();
   const [busy, setBusy] = useState(false);
-  useEffect(() => void codeFromLink(), []);
+  // 초대 링크로 왔으면 코드를 적어 둔다(카카오 로그인 뒤에 채워 준다)
+  const [invited] = useState(() => pendingInvite().length === INVITE_LENGTH);
   return (
     <div className="screen auth">
       <div className="auth-box welcome">
         <h1 className="brand">{BRAND_NAME}</h1>
-        <p className="hint">{BRAND_TAGLINE}</p>
+        <p className="hint">{invited ? '짝이 보낸 초대예요. 카카오로 로그인하면 같은 캘린더에 들어가요.' : BRAND_TAGLINE}</p>
         <ul className="features">
           {FEATURES.map((f) => (
             <li key={f.title}>
@@ -49,30 +50,22 @@ export function LoginView() {
           {busy ? '로그인하는 중…' : '카카오로 시작하기'}
         </button>
         {isAndroid() && !isNativeApp() && (
-          <a className="tint-btn wide" href={STORE_URL}>
+          <a className="tint-btn wide" href={APP_DOWNLOAD_URL}>
             안드로이드 앱 받기
           </a>
         )}
         <p className="fine">
-          카카오에서는 닉네임만 받아요. 시작하면 <a href={TERMS_URL}>이용약관</a>과 <a href={PRIVACY_URL}>개인정보처리방침</a>에 동의하는 것으로 봐요.
+          카카오에서는 닉네임만 받아요.
+          {LEGAL_PAGES_LIVE && (
+            <>
+              {' '}
+              시작하면 <a href={TERMS_URL}>이용약관</a>과 <a href={PRIVACY_URL}>개인정보처리방침</a>에 동의하는 것으로 봐요.
+            </>
+          )}
         </p>
       </div>
     </div>
   );
-}
-
-const INVITE_KEY = 'couple.invite';
-
-/** 주소의 #/join?code=XXXXXX (짝이 보낸 링크). 카카오 로그인으로 주소가 바뀌어도 남도록 이 기기에 적어 둔다. */
-function codeFromLink(): string {
-  const q = window.location.hash.split('?')[1] ?? '';
-  const fromLink = normalizeInvite(new URLSearchParams(q).get('code') ?? '');
-  try {
-    if (fromLink) sessionStorage.setItem(INVITE_KEY, fromLink);
-    return fromLink || normalizeInvite(sessionStorage.getItem(INVITE_KEY) ?? '');
-  } catch {
-    return fromLink;
-  }
 }
 
 /**
@@ -81,12 +74,13 @@ function codeFromLink(): string {
  */
 export function JoinView() {
   const { repo, user, refreshAuth, showToast } = useStore();
-  const linked = codeFromLink();
+  // 초대 링크로 왔으면 코드를 채운 채로 '초대 코드로 들어가기'부터
+  const [linked] = useState(() => pendingInvite());
   const [step, setStep] = useState<'choose' | 'join'>(linked ? 'join' : 'choose');
   const [name, setName] = useState(user?.name ?? '');
   const [code, setCode] = useState(linked);
   const [busy, setBusy] = useState(false);
-  const ended = repo.coupleInfo().ended;
+  const { ended, closed } = repo.coupleInfo();
 
   const act = async (fn: () => Promise<unknown>, after?: () => void) => {
     setBusy(true);
@@ -117,6 +111,20 @@ export function JoinView() {
       <p className="fine left">짝에게 이 이름으로 보여요.</p>
     </>
   );
+
+  if (closed) {
+    return (
+      <div className="screen auth">
+        <div className="auth-box start">
+          <h1>아직 준비하고 있어요</h1>
+          <p className="hint">지금은 먼저 쓰고 있는 두 사람만 쓸 수 있어요. 다른 커플도 곧 쓸 수 있게 준비하고 있어요.</p>
+          <button type="button" className="tint-btn wide" onClick={() => repo.signOut().then(refreshAuth)}>
+            다른 카카오 계정으로
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="screen auth">
@@ -159,7 +167,18 @@ export function JoinView() {
             <h1>어떻게 시작할까요?</h1>
             <p className="hint">캘린더 하나를 두 사람이 함께 써요. 한 사람이 만들고, 다른 사람은 초대 코드로 들어와요.</p>
             {nameInput}
-            <button type="button" className="choice on" disabled={busy} onClick={() => void act(() => repo.createCouple(name.trim()), () => go('/invite', true))}>
+            <button
+              type="button"
+              className="choice on"
+              disabled={busy}
+              onClick={() =>
+                void act(
+                  () => repo.createCouple(name.trim()),
+                  // 초대 코드를 모르는 예전 서버에서는 바로 달력으로
+                  () => go(repo.coupleInfo().multi ? '/invite' : '/', true),
+                )
+              }
+            >
               <b>새 캘린더 만들기</b>
               <small>내가 먼저 만들고 짝에게 초대 코드를 보내요.</small>
             </button>
@@ -182,7 +201,7 @@ export function JoinView() {
               onChange={(e) => setCode(normalizeInvite(e.target.value))}
             />
             {nameInput}
-            <button type="button" className="big-btn" disabled={busy || code.length !== INVITE_LENGTH} onClick={() => void act(() => repo.joinCouple(code, name.trim()), () => go('/', true))}>
+            <button type="button" className="big-btn" disabled={busy || code.length !== INVITE_LENGTH} onClick={() => void act(() => repo.joinCouple(code, name.trim()), () => (clearPendingInvite(), go('/', true)))}>
               {busy ? '들어가는 중…' : '들어가기'}
             </button>
             <button type="button" className="tint-btn wide" onClick={() => setStep('choose')}>

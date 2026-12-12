@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { go, useStore } from '../store';
 import type { Category, ColorName, Member, Who } from '../lib/types';
 import { COLORS, ROLE_PAIR, ownerLabel } from '../lib/types';
+import { partnerCall } from '../lib/brand';
 import { newId } from '../lib/dates';
 import { Dot, Icon, Segmented, Sheet, Switch, TintButton } from './ui';
 
@@ -46,7 +47,7 @@ export function CategoryFilterSheet({ onClose }: { onClose: () => void }) {
             );
           })}
         </div>
-        <p className="group-foot">끈 카테고리는 내 달력에서만 가려져요. {partner?.name?.trim() || '짝'}님 달력에는 그대로 보여요.</p>
+        <p className="group-foot">끈 카테고리는 내 달력에서만 가려져요. {partnerCall(partner?.name)} 달력에는 그대로 보여요.</p>
         <div className="group">
           <button
             type="button"
@@ -216,7 +217,7 @@ export function CategoryEditorSheet({ category, onClose }: { category: Category;
             <Switch label={`${partnerName}에게 알림`} checked={c.notify} onChange={(notify) => set({ notify })} />
           </label>
         </div>
-        <p className="group-foot">끄면 이 카테고리 일정은 {partnerName}님에게 폰 알림이 가지 않고 알림 탭에도 남지 않아요. 출근·운동처럼 늘 반복되는 일정에 좋아요.</p>
+        <p className="group-foot">끄면 이 카테고리 일정은 {partnerCall(partner?.name)}에게 폰 알림이 가지 않고 알림 탭에도 남지 않아요. 출근·운동처럼 늘 반복되는 일정에 좋아요.</p>
 
         {!isNew && others.length > 0 && (
           <div className="group">
