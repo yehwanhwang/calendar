@@ -138,7 +138,10 @@ describe('쉬는 날 계산', () => {
     for (const d of ['2026-11-09', '2026-11-23']) evs.push(ev({ title: '휴무', categoryId: 'cat-bbbb', startDate: d, endDate: d }));
     const today = '2026-12-12';
     expect(inferOffPattern(evs, cats, 'a', today)).toMatchObject({ weekdays: [1], holidays: true, source: 'events' });
-    expect(inferOffPattern(evs, cats, 'b', today)).toMatchObject({ weekdays: [1] });
+    // b 는 출근을 날짜마다 적는 사람 → 출근 일정이 있는 달은 출근 없는 날이 쉬는 날, 없는 달은 모름
+    const pb = inferOffPattern(evs, cats, 'b', today);
+    expect(pb).toMatchObject({ markedOnly: true, workMonths: ['2026-11', '2026-12'], source: 'events' });
+    expect([isOffDay(pb, '2026-12-08'), isOffDay(pb, '2026-12-09'), isOffDay(pb, '2026-12-14'), isOffDay(pb, '2027-03-02')]).toEqual([false, true, true, null]);
     expect(inferOffPattern([], cats, 'a', today)).toBeNull();
 
     // 고친 값 > AI 프로필 > 일정 짐작
@@ -165,7 +168,7 @@ describe('쉬는 날 계산', () => {
     const prof = plainProfile(evs, cats, '2026-12-12');
     expect(prof.likes).toEqual([
       { what: '등산', count: 3, last: '2026-12-07', where: '도봉산역' },
-      { what: '러닝', count: 2, last: '2026-11-10', where: null },
+      { what: '달리기', count: 2, last: '2026-11-10', where: null },
     ]);
     expect(profileIdea(prof)).toBe('도봉산역 등산');
     expect(profileIdea({ ideas: ['설악산 단풍 코스', '한강 야간 러닝'] }, 1)).toBe('한강 야간 러닝');
@@ -296,7 +299,7 @@ describe('둘의 쉬는 날 서버 함수', () => {
     // 동의 전: 일정 짐작 + 제목 횟수
     const r = (await s.call('freeDays', a, { from: '2026-12-13', to: '2026-12-31' })).data;
     expect(r.missing).toEqual([]);
-    expect(r.patterns.a).toMatchObject({ weekdays: [1], source: 'events' });
+    expect(r.patterns.a).toMatchObject({ markedOnly: true, source: 'events' }); // 출근을 날짜마다 적는 사람
     expect(r.patterns.b).toMatchObject({ weekdays: [1], source: 'events' });
     expect(r.days.map((d) => d.date)).toEqual(['2026-12-14', '2026-12-21', '2026-12-25', '2026-12-28']);
     expect(r.profile).toMatchObject({ source: 'events', likes: [{ what: '등산', count: 6 }] });
@@ -314,7 +317,8 @@ describe('둘의 쉬는 날 서버 함수', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].messages[0].content[0].text).toContain('[함께] 북한산 등산');
     const r2 = (await s.call('freeDays', b, { from: '2026-12-20', to: '2026-12-31' })).data;
-    expect(r2.patterns.a.source).toBe('ai');
+    expect(r2.patterns.a.source).toBe('events'); // 날짜로 적은 출근이 AI 짐작보다 앞선다
+    expect(r2.patterns.b.source).toBe('ai');
     expect(r2.profile).toMatchObject({ source: 'ai', ideas: ['도봉산 새 코스'], summary: '둘 다 월요일에 쉬고 산에 자주 가요.' });
     expect(calls).toHaveLength(1); // 7일 안에는 다시 안 만든다
   });
