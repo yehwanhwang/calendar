@@ -5,13 +5,15 @@ import { dueReminders, reminderText, upcomingAnniversaries, isDayCountTitle } fr
 import { ANN_KIND_LABEL } from '../../src/lib/types.ts';
 import { addDays, diffDays, parts, weekday, WEEKDAYS } from '../../src/lib/dates.ts';
 import { aiEnvFor, aiJson, requireAiConsent } from '../ai.js';
-import { commonOffDays, dayIndex, guessWeekdays, holidaysBetween, OFF_WORDS, WORK_WORDS } from '../freetime.js';
+import { commonOffDays, dayIndex, effectivePatterns, holidaysBetween, OFF_WORDS, WORK_WORDS } from '../freetime.js';
+import { readProfile } from './freetime.js';
 
 const KST = 9 * 3600000;
 /** 같은 회차 제안을 다시 만들 수 있는 횟수(처음 것 빼고) */
 const MAX_REFRESH = 3;
 /** 제안 날짜를 찾는 범위: 기념일 앞뒤 며칠 */
 const NEAR = 10;
+const EMPTY_MESSAGE = '아직 둘이 함께한 일정이 적어서 제안을 만들지 않았어요. 일정이 쌓이면 두 분에게 맞는 걸 골라 드릴게요.';
 /** 패턴을 읽는 기간 */
 const LOOKBACK = 365;
 
@@ -127,23 +129,29 @@ export function readPattern(events, categories, today, anniversaryDate = null) {
 }
 
 /**
- * 두 사람의 쉬는 요일(설정 없이): 사람이 고친 offPattern > '휴무' 일정으로 짐작 > 둘이 함께 일정을 자주 잡은 요일.
- * '둘의 쉬는 날' 기능이 effectivePatterns 를 내면 그걸로 바꾼다.
+ * 두 사람의 쉬는 요일(설정 없이): '둘의 쉬는 날' 기능의 effectivePatterns(고친 값 > AI 프로필 > 일정 짐작).
+ * 그래도 모르는 사람은 둘이 함께 일정을 자주 잡은 요일로 본다.
  */
-export function inferPatterns(members, events, categories, today, pattern) {
-  const out = {};
-  for (const role of ['a', 'b']) {
-    const m = members.find((x) => x.role === role || (role === 'a' ? x.role === 'husband' : x.role === 'wife'));
-    const set = m?.prefs?.offPattern;
-    if (set) {
-      out[role] = set;
-      continue;
-    }
-    const g = guessWeekdays(events, categories, role, today, 16);
-    out[role] = g ? { weekdays: g.weekdays, holidays: false } : null;
+export function inferPatterns(members, events, categories, today, pattern, profile = null) {
+  const bySeat = {};
+  for (const m of members) {
+    const seat = m.role === 'husband' ? 'a' : m.role === 'wife' ? 'b' : m.role;
+    if (seat === 'a' || seat === 'b') bySeat[seat] = m;
   }
-  const fallback = pattern.togetherWeekdays.length ? { weekdays: pattern.togetherWeekdays, holidays: false } : null;
+  const out = effectivePatterns({ members: bySeat, events, categories, today, profile });
+  const fallback = pattern.togetherWeekdays.length ? { weekdays: pattern.togetherWeekdays, holidays: false, source: 'together' } : null;
   return { a: out.a ?? fallback, b: out.b ?? fallback };
+}
+
+/** 지난 일정 횟수와 '둘의 쉬는 날'의 활동 프로필을 합친 근거(많은 순, 같은 활동은 한 번) */
+export function mergeLikes(pattern, profile) {
+  const out = [...pattern.likes];
+  const has = (w) => out.some((l) => l.what.includes(w) || w.includes(l.what));
+  for (const l of profile?.likes ?? []) {
+    if (!l?.what || has(l.what)) continue;
+    out.push({ what: l.where ? `${l.where} ${l.what}` : l.what, count: l.count ?? 0, who: '함께', weekdays: [], slot: '' });
+  }
+  return out.slice(0, 12);
 }
 
 /** 기념일 앞뒤로 둘 다 쉬는 날(가까운 순, 최대 4개). 둘이 이미 함께 일정을 잡은 날은 뺀다. */
@@ -160,6 +168,11 @@ export function nearOffDays(patterns, date, { events = [], categories = [] } = {
 }
 
 /** Claude 에 보낼 글. 사람 이름·메모는 넣지 않는다(일정 제목은 패턴을 읽으려고 보낸다). */
+const likeLine = (l) => {
+  const when = [l.weekdays.length ? `주로 ${l.weekdays.join('·')}요일` : '', l.slot].filter(Boolean).join(' ');
+  return `- ${l.what}: ${l.count ? `${l.count}번` : '자주'}, ${l.who}${when ? `, ${when}` : ''}`;
+};
+
 export function ideasPrompt({ item, viewerIsFor, offDays, region, pattern, avoid }) {
   const kind = ANN_KIND_LABEL[item.kind];
   const what = item.days ? `${kind} ${item.days}일` : item.kind === 'birthday' ? '생일' : item.years > 0 ? `${kind} ${item.years}주년` : kind;
@@ -170,8 +183,9 @@ export function ideasPrompt({ item, viewerIsFor, offDays, region, pattern, avoid
     `둘 다 쉬는 날(가까운 순): ${offDays.length ? offDays.map(dayText).join(', ') : '알 수 없음'}`,
     `사는 곳: ${region || '알 수 없음'}`,
     '지난 1년 자주 한 일(많은 순):',
-    ...(pattern.likes.length ? pattern.likes.map((l) => `- ${l.what}: ${l.count}번, ${l.who}, 주로 ${l.weekdays.join('·')}요일 ${l.slot}`) : ['- 기록이 거의 없어요']),
+    ...(pattern.likes.length ? pattern.likes.map(likeLine) : ['- 기록이 거의 없어요']),
   ];
+  if (pattern.ideas?.length) lines.push(`둘에게 어울린다고 본 것: ${pattern.ideas.join(', ')}`);
   if (pattern.lastTime.length) lines.push(`지난해 이 기념일 즈음 일정: ${pattern.lastTime.join(', ')}`);
   if (avoid.length) lines.push(`이미 보여 준 제안(겹치지 않게): ${avoid.join(', ')}`);
   return lines.join('\n');
@@ -211,8 +225,12 @@ export default (ctx) => {
     const evs = allEvents();
     const cats = categories();
     const t = today();
-    const pattern = readPattern(evs, cats, t, item.date);
-    const offDays = nearOffDays(inferPatterns(members, evs, cats, t, pattern), item.date, { events: evs, categories: cats });
+    const profile = readProfile(ctx);
+    const read = readPattern(evs, cats, t, item.date);
+    const pattern = { ...read, likes: mergeLikes(read, profile), ideas: (profile?.ideas ?? []).slice(0, 3) };
+    const offDays = nearOffDays(inferPatterns(members, evs, cats, t, read, profile), item.date, { events: evs, categories: cats });
+    // 둘의 기록이 없으면 흔한 제안을 지어내지 않는다
+    if (!pattern.likes.length) return { id: cacheId(item), offDays, basis: [], ideas: { plans: [], message: EMPTY_MESSAGE }, refreshes: prev?.refreshes ?? 0, createdAt: ctx.nowIso(), empty: true };
     const region = members.map((m) => m.prefs?.dateRegion).find((v) => v) ?? '';
     const prompt = ideasPrompt({
       item,

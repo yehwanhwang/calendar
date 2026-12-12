@@ -172,7 +172,7 @@ describe('기념일 서버', () => {
     s.pushes.length = 0;
     expect((await app.internal.annReminders({ today: '2027-04-20' })).queued).toBe(2);
     expect(s.pushes.map((p) => p.token.slice(10, 11)).sort()).toEqual(['A', 'B']);
-    expect(s.pushes[0].notification).toEqual({ title: '결혼기념일 3주년까지 2주 남았어요', body: '5월 4일(화)이에요. 앱에서 일정 제안을 볼 수 있어요.' });
+    expect(s.pushes[0].notification).toEqual({ title: '결혼기념일 3주년까지 2주 남았어요', body: '5월 4일(화)이에요. 미리 일정을 잡아 둬요.' });
     expect(s.pushes[0].data.url).toMatch(/^\.\/#\/anniversary\?e=.+&d=2027-05-04$/);
     // 같은 날 다시 돌아도, 1주 전·전날에도 보내지 않는다
     expect((await app.internal.annReminders({ today: '2027-04-20' })).queued).toBe(0);
@@ -225,5 +225,21 @@ describe('기념일 서버', () => {
     expect(aiCalls[1].messages[0].content[0].text).toContain('이미 보여 준 제안(겹치지 않게): 일출 산행 1');
     expect((await s.call('anniversaryIdeas', b, { eventId: id, date: '2027-05-04', refresh: true })).error).toBe('ai_limit');
     expect((await s.call('anniversaryIdeas', b, { eventId: id, date: '2027-05-05' })).error).toBe('bad_input:date');
+  });
+
+  it('둘이 함께한 기록이 없으면 흔한 제안을 지어내지 않고 알림만 준다', async () => {
+    const s = setup('2027-04-20T00:00:00Z');
+    const { a, app } = await couple(s);
+    const id = crypto.randomUUID();
+    await s.call('saveEvent', a, { event: { ...wedding, id } });
+    await s.call('setAiConsent', a, { on: true });
+    aiCalls.length = 0;
+    s.pushes.length = 0;
+    await app.internal.annReminders({ today: '2027-04-20' });
+    expect(s.pushes[0].notification.body).toBe('5월 4일(화)이에요. 미리 일정을 잡아 둬요.');
+    const r = await s.call('anniversaryIdeas', a, { eventId: id, date: '2027-05-04' });
+    expect(r.data.ideas.plans).toEqual([]);
+    expect(r.data.ideas.message).toMatch(/일정이 쌓이면/);
+    expect(aiCalls).toHaveLength(0);
   });
 });

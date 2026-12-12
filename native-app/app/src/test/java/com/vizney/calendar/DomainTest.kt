@@ -79,13 +79,19 @@ class DomainTest {
     @Test fun anniversaryMilestones() {
         // 웹·서버(server/test/anniversary.test.js)와 같은 값
         val e = ev("사귄 날", "2026-12-12", repeat = "yearly").copy(isAnniversary = true, annKind = "dating")
-        val list = Anniversaries.upcoming(listOf(e), "2026-12-13", 400)
+        // 100일 단위는 날 세기를 챙겨 온 커플만
+        assertEquals(null, Anniversaries.upcoming(listOf(e), "2026-12-13", 400).firstOrNull { it.days == 100 })
+        val counted = ev("우리 100일", "2026-09-01")
+        val list = Anniversaries.upcoming(listOf(e, counted), "2026-12-13", 400)
         val hundred = list.first { it.days == 100 }
         assertEquals("2027-03-21", hundred.date)
         assertEquals("사귄 날 100일", hundred.label)
         assertEquals("사귄 날 1주년", list.first { it.years == 1 }.label)
         assertEquals(true, Anniversaries.isMilestone(2000))
         assertEquals(false, Anniversaries.isMilestone(1100))
+        // 결혼기념일이 있으면 사귄 날은 날로 세지 않는다
+        val wedding = ev("결혼기념일", "2025-05-04", repeat = "yearly").copy(isAnniversary = true, annKind = "wedding")
+        assertEquals(null, Anniversaries.upcoming(listOf(e, counted, wedding), "2026-12-13", 400).firstOrNull { it.days == 100 })
         val bd = ev("예빵 생일", "1990-05-01", repeat = "yearly").copy(isAnniversary = true, annKind = "birthday")
         assertEquals("예빵 생일", Anniversaries.upcoming(listOf(bd), "2026-12-12").single().label)
     }

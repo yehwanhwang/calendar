@@ -142,6 +142,6 @@ export function reminderText(a: AnniversaryInfo, plan?: { date?: string; title?:
   const body =
     plan?.title && plan.date && /^\d{4}-\d{2}-\d{2}$/.test(plan.date)
       ? `이런 일정은 어때요? ${dayText(plan.date)} ${plan.title}`
-      : `${dayText(a.date)}이에요. 앱에서 일정 제안을 볼 수 있어요.`;
+      : `${dayText(a.date)}이에요. 미리 일정을 잡아 둬요.`;
   return { title: head, body };
 }
