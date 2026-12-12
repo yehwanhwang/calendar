@@ -119,7 +119,7 @@ describe('쉬는 날 계산', () => {
       title: '다음 주 둘 다 쉬는 날',
       body: '12/14(월)에 둘 다 쉬어요. 데이트 계획 세워 볼까요?',
       date: '2026-12-14',
-      url: '/new?date=2026-12-14',
+      url: '/free?d=2026-12-14',
     });
     const none = commonOffDays({ a: MON, b: { ...MON, weekdays: [2] } }, '2026-12-10', '2026-12-31', { events: [], categories: cats });
     expect(weeklyNudge(none, '2026-12-10')).toBeNull();

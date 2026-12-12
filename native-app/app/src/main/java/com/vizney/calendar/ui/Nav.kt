@@ -19,6 +19,9 @@ sealed interface Screen {
     data object Settings : Screen
     data object Search : Screen
     data class CategoryEdit(val id: String? = null) : Screen
+    /** 둘 다 쉬는 날 목록·물어보기, 내 쉬는 날 설정 */
+    data object FreeTime : Screen
+    data object OffPattern : Screen
 }
 
 object Nav {
@@ -90,6 +93,7 @@ object Nav {
             "diary", "album" -> { stack.clear(); tab = Tab.Diary }
             "memo" -> { stack.clear(); tab = Tab.Memo }
             "activity" -> { stack.clear(); tab = Tab.Activity }
+            "free" -> { stack.clear(); tab = Tab.Calendar; push(Screen.FreeTime) }
             else -> { stack.clear(); tab = Tab.Calendar }
         }
     }

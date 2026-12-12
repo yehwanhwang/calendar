@@ -207,7 +207,7 @@ export function weeklyNudge(result, today) {
     title: '다음 주 둘 다 쉬는 날',
     body: days.length === 1 ? `${list}에 둘 다 쉬어요. 데이트 계획 세워 볼까요?` : `${list} 둘 다 쉬어요. 어디 갈지 정해 볼까요?`,
     date: days[0].date,
-    url: `/new?date=${days[0].date}`,
+    url: `/free?d=${days[0].date}`,
   };
 }
 

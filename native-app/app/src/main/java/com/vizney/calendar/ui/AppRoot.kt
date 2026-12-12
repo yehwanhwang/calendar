@@ -228,6 +228,8 @@ private fun Main() {
                 Screen.Settings -> SettingsScreen()
                 Screen.Search -> SearchScreen()
                 is Screen.CategoryEdit -> CategoryEditScreen(screen)
+                Screen.FreeTime -> FreeTimeScreen()
+                Screen.OffPattern -> OffPatternScreen()
             }
         }
     }
