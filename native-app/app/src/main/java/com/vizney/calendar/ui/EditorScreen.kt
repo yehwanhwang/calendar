@@ -61,6 +61,7 @@ import com.vizney.calendar.data.Repo
 import com.vizney.calendar.domain.CalEvent
 import com.vizney.calendar.domain.ChecklistItem
 import com.vizney.calendar.domain.Dates
+import com.vizney.calendar.domain.fillFrom
 import com.vizney.calendar.domain.Labels
 import com.vizney.calendar.domain.Lunar
 import com.vizney.calendar.ui.theme.LocalPalette
@@ -114,6 +115,9 @@ fun EditorScreen(screen: Screen.Editor) {
     var picker by remember { mutableStateOf<String?>(null) } // startDate | endDate | startTime | endTime
     var confirmDelete by remember { mutableStateOf(false) }
     val isNew = original == null
+    // 캡처·문자로 채우기: 공유로 받았으면 바로 연다
+    var capOpen by remember(screen) { mutableStateOf(isNew && screen.capture != null) }
+    var aiNote by remember(screen) { mutableStateOf("") }
     val titles = remember(s.events) { s.events.values.map { it.title }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } }
     val suggestions = if (titleFocused && e.title.length >= 1) titles.filter { it != e.title && it.contains(e.title) }.take(5) else emptyList()
 
@@ -144,6 +148,10 @@ fun EditorScreen(screen: Screen.Editor) {
             }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
+            if (isNew && screen.copyOf == null) {
+                Pill("캡처·문자로 채우기", modifier = Modifier.padding(top = 4.dp)) { capOpen = true }
+            }
+            if (aiNote.isNotEmpty()) Text(aiNote, style = T.small, color = p.muted, modifier = Modifier.padding(top = 8.dp))
             BasicTextField(
                 e.title, { e = e.copy(title = it.take(200)) },
                 textStyle = T.sans(28.sp, FontWeight.ExtraBold, (-0.02).em).copy(color = p.ink),
@@ -269,6 +277,18 @@ fun EditorScreen(screen: Screen.Editor) {
             BigButton("취소", filled = false, modifier = Modifier.weight(1f)) { Nav.pop() }
             BigButton("저장", modifier = Modifier.weight(2f)) { save() }
         }
+    }
+
+    if (capOpen) {
+        CaptureSheet(
+            initial = screen.capture,
+            onPick = { d, note ->
+                capOpen = false
+                e = e.fillFrom(d) { id -> s.categories[id]?.isTodo == false }
+                aiNote = if (note.isNotBlank()) "AI 가 채웠어요. $note" else "AI 가 채웠어요. 맞는지 확인하고 저장해 주세요."
+            },
+            onClose = { capOpen = false },
+        )
     }
 
     when (picker) {

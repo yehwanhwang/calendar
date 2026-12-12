@@ -165,6 +165,36 @@ object Photos {
         }.getOrNull()
     }
 
+    /** 캡처·문자로 일정 넣기: AI 로 보낼 사진(긴 변 2000px JPEG 85, base64). 캡처 글씨가 읽힐 만큼 크게 둔다 */
+    suspend fun aiImage(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching { b64(jpeg(scaled(decodeMax(context, uri, 2000), 2000), 85)) }.getOrNull()
+    }
+
+    /** 고른 사진 미리보기(긴 변 240px) */
+    suspend fun preview(context: Context, uri: Uri): ImageBitmap? = withContext(Dispatchers.IO) {
+        runCatching { scaled(decodeMax(context, uri, 240), 240).asImageBitmap() }.getOrNull()
+    }
+
+    private fun decodeMax(context: Context, uri: Uri, longSide: Int): Bitmap =
+        if (Build.VERSION.SDK_INT >= 28) {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, info, _ ->
+                val long = max(info.size.width, info.size.height)
+                if (long > longSide) {
+                    val s = longSide.toFloat() / long
+                    d.setTargetSize(maxOf(1, (info.size.width * s).roundToInt()), maxOf(1, (info.size.height * s).roundToInt()))
+                }
+                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
+            var sample = 1
+            while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= longSide) sample *= 2
+            context.contentResolver.openInputStream(uri)!!.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+            }!!
+        }
+
     private fun scaled(b: Bitmap, longSide: Int): Bitmap {
         val long = max(b.width, b.height)
         if (long <= longSide) return b
