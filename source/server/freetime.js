@@ -144,12 +144,31 @@ function kindOf(title) {
  * 일정들을 날짜별로 나눈다. 반복 일정도 펼친다. 할 일(kind todo)은 뺀다.
  * → Map(date → [{ owner, kind:'off'|'work'|null, title, startTime, endTime, id }])
  */
-export function dayIndex(events, categories, from, to) {
+/** 이름 후보: '황예환' → ['황예환', '예환'] */
+function nameKeys(name) {
+  const n = typeof name === 'string' ? name.replace(/님$/, '').trim() : '';
+  if (n.length < 2) return [];
+  return n.length >= 3 && /^[가-힣]+$/.test(n) ? [n, n.slice(-2)] : [n];
+}
+
+/**
+ * '함께' 카테고리 일정이라도 제목에 한 사람 이름만 들어 있으면('예환출근', '혜선 병원') 그 사람 일정으로 본다.
+ * names = { a: '이름', b: '이름' } | null
+ */
+export function attributeOwner(owner, title, names) {
+  if (owner !== 'both' || !names) return owner;
+  const has = (seat) => nameKeys(names[seat]).some((k) => title.includes(k));
+  const a = has('a');
+  const b = has('b');
+  return a && !b ? 'a' : b && !a ? 'b' : owner;
+}
+
+export function dayIndex(events, categories, from, to, names = null) {
   const byId = Object.fromEntries(categories.map((c) => [c.id, c]));
   const out = new Map();
   for (const o of expandAll(events.filter((e) => byId[e.categoryId]?.kind !== 'todo'), from, to)) {
     const e = o.event;
-    const item = { id: e.id, owner: ownerOf(e, byId), kind: kindOf(e.title), title: e.title, startTime: e.startTime, endTime: e.endTime, isAnniversary: e.isAnniversary };
+    const item = { id: e.id, owner: attributeOwner(ownerOf(e, byId), e.title, names), kind: kindOf(e.title), title: e.title, startTime: e.startTime, endTime: e.endTime, isAnniversary: e.isAnniversary };
     for (let d = o.date < from ? from : o.date; d <= o.endDate && d <= to; d = addDays(d, 1)) {
       if (!out.has(d)) out.set(d, []);
       out.get(d).push(item);
@@ -177,9 +196,9 @@ function personDay(pattern, who, date, items, holidays) {
  * → { days: [{ date, weekday, reasons:{a,b}, planned:[제목], busy:[{who,title,startTime,endTime}], free:'all'|'partial'|'planned' }],
  *     missing: ['a'|'b'] }  // 패턴도 일정도 없어 알 수 없는 사람
  */
-export function commonOffDays(patterns, from, to, { events = [], categories = [], holidays = {} } = {}) {
+export function commonOffDays(patterns, from, to, { events = [], categories = [], holidays = {}, names = null } = {}) {
   if (!YMD.test(from) || !YMD.test(to) || to < from || diffDays(to, from) > 400) fail('bad_input:range');
-  const idx = dayIndex(events, categories, from, to);
+  const idx = dayIndex(events, categories, from, to, names);
   const days = [];
   let knownA = !!patterns.a;
   let knownB = !!patterns.b;
@@ -213,7 +232,7 @@ export function commonOffDays(patterns, from, to, { events = [], categories = []
 
 /**
  * 설정 없이 일정만 보고 한 사람(seat)이 쉬는 날을 짐작한다.
- * 본인 카테고리에 '출근·근무' 일정이 4번 이상(지난 weeks 주~앞으로 6달) 있으면 날짜 방식: 출근 일정이 있는 달에서 출근 없는 날은 쉼.
+ * 본인 카테고리(또는 제목에 그 사람 이름만 든 '함께' 일정, 예: '예환출근')에 '출근·근무' 일정이 4번 이상(지난 weeks 주~앞으로 6달) 있으면 날짜 방식: 출근 일정이 있는 달에서 출근 없는 날은 쉼.
  * 아니면 지난 weeks 주 동안 그 사람(본인 카테고리 + 함께 카테고리) 일정 중
  *   쉬는 표시: '휴무·연차·휴가…' 일정, 낮 시간(06~16시 시작) 일정
  *   일하는 표시: '출근·근무·당직…' 일정
@@ -221,11 +240,11 @@ export function commonOffDays(patterns, from, to, { events = [], categories = []
  * 공휴일에 '출근' 일정이 있던 적이 있으면 공휴일에도 일하는 사람으로 본다.
  * → { weekdays, cycle:null, holidays, extraOff:[], extraWork:[], source:'events', seen } | null
  */
-export function inferOffPattern(events, categories, seat, today, weeks = 16, holidays = null) {
+export function inferOffPattern(events, categories, seat, today, { weeks = 16, holidays = null, names = null } = {}) {
   const from = addDays(today, -7 * weeks);
   const to = addDays(today, -1);
   // 1) 출근을 날짜마다 일정으로 적는 사람(프리랜서 등): 출근 일정이 있는 달은 출근 없는 날이 쉬는 날
-  const ahead = dayIndex(events, categories, from, addDays(today, 183));
+  const ahead = dayIndex(events, categories, from, addDays(today, 183), names);
   const workDates = [...ahead.entries()]
     .filter(([, items]) => items.some((it) => it.owner === seat && it.kind === 'work'))
     .map(([d]) => d)
@@ -235,7 +254,7 @@ export function inferOffPattern(events, categories, seat, today, weeks = 16, hol
     return { weekdays: [], cycle: null, holidays: true, extraOff: [], extraWork: [], workDates, workMonths, markedOnly: true, source: 'events' };
   }
   // 2) 출근을 안 적는 사람: 요일마다 쉬는 표시를 센다
-  const idx = dayIndex(events, categories, from, to);
+  const idx = dayIndex(events, categories, from, to, names);
   const off = [0, 0, 0, 0, 0, 0, 0];
   const work = [0, 0, 0, 0, 0, 0, 0];
   const activeWeeks = new Set();
@@ -274,6 +293,7 @@ function profilePattern(person) {
  * members = { a, b } (member 또는 undefined) → { a: pattern|null, b: pattern|null } (pattern.source = 'set'|'ai'|'events')
  */
 export function effectivePatterns({ members, events, categories, today, profile }) {
+  const names = { a: members.a?.name ?? null, b: members.b?.name ?? null };
   const out = {};
   for (const seat of ['a', 'b']) {
     const m = members[seat];
@@ -287,7 +307,7 @@ export function effectivePatterns({ members, events, categories, today, profile 
       continue;
     }
     // 출근 일정을 날짜마다 적는 사람은 일정이 가장 정확하다 → 그다음 AI 프로필 → 요일 짐작
-    const guess = inferOffPattern(events, categories, seat, today);
+    const guess = inferOffPattern(events, categories, seat, today, { names });
     out[seat] = guess?.markedOnly ? guess : profilePattern(profile?.people?.[seat]) ?? guess;
   }
   return out;

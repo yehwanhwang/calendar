@@ -55,7 +55,7 @@ export default (ctx) => {
     const eff = effectivePatterns({ members: r, events: events(), categories: categories(), today: today(), profile });
     // 달력에서 찍은 날(일하는 날)을 그날 판정으로 얹는다
     const pats = { a: withMarks(eff.a, r.a?.prefs?.marks), b: withMarks(eff.b, r.b?.prefs?.marks) };
-    const result = commonOffDays(pats, from, to, { events: events(), categories: categories(), holidays: holidaysBetween(from, to) });
+    const result = commonOffDays(pats, from, to, { events: events(), categories: categories(), holidays: holidaysBetween(from, to), names: { a: r.a?.name ?? null, b: r.b?.name ?? null } });
     return { r, result, pats };
   }
 
