@@ -21,7 +21,7 @@
 | 경로 | 내용 |
 | --- | --- |
 | 맨 위 (`index.html`, `assets/`, `icons/`, `sw.js`, `manifest.webmanifest`) | GitHub Pages 로 배포되는 사이트(빌드 결과). 직접 고치지 않는다 |
-| `config.js` | 실제 값(Apps Script 웹 앱 URL, 카카오 REST API 키 — 둘 다 공개 값). 배포 때 덮어쓰지 않는다 |
+| `config.js` | 실제 값(서버 주소, 카카오 REST API 키 — 둘 다 공개 값). 배포 때 덮어쓰지 않는다 |
 | `CNAME`, `.nojekyll` | calendar.vizney.com 연결 |
 | `source/` | 원본. 화면(`src/`, React + TypeScript + Vite), 서버 규칙(`server/`), Apps Script 빌드 결과(`apps-script/Code.gs`), 테스트(`tools/`) |
 | `android-app/` | 안드로이드 앱(Capacitor 9). calendar.vizney.com 을 그대로 연다 |
@@ -45,9 +45,10 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 이 작업 환경에서 GitHub API 중 Actions·Pages·Secrets 는 막혀 있다. 빌드 결과는 `commits/{sha}/check-runs`, Releases API, `ci-logs` 브랜치로 본다.
 - 앱 빌드가 Maven 429 로 실패할 때가 있어 워크플로가 세 번까지 다시 한다.
 
-## 새 서버 (클라우드플레어, 여러 커플) — 2026-12-12 결정, 옮기는 중
+## 서버 (클라우드플레어, 여러 커플) — 2026-12-12 옮김
 
-- 다른 커플도 가입해 쓰게 서버를 클라우드플레어로 옮긴다. 옮기기가 끝나면 아래 '서버 (구글 시트 + Apps Script)' 는 지운다.
+- 2026-12-12 15:24 옛 서버(구글 시트 + Apps Script)에서 옮겼다(일정 8·일기 4·사진 14·세션 4). 웹 `config.js` 의 `apiUrl` 과 앱 `native-app/gradle.properties` 의 `API_URL` 은 `https://calendar-api.yehwan-hwang.workers.dev/`. 새 서버를 쓰는 첫 앱은 `native-34`.
+- 옛 Apps Script 는 읽기 전용(스크립트 속성 `MOVED_TO`)으로 남겨 둔 백업이다. 한동안 문제없으면 아래 '옛 서버' 절과 `core.js`·`gas-entry.js`·`apps-script/` 를 지운다.
 - `source/server/directory.js`: 로그인·세션·사용자·커플 목록·초대 코드(디렉터리 Durable Object 하나). `couple.js`: 커플 하나의 규칙(커플마다 Durable Object 하나, SQLite). `service.js`: 요청 나누기. `features/`: 덧붙인 기능(파일 하나 + `features/index.js` 한 줄).
 - `source/cloudflare/`: 일꾼(`worker.js`, 이름 `calendar-api`), 사진은 R2 버킷 `calendar-photos` 의 `c/{커플 id}/{파일 id}`, cron 은 `CRONS`.
 - 요청 형식은 옛 서버와 같다(`POST {fn, p, token}`). 역할은 `a`(만든 사람)/`b`(들어온 사람), 카테고리 owner 는 `both|a|b`.
@@ -57,7 +58,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 옮기기: 옛 Apps Script 에 스크립트 속성 `NEW_SERVER_URL`, `MIGRATE_KEY` 를 넣고 `migrateToCloudflare` 실행(옛 서버는 읽기 전용이 되고, 데이터·세션·알림 주소·사진을 같은 id 로 옮긴다. 사진이 많으면 여러 번 실행).
 - 확인: `cd source && npx vitest run server`, `cd source/cloudflare && npx wrangler dev --port 8799`(로컬, 카카오 로그인 대신 `/admin/import` 로 세션을 만든다).
 
-## 서버 (구글 시트 + Apps Script)
+## 옛 서버 (구글 시트 + Apps Script, 2026-12-12 부터 읽기 전용)
 
 - `source/server/core.js` 가 규칙의 원본. `npm run build` 가 `source/apps-script/Code.gs` 를 만든다.
 - 서버를 고치면 사용자가 Code.gs 를 Apps Script 에 통째로 붙여 넣고 **배포 → 배포 관리 → 연필 → 버전: 새 버전 → 배포**(URL 그대로).
