@@ -332,6 +332,8 @@ fun SettingsScreen() {
             }
             SettingRow(Ic.plus, "카테고리 추가") { Nav.push(Screen.CategoryEdit()) }
             Divider()
+            SettingRow(Ic.heart, "둘 다 쉬는 날", "일정을 보고 둘 다 쉬는 날을 찾아 데이트를 제안해요") { Nav.push(Screen.FreeTime) }
+            Divider()
             SettingRow(Ic.bell, "앱 알림", "${s.partnerCall}이 일정을 바꾸거나 댓글을 달면 알려 줘요") {
                 if (Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS) else { Push.register(); Repo.emitError("알림을 켰어요.") }
             }
