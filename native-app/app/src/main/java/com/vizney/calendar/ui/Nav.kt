@@ -58,28 +58,24 @@ object Nav {
         jumpTo = fromDate
     }
 
-    /** 날짜 이모지 찍기 중: 날짜 → 이모지. 시작할 때 내가 이미 찍은 것으로 채운다. brush = 지금 고른 이모지 */
+    /** 스티커 붙이기 중: 날짜 → 이모지. 시작할 때 내가 이미 붙인 것으로 채운다. brush = 지금 고른 스티커(마지막에 쓴 것이 남는다) */
     var marking by mutableStateOf(false)
     val markDays = mutableStateMapOf<String, String>()
     var markStart: Map<String, String> = emptyMap()
     var brush by mutableStateOf("💼")
-    /** 이번에 앱을 켠 뒤 찍어 본 적 있는지(없으면 처음 붓은 일하는 날 이모지) */
-    var brushUsed = false
 
-    /** date 가 있으면 그날도: 빈 날이면 brush 로 찍고, 이미 찍힌 날이면 그 이모지를 brush 로 고른다 */
-    fun startMarking(existing: Map<String, String>, brush: String, date: String?) {
+    /** date 가 있으면 그날도: 빈 날이면 brush 를 붙이고, 이미 붙은 날이면 그 스티커를 brush 로 고른다 */
+    fun startMarking(existing: Map<String, String>, date: String?) {
         endCopy()
         markStart = existing.toMap()
         markDays.clear(); markDays.putAll(existing)
-        this.brush = brush
-        if (date != null) { val had = markDays[date]; if (had != null) this.brush = had else markDays[date] = brush }
+        if (date != null) { val had = markDays[date]; if (had != null) brush = had else markDays[date] = brush }
         sheetOpen = false
         marking = true
     }
 
-    /** 찍기 중 날짜 누르기: 같은 이모지면 지우고, 아니면 고른 이모지로 */
+    /** 붙이기 중 날짜 누르기: 같은 스티커면 떼고, 아니면 고른 스티커로 */
     fun toggleMark(date: String) {
-        brushUsed = true
         if (markDays[date] == brush) markDays.remove(date) else markDays[date] = brush
     }
 

@@ -47,7 +47,7 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
   }, []);
   const today = todayKST();
 
-  // 날짜 이모지(출근 💼 등): 날짜 숫자 왼쪽에 하나. 내 것이 없는 날은 짝 것을 흐리게. 찍는 것은 앱에서 한다
+  // 날짜 스티커(이모지, 출근 💼 등): 칸 맨 아래에. 내 것과 짝 것이 같은 날이면 나란히. 붙이는 것은 앱에서 한다
   const mine = useMemo(() => markDays(me?.prefs.marks), [me?.prefs.marks]);
   const theirs = useMemo(() => markDays(partner?.prefs.marks), [partner?.prefs.marks]);
   const markLabel = (date: string) =>
@@ -94,9 +94,15 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
     }
     return m;
   }, [occs, first, last]);
+  // 스티커가 붙은 주는 맨 아래 한 줄을 스티커 자리로 비운다
   const weekLayouts = useMemo(
-    () => Array.from({ length: weeks }, (_, w) => layoutWeek(occs, addDays(gridStart, w * 7), Math.max(lanes, 1), first, last)),
-    [occs, weeks, gridStart, lanes, first, last],
+    () =>
+      Array.from({ length: weeks }, (_, w) => {
+        const ws = addDays(gridStart, w * 7);
+        const sticker = Array.from({ length: 7 }, (_, c) => addDays(ws, c)).some((d) => d >= first && d <= last && (mine[d] || theirs[d]));
+        return layoutWeek(occs, ws, Math.max(sticker ? lanes - 1 : lanes, 1), first, last);
+      }),
+    [occs, weeks, gridStart, lanes, first, last, mine, theirs],
   );
   const dayOccs = useMemo(() => onDay(expandAll(calEvents, cursor.selected, cursor.selected), cursor.selected), [calEvents, cursor.selected]);
   const anniversaries = useMemo(() => upcomingAnniversaries(visible, today, 366).slice(0, 5), [visible, today]);
@@ -197,7 +203,9 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
                 const lists = todoByDate.get(date) ?? [];
                 const items = lists.flatMap((e) => e.checklist);
                 const left = items.filter((x) => !x.done).length;
+                const stickers = [mine[date], theirs[date]].filter(Boolean);
                 const cls = [
+                  stickers.length ? 'has-sticker' : '',
                   'day',
                   date === cursor.selected ? 'selected' : '',
                   date === today ? 'today' : '',
@@ -224,9 +232,11 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
                     onClick={() => select(date)}
                   >
                     <span className="num">{parts(date).d}</span>
-                    {(mine[date] || theirs[date]) && (
-                      <span className={`day-emoji ${mine[date] ? '' : 'partner'}`} aria-hidden="true">
-                        {mine[date] || theirs[date]}
+                    {lanes > 0 && stickers.length > 0 && (
+                      <span className={`day-sticker ${stickers.length > 1 ? 'two' : ''}`} aria-hidden="true">
+                        {stickers.map((e, i) => (
+                          <i key={i}>{e}</i>
+                        ))}
                       </span>
                     )}
                     {todoCategory && items.length > 0 && (
@@ -235,9 +245,12 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
                       </span>
                     )}
                     {lanes === 0
-                      ? count > 0 && (
+                      ? (count > 0 || stickers.length > 0) && (
                           <span className="dots" aria-hidden="true">
-                            {list.slice(0, 3).map((o) => (
+                            {stickers.map((e, i) => (
+                              <b key={i}>{e}</b>
+                            ))}
+                            {list.slice(0, stickers.length ? 2 : 3).map((o) => (
                               <i key={o.key} className={`c-${catOf(o.event).color}`} />
                             ))}
                           </span>
@@ -306,7 +319,7 @@ function DaySheet({
   date: string;
   withYear: boolean;
   hol?: string[];
-  /** 그날 이모지 한 마디: '나 💼 · 하늘 🏃' */
+  /** 그날 스티커 한 마디: '나 💼 · 하늘 🏃' */
   mark?: string;
   occs: Occurrence[];
   todos: CalEvent[];

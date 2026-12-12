@@ -180,17 +180,8 @@ object Repo {
         private set
     val myId: String? get() = session?.userId
 
-    /** 짝이 찍은 날짜 이모지도 볼지. 이 폰에만 둔다. */
-    private val _showPartnerMarks = MutableStateFlow(true)
-    val showPartnerMarks: StateFlow<Boolean> = _showPartnerMarks
-    fun setShowPartnerMarks(v: Boolean) {
-        _showPartnerMarks.value = v
-        prefs.edit().putBoolean("partnerMarks", v).apply()
-    }
-
     fun init(context: Context) {
         prefs = context.getSharedPreferences("couple", Context.MODE_PRIVATE)
-        _showPartnerMarks.value = prefs.getBoolean("partnerMarks", true)
         cacheFile = File(context.filesDir, "cache.json")
         session = prefs.getString("session", null)?.let { runCatching { json.decodeFromString(Session.serializer(), it) }.getOrNull() }
         _multi.value = prefs.getBoolean("multi", false)
@@ -639,34 +630,24 @@ object Repo {
     }
 
     /**
-     * 날짜 이모지 바꾸기(서버 setMarks). 화면을 먼저 바꾸고 뒤에서 보낸다. 실패하면 서버 내용으로 되돌린다.
-     * set = 날짜 → 이모지(null 이면 지움). emoji = 일하는 날 이모지, work = 쉬는 날 찾기에 쓸지(바꿀 때만).
+     * 날짜 스티커 바꾸기(서버 setMarks). 화면을 먼저 바꾸고 뒤에서 보낸다. 실패하면 서버 내용으로 되돌린다.
+     * set = 날짜 → 이모지(null 이면 뗌).
      */
-    fun setMarks(set: Map<String, String?> = emptyMap(), emoji: String? = null, work: Boolean? = null) {
+    fun setMarks(set: Map<String, String?>) {
         val uid = myId ?: return
+        if (set.isEmpty()) return
         edit { s ->
             val me = s.members[uid] ?: return@edit s
             val old = me.prefs.marks ?: Marks()
             val days = old.dayMap.toMutableMap()
             for ((d, e) in set) if (e.isNullOrEmpty()) days.remove(d) else days[d] = e
-            val workEmoji = emoji ?: old.emoji
-            val marks = old.copy(
-                emoji = workEmoji, work = work ?: old.work,
-                days = days.toSortedMap(), dates = days.filterValues { it == workEmoji }.keys.sorted(),
-            )
+            val marks = old.copy(days = days.toSortedMap(), dates = days.filterValues { it == old.emoji }.keys.sorted())
             s.copy(members = s.members + (uid to me.copy(prefs = me.prefs.copy(marks = marks))))
         }
         scope.launch {
             runCatching {
-                callFn(
-                    "setMarks",
-                    buildJsonObject {
-                        if (set.isNotEmpty()) put("set", buildJsonObject { for ((d, e) in set) put(d, if (e.isNullOrEmpty()) JsonNull else JsonPrimitive(e)) })
-                        if (emoji != null) put("emoji", emoji)
-                        if (work != null) put("work", work)
-                    },
-                )
-            }.onFailure { emitError("날짜 이모지를 저장하지 못했어요. 잠시 뒤 다시 해 주세요.") }
+                callFn("setMarks", buildJsonObject { put("set", buildJsonObject { for ((d, e) in set) put(d, if (e.isNullOrEmpty()) JsonNull else JsonPrimitive(e)) }) })
+            }.onFailure { emitError("스티커를 저장하지 못했어요. 잠시 뒤 다시 해 주세요.") }
             pull()
         }
     }

@@ -89,13 +89,13 @@ private fun range(today: String): Pair<String, String> {
 private fun describe(pt: OffPattern?): String {
     if (pt == null) return "아직 모르겠어요"
     val what = when {
-        pt.source == "marks" -> "일하는 날 이모지 찍은 날 말고는 쉼"
+        pt.source == "marks" -> "💼 붙인 날 말고는 쉼"
         pt.markedOnly -> "출근 일정이 없는 날 쉼"
         pt.cycle != null -> "${pt.cycle.work}일 일하고 ${pt.cycle.off}일 쉼"
         pt.weekdays.isNotEmpty() -> pt.weekdays.sortedBy { (it + 6) % 7 }.joinToString("·") { Dates.WEEKDAYS[it] } + "요일 쉼"
         else -> "정해진 쉬는 요일 없음"
     } + if (pt.holidays && !pt.markedOnly) ", 공휴일 쉼" else ""
-    val from = when (pt.source) { "ai" -> "AI 가 일정을 보고"; "events" -> "일정에서"; "marks" -> "달력 날짜 이모지로 계산"; else -> "직접 고친 값" }
+    val from = when (pt.source) { "ai" -> "AI 가 일정을 보고"; "events" -> "일정에서"; "marks" -> "달력에 붙인 💼 로 계산"; else -> "직접 고친 값" }
     return "$what ($from)"
 }
 

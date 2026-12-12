@@ -108,6 +108,8 @@ private val SHEET_PEEK = 58.dp
 private val BAR_TOP = 29.dp
 private val BAR_H = 15.dp
 private val BAR_PITCH = 17.dp
+/** 칸 맨 아래 스티커 줄 높이(스티커가 있는 주는 막대를 이만큼 덜 그린다) */
+private val STICKER_H = 24.dp
 
 private fun weeksOf(m: YearMonth): Int {
     val lead = m.atDay(1).dayOfWeek.value % 7
@@ -133,12 +135,11 @@ fun CalendarScreen() {
     val todoLists = remember(s) { s.visibleTodoLists }
     val anniversaries = remember(s.events, today) { Anniversaries.upcoming(s.events.values, today) }
     var showFilter by remember { mutableStateOf(false) }
-    // 날짜 이모지: 날짜 숫자 왼쪽에 하나. 내 것이 없는 날은 짝 것을 흐리게
-    val showPartner by Repo.showPartnerMarks.collectAsState()
+    // 날짜 스티커(이모지): 칸 맨 아래에 붙는다. 내 것과 짝 것이 같은 날이면 나란히
     val myMarks = s.me?.prefs?.marks
     val partnerMarks = s.partner?.prefs?.marks
     val savedMine = remember(myMarks) { myMarks?.dayMap.orEmpty() }
-    val theirs = remember(partnerMarks, showPartner) { if (showPartner) partnerMarks?.dayMap.orEmpty() else emptyMap() }
+    val theirs = remember(partnerMarks) { partnerMarks?.dayMap.orEmpty() }
     val marks = MarkInput(
         mine = if (Nav.marking) Nav.markDays.toMap() else savedMine,
         theirs = theirs,
@@ -150,7 +151,7 @@ fun CalendarScreen() {
 
     fun openDay(date: String, hasItems: Boolean) {
         if (Nav.marking) {
-            // 찍기: 고른 이모지로 찍고, 같은 이모지를 다시 누르면 지운다
+            // 붙이기: 고른 스티커를 붙이고, 같은 스티커를 다시 누르면 뗀다
             Nav.toggleMark(date)
             if (YearMonth.from(LocalDate.parse(date)) != month) scope.launch { pager.animateScrollToPage(pageOf(date)) }
             return
@@ -173,10 +174,10 @@ fun CalendarScreen() {
     }
     fun goToday() { Nav.selected = today; scope.launch { pager.animateScrollToPage(pageOf(today)) } }
 
-    // 날짜를 길게 누르면 찍기 시작(빈 날이면 그날도 찍힘)
+    // 날짜를 길게 누르면 스티커 붙이기 시작(빈 날이면 그날도 붙음)
     fun longDay(date: String) {
         if (copying != null || Nav.marking) return openDay(date, true)
-        Nav.startMarking(savedMine, if (Nav.brushUsed) Nav.brush else myMarks?.emoji ?: Marks.WORK_EMOJI, date)
+        Nav.startMarking(savedMine, date)
     }
 
     BackHandler(enabled = Nav.sheetOpen && Nav.stack.isEmpty() && copying == null && !Nav.marking) { Nav.sheetOpen = false }
@@ -188,10 +189,10 @@ fun CalendarScreen() {
             Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconBtn(Ic.close, "찍기 그만두기") { Nav.endMarking() }
+            IconBtn(Ic.close, "붙이기 그만두기") { Nav.endMarking() }
             Column(Modifier.weight(1f)) {
-                Text("날짜에 이모지 찍기", style = T.sans(17.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("아래에서 이모지를 고르고 날짜를 눌러요. 다시 누르면 빠져요.", style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("스티커 붙이기", style = T.sans(17.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("스티커를 고르고 날짜를 눌러요. 다시 누르면 떼어져요.", style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text("${month.monthValue}월", style = T.num(20.sp, FontWeight.ExtraBold))
         } else if (copying != null) Row(
@@ -250,7 +251,7 @@ fun CalendarScreen() {
                 HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1) { page ->
                     MonthGrid(monthOf(page), calEvents, todoLists, s, today, marks, ::openDay, ::longDay)
                 }
-                if (Nav.marking) MarkBar(month, myMarks?.emoji ?: Marks.WORK_EMOJI, savedMine) else
+                if (Nav.marking) MarkBar(month, savedMine) else
                 if (copying != null) CopyBar(copying) else
                 DaySheet(Nav.selected, today, calEvents, todoLists, s, marks, Modifier.fillMaxWidth().height(sheetH))
             }
@@ -307,14 +308,17 @@ private fun MonthGrid(
         Column(Modifier.fillMaxSize()) {
             for (w in 0 until weeks) {
                 val ws = Dates.addDays(start, w * 7L)
-                val layout = remember(occs, ws, fit) {
+                // 스티커가 붙은 주는 맨 아래 한 줄을 스티커 자리로 비운다
+                val stickers = (0 until 7).any { Dates.addDays(ws, it.toLong()).let { d -> d in marks.mine || d in marks.theirs } }
+                val wfit = if (stickers && !dotsOnly) ((rowH - BAR_TOP - STICKER_H) / BAR_PITCH).toInt().coerceAtLeast(1) else fit
+                val layout = remember(occs, ws, wfit) {
                     if (dotsOnly) null else {
-                        val l = Layout.week(occs, ws, fit.coerceAtMost(8))
+                        val l = Layout.week(occs, ws, wfit.coerceAtMost(8))
                         // 넘치면 마지막 줄을 '+N' 자리로 비운다
-                        if (fit > 1 && l.more.any { it > 0 }) Layout.week(occs, ws, fit.coerceAtMost(8) - 1) else l
+                        if (wfit > 1 && l.more.any { it > 0 }) Layout.week(occs, ws, wfit.coerceAtMost(8) - 1) else l
                     }
                 }
-                val lanes = if (layout == null) 0 else if (layout.more.any { it > 0 } && fit > 1) fit - 1 else fit
+                val lanes = if (layout == null) 0 else if (layout.more.any { it > 0 } && wfit > 1) wfit.coerceAtMost(8) - 1 else wfit
                 Box(Modifier.fillMaxWidth().height(rowH).clipToBounds()) {
                     Divider()
                     Row(Modifier.fillMaxSize()) {
@@ -328,13 +332,12 @@ private fun MonthGrid(
                             val isToday = date == today
                             val picked = Nav.copyFrom != null && date in Nav.copyPicks
                             val isSel = date == Nav.selected && Nav.copyFrom == null && !Nav.marking
-                            val myEmoji = marks.mine[date]
-                            val shownEmoji = myEmoji ?: marks.theirs[date]
+                            val dayStickers = listOfNotNull(marks.mine[date], marks.theirs[date])
                             Box(
                                 Modifier.weight(1f).fillMaxSize()
                                     .background(if (isSel && !isToday) p.soft else androidx.compose.ui.graphics.Color.Transparent)
                                     .then(if (picked) Modifier.padding(1.dp).border(2.dp, p.ink, RoundedCornerShape(6.dp)) else Modifier)
-                                    .combinedClickable(role = Role.Button, onLongClickLabel = "이모지 찍기", onLongClick = { onLong(date) }) { onDay(date, has) }
+                                    .combinedClickable(role = Role.Button, onLongClickLabel = "스티커 붙이기", onLongClick = { onLong(date) }) { onDay(date, has) }
                                     .semantics { contentDescription = Dates.formatDay(date) + (if (has) ", 일정 있음" else "") + marks.label(date)?.let { ", $it" }.orEmpty() },
                             ) {
                                 Box(
@@ -357,14 +360,16 @@ private fun MonthGrid(
                                     Modifier.align(Alignment.BottomEnd).padding(4.dp).size(16.dp).clip(CircleShape).background(p.ink),
                                     contentAlignment = Alignment.Center,
                                 ) { Icon(Ic.check, "고름", tint = p.onInk, modifier = Modifier.size(11.dp)) }
-                                // 날짜 왼쪽 이모지(짝 것은 흐리게)
-                                if (shownEmoji != null) Text(
-                                    shownEmoji,
-                                    style = T.sans(11.sp).copy(lineHeight = 13.sp),
-                                    maxLines = 1, softWrap = false,
-                                    modifier = Modifier.align(Alignment.TopStart).padding(start = 2.dp, top = 8.dp)
-                                        .alpha((if (myEmoji != null) 1f else 0.45f) * (if (inMonth) 1f else 0.5f)),
-                                )
+                                // 스티커: 칸 맨 아래 가운데(둘이면 나란히 조금 작게). 시트를 펼쳐 칸이 낮으면 점 줄에 작게
+                                if (dayStickers.isNotEmpty() && !dotsOnly) Row(
+                                    Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).alpha(if (inMonth) 1f else 0.4f),
+                                    horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    for (e in dayStickers) Text(
+                                        e, style = T.sans(if (dayStickers.size > 1) 14.sp else 17.sp).copy(lineHeight = 20.sp),
+                                        maxLines = 1, softWrap = false,
+                                    )
+                                }
                                 // 오른쪽 할 일: 남은 수를 검은 동그라미 안에, 다 했으면 테두리 동그라미 안 체크
                                 if (todos.isNotEmpty()) Box(
                                     Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 2.dp).size(14.dp).clip(CircleShape)
@@ -379,11 +384,12 @@ private fun MonthGrid(
                                 }
                                 if (dotsOnly) {
                                     val cats = dotsByDate[date].orEmpty()
-                                    if (cats.isNotEmpty()) Row(
-                                        Modifier.align(Alignment.TopCenter).padding(top = 30.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    if (cats.isNotEmpty() || dayStickers.isNotEmpty()) Row(
+                                        Modifier.align(Alignment.TopCenter).padding(top = if (dayStickers.isEmpty()) 30.dp else 27.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        for (cid in cats.take(4)) Box(Modifier.size(5.dp).clip(CircleShape).background(categoryColor(s.categories[cid]?.color, p.dark)))
+                                        for (e in dayStickers) Text(e, style = T.sans(10.sp).copy(lineHeight = 12.sp), maxLines = 1, softWrap = false, modifier = Modifier.alpha(if (inMonth) 1f else 0.4f))
+                                        for (cid in cats.take(if (dayStickers.isEmpty()) 4 else 2)) Box(Modifier.size(5.dp).clip(CircleShape).background(categoryColor(s.categories[cid]?.color, p.dark)))
                                     }
                                 }
                             }
@@ -428,53 +434,58 @@ private fun MonthGrid(
     }
 }
 
-/** 찍기 중 아래: 이모지 고르기 줄 + 이 달 찍은 수·바꾼 수 + 완료 */
+/** 붙이기 중 아래: 스티커 고르기 줄 + 이 달 붙인 수 + 완료 */
 @Composable
-private fun MarkBar(month: YearMonth, workEmoji: String, saved: Map<String, String>) {
+private fun MarkBar(month: YearMonth, saved: Map<String, String>) {
     val p = LocalPalette.current
     var custom by remember { mutableStateOf(false) }
-    // 고를 이모지: 일하는 날 이모지, 기본 몇 개, 내가 써 본 것
-    val choices = remember(workEmoji, saved) {
-        (listOf(workEmoji) + Marks.PRESETS + saved.values.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }).distinct()
+    // 고를 스티커: 기본 몇 개 + 내가 써 본 것(많이 쓴 순)
+    val choices = remember(saved) {
+        (Marks.PRESETS + saved.values.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }).distinct()
     }
     val all = (choices + listOfNotNull(Nav.brush.takeIf { it !in choices })).distinct()
     val inMonth = Nav.markDays.count { it.key.startsWith(month.toString()) && it.value == Nav.brush }
     val changed = Nav.markChanges()
     Column(Modifier.fillMaxWidth().background(p.bg).navigationBarsPadding()) {
+        Divider()
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             for (e in all) {
                 val on = e == Nav.brush
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape)
-                        .then(if (on) Modifier.border(2.dp, p.ink, CircleShape) else Modifier.border(1.dp, p.line, CircleShape))
+                    Modifier.size(44.dp).clip(CircleShape)
+                        .then(if (on) Modifier.background(p.soft).border(2.dp, p.ink, CircleShape) else Modifier.border(1.dp, p.line, CircleShape))
                         .clickable(role = Role.RadioButton, onClickLabel = "$e 고르기") { Nav.brush = e }
                         .semantics { selected = on },
                     contentAlignment = Alignment.Center,
-                ) { Text(e, style = T.sans(19.sp)) }
+                ) { Text(e, style = T.sans(21.sp)) }
             }
             Box(
-                Modifier.size(40.dp).clip(CircleShape).border(1.dp, p.line, CircleShape).clickable(onClickLabel = "다른 이모지") { custom = true },
+                Modifier.size(44.dp).clip(CircleShape).border(1.dp, p.line, CircleShape).clickable(onClickLabel = "다른 스티커") { custom = true },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Ic.plus, "다른 이모지", tint = p.ink, modifier = Modifier.size(16.dp)) }
+            ) { Icon(Ic.plus, "다른 스티커", tint = p.muted, modifier = Modifier.size(16.dp)) }
         }
         Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
                 Text("${month.monthValue}월 ${Nav.brush} ${inMonth}일", style = T.bodyBold)
                 Text(
-                    if (changed.isEmpty()) "옆으로 밀면 다른 달도 찍어요" else "${changed.size}일 바뀜",
-                    style = T.small, color = p.muted, maxLines = 1,
+                    when {
+                        changed.isNotEmpty() -> "${changed.size}일 바뀜 · 옆으로 밀면 다른 달"
+                        Nav.brush == Marks.WORK_EMOJI -> "${Marks.WORK_EMOJI} 붙인 날은 출근으로 계산해요"
+                        else -> "옆으로 밀면 다른 달에도 붙여요"
+                    },
+                    style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             BigButton("완료") {
                 if (changed.isNotEmpty()) {
-                    Repo.setMarks(set = changed)
-                    Repo.emitError("날짜 이모지를 저장했어요.")
+                    Repo.setMarks(changed)
+                    Repo.emitError("스티커를 저장했어요.")
                 }
                 Nav.endMarking()
             }
@@ -491,10 +502,10 @@ fun EmojiInputDialog(onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val picked = firstGrapheme(text)
     AlertDialog(
         onDismissRequest = onDismiss, containerColor = p.bg,
-        title = { Text("다른 이모지", style = T.sans(18.sp, FontWeight.Bold)) },
+        title = { Text("다른 스티커", style = T.sans(18.sp, FontWeight.Bold)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("키보드에서 이모지 하나를 골라 주세요. 둘이 뜻을 정해 두면 돼요.", style = T.body, color = p.muted)
+                Text("키보드에서 이모지 하나를 골라 주세요.", style = T.body, color = p.muted)
                 BasicTextField(
                     text, { text = firstGrapheme(it.trim()) ?: "" },
                     textStyle = T.sans(28.sp).copy(color = p.ink), cursorBrush = SolidColor(p.ink), singleLine = true,
@@ -598,12 +609,7 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
                     modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(p.ink).padding(horizontal = 7.dp, vertical = 1.dp),
                 )
                 if (holiday != null) Text(holiday, style = T.sans(12.sp, FontWeight.Medium), color = p.red, maxLines = 1)
-                marks.label(date)?.let {
-                    Text(
-                        it, style = T.sans(11.sp, FontWeight.Bold), maxLines = 1,
-                        modifier = Modifier.border(1.dp, p.ink, RoundedCornerShape(999.dp)).padding(horizontal = 7.dp, vertical = 1.dp),
-                    )
-                }
+                marks.stickers(date)?.let { Text(it, style = T.sans(16.sp), maxLines = 1, softWrap = false) }
                 Text(
                     if (open) "" else summary, style = T.sans(13.sp), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(start = 4.dp),
@@ -767,11 +773,14 @@ private fun CategoryFilter(s: Snapshot) {
     }
 }
 
-/** 날짜 이모지: 내 것(찍는 중이면 고르는 중인 것), 짝 것(설정에서 끄면 빈 것) */
+/** 날짜 스티커: 내 것(붙이는 중이면 고르는 중인 것), 짝 것 */
 private class MarkInput(val mine: Map<String, String>, val theirs: Map<String, String>, val partner: String) {
     /** 그날 한 마디: '나 💼 · 하늘 🏃' */
     fun label(date: String): String? = listOfNotNull(
         mine[date]?.let { "나 $it" },
         theirs[date]?.let { "$partner $it" },
     ).joinToString(" · ").ifEmpty { null }
+
+    /** 그날 붙은 스티커만: '💼 🏃' */
+    fun stickers(date: String): String? = listOfNotNull(mine[date], theirs[date]).joinToString(" ").ifEmpty { null }
 }

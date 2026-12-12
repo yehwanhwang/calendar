@@ -118,13 +118,13 @@ data class MemberPrefs(
     val weeklyNudge: Boolean = true,
     /** AI 도우미에 동의한 때(ISO). 없으면 꺼짐 */
     val aiConsent: String? = null,
-    /** 달력 날짜 이모지(서버 setMarks 가 저장). 날짜 숫자 왼쪽에 보인다. */
+    /** 달력 날짜 스티커(서버 setMarks 가 저장). 날짜 칸 맨 아래에 보인다. */
     val marks: Marks? = null,
 )
 
 /**
- * 달력 날짜마다 찍는 이모지 하나. emoji = 일하는 날 이모지(기본 💼, 쉬는 날 찾기에 씀).
- * days = 날짜 → 이모지. 옛 모양은 dates 만 있어서 그 날짜를 일하는 날 이모지로 읽는다.
+ * 달력 날짜 스티커: 날짜마다 이모지 하나(사람마다). days = 날짜 → 이모지.
+ * 💼(emoji) 를 붙인 날은 출근으로 보고 쉬는 날 찾기에 쓴다. 옛 모양은 dates 만 있어서 그 날짜를 💼 로 읽는다.
  */
 @Serializable
 data class Marks(
@@ -138,8 +138,8 @@ data class Marks(
 
     companion object {
         const val WORK_EMOJI = "💼"
-        /** 찍기 모드에서 먼저 보이는 이모지 */
-        val PRESETS = listOf("💼", "🏠", "🏃", "📚", "✈️", "🏥", "🎉")
+        /** 붙이기 화면에 먼저 보이는 스티커 */
+        val PRESETS = listOf("💼", "🍞", "🏃", "🧘", "🏠", "📚", "✈️", "❤️")
     }
 }
 
