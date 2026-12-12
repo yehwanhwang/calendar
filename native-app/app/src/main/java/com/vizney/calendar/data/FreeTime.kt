@@ -19,6 +19,8 @@ data class OffPattern(
     val holidays: Boolean = true,
     val extraOff: List<String> = emptyList(),
     val extraWork: List<String> = emptyList(),
+    /** 어디서 왔는지(서버가 채움): set 고친 값 · ai AI 가 일정을 보고 · events 일정 짐작 */
+    val source: String = "set",
 )
 
 @Serializable
@@ -41,16 +43,25 @@ data class FreeDay(
 )
 
 @Serializable
-data class OffGuess(val weekdays: List<Int> = emptyList(), val weeks: Int = 0)
+data class Like(val what: String, val count: Int = 0, val where: String? = null)
+
+/** 일정에서 읽은 둘의 활동(자주 한 것·제안) */
+@Serializable
+data class CoupleProfile(
+    val likes: List<Like> = emptyList(),
+    val ideas: List<String> = emptyList(),
+    val summary: String = "",
+    val source: String? = null,
+)
 
 @Serializable
 data class FreeDays(
     val days: List<FreeDay> = emptyList(),
     /** 쉬는 날을 아직 모르는 자리(a/b) */
     val missing: List<String> = emptyList(),
+    /** 사람별로 파악한 쉬는 패턴(a/b) */
     val patterns: Map<String, OffPattern?> = emptyMap(),
-    /** 내 패턴이 없을 때 지난 '휴무' 일정으로 짐작한 요일 */
-    val guess: OffGuess? = null,
+    val profile: CoupleProfile? = null,
 )
 
 @Serializable
@@ -71,6 +82,7 @@ object FreeTime {
     suspend fun days(from: String, to: String): FreeDays =
         json.decodeFromJsonElement(Repo.callFn("freeDays", buildJsonObject { put("from", from); put("to", to) }))
 
+    /** 짐작이 틀렸을 때 고치기. pattern 이 null 이면 다시 일정으로 알아서 파악 */
     suspend fun setPattern(pattern: OffPattern?, region: String?, weekly: Boolean) {
         Repo.callFn(
             "setOffPattern",
@@ -81,10 +93,6 @@ object FreeTime {
             },
         )
         Repo.pull()
-    }
-
-    suspend fun dismissGuess() {
-        Repo.callFn("dismissOffGuess", JsonObject(emptyMap()))
     }
 
     suspend fun ask(q: String): FreeAnswer =
