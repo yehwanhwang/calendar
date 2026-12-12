@@ -9,6 +9,7 @@ import {
   commonOffDays,
   guessWeekdays,
   inferOffPattern,
+  attributeOwner,
   effectivePatterns,
   plainProfile,
   cleanProfile,
@@ -153,6 +154,19 @@ describe('쉬는 날 계산', () => {
     expect(p2.a).toMatchObject({ weekdays: [1, 2], holidays: false, source: 'ai' });
     const low = { people: { a: { offWeekdays: [5], confidence: 'low' } } };
     expect(effectivePatterns({ members, events: evs, categories: cats, today, profile: low }).a.source).toBe('events');
+  });
+
+  it("'함께' 카테고리의 '예환출근'은 제목의 이름으로 그 사람 일정으로 본다", () => {
+    const evs = ['2026-12-01', '2026-12-04', '2026-12-08', '2026-12-10', '2026-12-15'].map((d) => ev({ title: '예환출근', categoryId: 'cat-both', startDate: d, endDate: d, startTime: '07:00' }));
+    const names = { a: '황예환', b: '혜선' };
+    expect(attributeOwner('both', '예환출근', names)).toBe('a');
+    expect(attributeOwner('both', '예환 혜선 저녁', names)).toBe('both');
+    expect(attributeOwner('a', '혜선 생일', names)).toBe('a');
+    expect(inferOffPattern(evs, cats, 'a', '2026-12-12', { names })).toMatchObject({ markedOnly: true, workMonths: ['2026-12'] });
+    expect(inferOffPattern(evs, cats, 'a', '2026-12-12')).toBeNull(); // 이름을 모르면 '함께' 일정이라 못 가린다
+    // 혜선 님은 예환 님 출근 날에도 쉰다
+    const r = commonOffDays({ a: inferOffPattern(evs, cats, 'a', '2026-12-12', { names }), b: { ...MON, weekdays: [1, 2] } }, '2026-12-14', '2026-12-16', { events: evs, categories: cats, names });
+    expect(r.days.map((d) => d.date)).toEqual(['2026-12-14']); // 15일(화)은 예환 출근, 16일(수)은 혜선 출근
   });
 
   it('둘의 활동 프로필: AI 없이 함께 일정 반복 횟수, AI 요청에는 메모 본문을 안 보낸다', () => {
