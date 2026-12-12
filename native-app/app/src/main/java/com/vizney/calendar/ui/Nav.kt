@@ -3,6 +3,7 @@ package com.vizney.calendar.ui
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.vizney.calendar.domain.Dates
@@ -57,24 +58,43 @@ object Nav {
         jumpTo = fromDate
     }
 
-    /** 날짜 찍기 중(출근일 등): 고른 날들. 시작할 때 내가 이미 찍은 날로 채운다 */
+    /** 날짜 이모지 찍기 중: 날짜 → 이모지. 시작할 때 내가 이미 찍은 것으로 채운다. brush = 지금 고른 이모지 */
     var marking by mutableStateOf(false)
-    val markPicks = mutableStateListOf<String>()
-    val markStart = mutableListOf<String>()
+    val markDays = mutableStateMapOf<String, String>()
+    var markStart: Map<String, String> = emptyMap()
+    var brush by mutableStateOf("💼")
+    /** 이번에 앱을 켠 뒤 찍어 본 적 있는지(없으면 처음 붓은 일하는 날 이모지) */
+    var brushUsed = false
 
-    fun startMarking(existing: List<String>, date: String?) {
+    /** date 가 있으면 그날도: 빈 날이면 brush 로 찍고, 이미 찍힌 날이면 그 이모지를 brush 로 고른다 */
+    fun startMarking(existing: Map<String, String>, brush: String, date: String?) {
         endCopy()
-        markStart.clear(); markStart.addAll(existing)
-        markPicks.clear(); markPicks.addAll(existing)
-        if (date != null) { if (date in markPicks) markPicks.remove(date) else markPicks.add(date) }
+        markStart = existing.toMap()
+        markDays.clear(); markDays.putAll(existing)
+        this.brush = brush
+        if (date != null) { val had = markDays[date]; if (had != null) this.brush = had else markDays[date] = brush }
         sheetOpen = false
         marking = true
     }
 
+    /** 찍기 중 날짜 누르기: 같은 이모지면 지우고, 아니면 고른 이모지로 */
+    fun toggleMark(date: String) {
+        brushUsed = true
+        if (markDays[date] == brush) markDays.remove(date) else markDays[date] = brush
+    }
+
+    /** 시작 때와 달라진 날: 날짜 → 이모지(지운 날은 null) */
+    fun markChanges(): Map<String, String?> {
+        val out = LinkedHashMap<String, String?>()
+        for ((d, e) in markDays) if (markStart[d] != e) out[d] = e
+        for (d in markStart.keys) if (d !in markDays) out[d] = null
+        return out
+    }
+
     fun endMarking() {
         marking = false
-        markPicks.clear()
-        markStart.clear()
+        markDays.clear()
+        markStart = emptyMap()
     }
 
     fun endCopy() {

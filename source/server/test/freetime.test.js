@@ -391,11 +391,31 @@ describe('둘의 쉬는 날 서버 함수', () => {
 describe('달력에서 찍은 날(프리랜서 출근일)', () => {
   it('applyMarks: 넣고 빼기·중복·1년 지난 날짜 정리·이름 검사', () => {
     let m = applyMarks(null, { add: ['2026-12-15', '2026-12-17', '2026-12-15'] }, '2026-12-12');
-    expect(m).toEqual({ name: '출근', work: true, dates: ['2026-12-15', '2026-12-17'] });
-    m = applyMarks({ ...m, dates: ['2025-11-01', ...m.dates] }, { remove: ['2026-12-17'], add: ['2026-12-18'], name: ' 학원 ', work: false }, '2026-12-12');
-    expect(m).toEqual({ name: '학원', work: false, dates: ['2026-12-15', '2026-12-18'] });
+    expect(m).toEqual({ name: '출근', work: true, emoji: '💼', days: { '2026-12-15': '💼', '2026-12-17': '💼' }, dates: ['2026-12-15', '2026-12-17'] });
+    // 옛 모양(dates 만)도 읽는다
+    m = applyMarks({ name: '출근', work: true, dates: ['2025-11-01', '2026-12-15', '2026-12-17'] }, { remove: ['2026-12-17'], add: ['2026-12-18'], name: ' 학원 ', work: false }, '2026-12-12');
+    expect(m).toEqual({ name: '학원', work: false, emoji: '💼', days: { '2026-12-15': '💼', '2026-12-18': '💼' }, dates: ['2026-12-15', '2026-12-18'] });
     expect(() => applyMarks(m, { name: '  ' }, '2026-12-12')).toThrow('bad_input:name');
     expect(() => applyMarks(m, { add: ['12/15'] }, '2026-12-12')).toThrow('bad_input:add');
+  });
+
+  it('applyMarks: 날짜마다 이모지 하나, 일하는 날 이모지만 dates 에', () => {
+    let m = applyMarks(null, { set: { '2026-12-15': '💼', '2026-12-16': '🏃', '2026-12-17': '👨‍👩‍👧' } }, '2026-12-12');
+    expect(m.days).toEqual({ '2026-12-15': '💼', '2026-12-16': '🏃', '2026-12-17': '👨‍👩‍👧' });
+    expect(m.dates).toEqual(['2026-12-15']);
+    // 같은 날 다른 이모지로 바꾸기·지우기, add 에 with
+    m = applyMarks(m, { set: { '2026-12-15': '🏠', '2026-12-16': null }, add: ['2026-12-20'], with: '📚' }, '2026-12-12');
+    expect(m.days).toEqual({ '2026-12-15': '🏠', '2026-12-17': '👨‍👩‍👧', '2026-12-20': '📚' });
+    expect(m.dates).toEqual([]);
+    // 일하는 날 이모지를 바꾸면 그 이모지를 찍은 날이 일하는 날
+    m = applyMarks(m, { emoji: '🏠' }, '2026-12-12');
+    expect(m.dates).toEqual(['2026-12-15']);
+    expect(() => applyMarks(m, { set: { '2026-12-15': '출근' } }, '2026-12-12')).toThrow('bad_input:emoji');
+    expect(() => applyMarks(m, { set: { '2026-12-15': '💼🏃' } }, '2026-12-12')).toThrow('bad_input:emoji');
+    expect(() => applyMarks(m, { emoji: '' }, '2026-12-12')).toThrow('bad_input:emoji');
+    expect(() => applyMarks(m, { set: ['2026-12-15'] }, '2026-12-12')).toThrow('bad_input:set');
+    // 글자 하나도 된다
+    expect(applyMarks(m, { set: { '2026-12-19': '출' } }, '2026-12-12').days['2026-12-19']).toBe('출');
   });
 
   it('withMarks: 패턴 없이 찍기만 하면 찍은 달의 안 찍은 날이 쉬는 날, 다른 달은 모름', () => {
@@ -405,6 +425,10 @@ describe('달력에서 찍은 날(프리랜서 출근일)', () => {
     expect(isOffDay(p, '2027-01-05')).toBe(null);
     // 일하는 날이 아닌 표시(학원 등)는 계산에 안 쓴다
     expect(withMarks(null, { name: '학원', work: false, dates: ['2026-12-15'] })).toBe(null);
+    // 일하는 날 이모지가 아닌 날은 계산에 안 쓴다
+    const e = withMarks(null, { emoji: '💼', days: { '2026-12-15': '💼', '2026-12-16': '🏃' } });
+    expect(isOffDay(e, '2026-12-16')).toBe(true);
+    expect(withMarks(null, { emoji: '💼', days: { '2026-12-16': '🏃' } })).toBe(null);
     // 요일 패턴이 있으면 찍은 날만 일하는 날로 덮는다(월요일 휴무인데 월요일 출근)
     expect(isOffDay(withMarks(MON, { work: true, dates: ['2026-12-14'] }), '2026-12-14')).toBe(false);
     expect(isOffDay(withMarks(MON, { work: true, dates: ['2026-12-14'] }), '2026-12-21')).toBe(true);
@@ -420,7 +444,10 @@ describe('달력에서 찍은 날(프리랜서 출근일)', () => {
     const { a, b } = await couple(s);
     await s.call('setOffPattern', b, { pattern: { weekdays: [1] } });
     const saved = await s.call('setMarks', a, { add: ['2026-12-14', '2026-12-16', '2026-12-17'] });
-    expect(saved.data.prefs.marks).toEqual({ name: '출근', work: true, dates: ['2026-12-14', '2026-12-16', '2026-12-17'] });
+    expect(saved.data.prefs.marks.dates).toEqual(['2026-12-14', '2026-12-16', '2026-12-17']);
+    expect(saved.data.prefs.marks.days['2026-12-14']).toBe('💼');
+    // 운동 이모지는 쉬는 날 계산에 안 들어간다
+    await s.call('setMarks', a, { set: { '2026-12-21': '🏃' } });
     // 다른 설정 저장이 표시를 지우지 않는다
     await s.call('savePrefs', a, { prefs: { hidden: [] } });
     const r = (await s.call('freeDays', a, { from: '2026-12-01', to: '2026-12-31' })).data;

@@ -8,6 +8,7 @@ import { WEEKDAYS, addDays, addMonths, daysInMonth, formatDay, formatTime, parts
 import type { CalEvent, Occurrence } from '../lib/types';
 import { REPEAT_LABEL } from '../lib/types';
 import { formatLunar } from '../lib/lunar';
+import { markDays } from '../lib/marks';
 import { isDemo } from '../lib/config';
 import { Icon, IconBtn, SettingsButton } from './ui';
 import { CategoryFilterSheet } from './CategoryViews';
@@ -46,13 +47,11 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
   }, []);
   const today = todayKST();
 
-  // 날짜 찍기(출근일 등): 나는 ╱, 짝은 ╲ 빗금. 찍는 것은 앱에서 한다
-  const myMarks = me?.prefs.marks;
-  const theirMarks = partner?.prefs.marks;
-  const mineSet = useMemo(() => new Set(myMarks?.dates ?? []), [myMarks]);
-  const theirSet = useMemo(() => new Set(theirMarks?.dates ?? []), [theirMarks]);
+  // 날짜 이모지(출근 💼 등): 날짜 숫자 왼쪽에 하나. 내 것이 없는 날은 짝 것을 흐리게. 찍는 것은 앱에서 한다
+  const mine = useMemo(() => markDays(me?.prefs.marks), [me?.prefs.marks]);
+  const theirs = useMemo(() => markDays(partner?.prefs.marks), [partner?.prefs.marks]);
   const markLabel = (date: string) =>
-    [mineSet.has(date) ? `나 ${myMarks?.name || '출근'}` : '', theirSet.has(date) ? `${partner?.name || '짝'} ${theirMarks?.name || '출근'}` : ''].filter(Boolean).join(' · ');
+    [mine[date] ? `나 ${mine[date]}` : '', theirs[date] ? `${partner?.name || '짝'} ${theirs[date]}` : ''].filter(Boolean).join(' · ');
 
   const first = ymd(cursor.y, cursor.m, 1);
   const last = ymd(cursor.y, cursor.m, daysInMonth(cursor.y, cursor.m));
@@ -203,8 +202,6 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
                   date === cursor.selected ? 'selected' : '',
                   date === today ? 'today' : '',
                   dayHol || c === 0 ? 'red' : c === 6 ? 'sat' : '',
-                  mineSet.has(date) ? 'mark-me' : '',
-                  theirSet.has(date) ? 'mark-partner' : '',
                 ].join(' ');
                 const label = [
                   formatDay(date),
@@ -227,10 +224,14 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
                     onClick={() => select(date)}
                   >
                     <span className="num">{parts(date).d}</span>
+                    {(mine[date] || theirs[date]) && (
+                      <span className={`day-emoji ${mine[date] ? '' : 'partner'}`} aria-hidden="true">
+                        {mine[date] || theirs[date]}
+                      </span>
+                    )}
                     {todoCategory && items.length > 0 && (
-                      <span className={`todo-badge c-${todoCategory.color} ${left ? '' : 'all-done'}`} aria-hidden="true">
-                        <Icon name={left ? 'checklist' : 'check'} size={10} weight={2.4} />
-                        {left > 0 && left}
+                      <span className={`todo-badge ${left ? '' : 'all-done'}`} aria-hidden="true">
+                        {left > 0 ? (left > 9 ? '9+' : left) : <Icon name="check" size={8} weight={2.6} />}
                       </span>
                     )}
                     {lanes === 0
@@ -305,7 +306,7 @@ function DaySheet({
   date: string;
   withYear: boolean;
   hol?: string[];
-  /** 찍은 날 한 마디: '나 출근 · 하늘 학원' */
+  /** 그날 이모지 한 마디: '나 💼 · 하늘 🏃' */
   mark?: string;
   occs: Occurrence[];
   todos: CalEvent[];

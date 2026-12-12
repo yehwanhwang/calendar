@@ -143,3 +143,12 @@ describe('month bars', () => {
     expect(bars[0]).toMatchObject({ col: 2, span: 2, contLeft: true, contRight: false });
   });
 });
+
+describe('날짜 이모지(markDays)', () => {
+  it('새 모양은 days, 옛 모양은 dates 를 💼 로 읽는다', async () => {
+    const { markDays } = await import('./marks');
+    expect(markDays({ emoji: '💼', days: { '2026-12-15': '🏃' }, dates: [] })).toEqual({ '2026-12-15': '🏃' });
+    expect(markDays({ name: '출근', work: true, dates: ['2026-12-15'] })).toEqual({ '2026-12-15': '💼' });
+    expect(markDays(undefined)).toEqual({});
+  });
+});

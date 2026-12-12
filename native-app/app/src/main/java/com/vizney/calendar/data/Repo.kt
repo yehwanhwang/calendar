@@ -180,7 +180,7 @@ object Repo {
         private set
     val myId: String? get() = session?.userId
 
-    /** 짝이 찍은 날도 빗금으로 볼지. 이 폰에만 둔다. */
+    /** 짝이 찍은 날짜 이모지도 볼지. 이 폰에만 둔다. */
     private val _showPartnerMarks = MutableStateFlow(true)
     val showPartnerMarks: StateFlow<Boolean> = _showPartnerMarks
     fun setShowPartnerMarks(v: Boolean) {
@@ -639,16 +639,21 @@ object Repo {
     }
 
     /**
-     * 달력에서 찍은 날 바꾸기(서버 setMarks). 화면을 먼저 바꾸고 뒤에서 보낸다. 실패하면 서버 내용으로 되돌린다.
-     * add·remove 는 날짜 목록, name·work 는 바꿀 때만.
+     * 날짜 이모지 바꾸기(서버 setMarks). 화면을 먼저 바꾸고 뒤에서 보낸다. 실패하면 서버 내용으로 되돌린다.
+     * set = 날짜 → 이모지(null 이면 지움). emoji = 일하는 날 이모지, work = 쉬는 날 찾기에 쓸지(바꿀 때만).
      */
-    fun setMarks(add: List<String> = emptyList(), remove: List<String> = emptyList(), name: String? = null, work: Boolean? = null) {
+    fun setMarks(set: Map<String, String?> = emptyMap(), emoji: String? = null, work: Boolean? = null) {
         val uid = myId ?: return
         edit { s ->
             val me = s.members[uid] ?: return@edit s
             val old = me.prefs.marks ?: Marks()
-            val dates = (old.dates + add).toSortedSet().apply { removeAll(remove.toSet()) }.toList()
-            val marks = old.copy(name = name ?: old.name, work = work ?: old.work, dates = dates)
+            val days = old.dayMap.toMutableMap()
+            for ((d, e) in set) if (e.isNullOrEmpty()) days.remove(d) else days[d] = e
+            val workEmoji = emoji ?: old.emoji
+            val marks = old.copy(
+                emoji = workEmoji, work = work ?: old.work,
+                days = days.toSortedMap(), dates = days.filterValues { it == workEmoji }.keys.sorted(),
+            )
             s.copy(members = s.members + (uid to me.copy(prefs = me.prefs.copy(marks = marks))))
         }
         scope.launch {
@@ -656,13 +661,12 @@ object Repo {
                 callFn(
                     "setMarks",
                     buildJsonObject {
-                        if (add.isNotEmpty()) put("add", JsonArray(add.map { JsonPrimitive(it) }))
-                        if (remove.isNotEmpty()) put("remove", JsonArray(remove.map { JsonPrimitive(it) }))
-                        if (name != null) put("name", name)
+                        if (set.isNotEmpty()) put("set", buildJsonObject { for ((d, e) in set) put(d, if (e.isNullOrEmpty()) JsonNull else JsonPrimitive(e)) })
+                        if (emoji != null) put("emoji", emoji)
                         if (work != null) put("work", work)
                     },
                 )
-            }.onFailure { emitError("찍은 날을 저장하지 못했어요. 잠시 뒤 다시 해 주세요.") }
+            }.onFailure { emitError("날짜 이모지를 저장하지 못했어요. 잠시 뒤 다시 해 주세요.") }
             pull()
         }
     }

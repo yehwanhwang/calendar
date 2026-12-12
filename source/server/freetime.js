@@ -62,32 +62,75 @@ export function cleanOffPattern(p) {
   };
 }
 
-// 달력에서 날짜를 찍어 두는 표시(member.prefs.marks). 프리랜서처럼 일하는 요일이 그때그때 다른 사람용.
-//   { name: '출근', work: true, dates: ['YYYY-MM-DD'] }
-//   work 면 찍은 날 = 일하는 날. 패턴이 없으면 '찍은 날이 하나라도 있는 달'에서 안 찍은 날을 쉬는 날로 본다.
+// 달력에서 날짜마다 이모지 하나를 찍어 두는 표시(member.prefs.marks). 출근·운동·학원처럼 둘이 약속한 뜻으로 쓴다.
+//   { name, work, emoji: '💼', days: { 'YYYY-MM-DD': '💼' }, dates: ['YYYY-MM-DD'] }
+//   emoji 는 '일하는 날 이모지'. dates 는 days 중 그 이모지를 찍은 날(서버가 맞춰 둔다. 쉬는 날 계산·옛 화면이 읽는다).
+//   work 면 dates = 일하는 날. 패턴이 없으면 '일하는 날을 하나라도 찍은 달'에서 안 찍은 날을 쉬는 날로 본다.
+//   옛 모양({ name, work, dates })은 dates 를 일하는 날 이모지로 찍은 것으로 읽는다.
 export const MARK_MAX = 400;
+export const WORK_EMOJI = '💼';
 
-/** 표시 바꾸기: 이름·일하는 날 여부·날짜 넣고 빼기. 1년 넘게 지난 날짜는 버린다. */
+/** 이모지 하나(또는 글자 하나)만 받는다. 아니면 bad_input:emoji */
+export function cleanEmoji(v) {
+  if (typeof v !== 'string') fail('bad_input:emoji');
+  const e = v.trim();
+  if (!e || e.length > 16 || /[\s\u0000-\u001f]/.test(e)) fail('bad_input:emoji');
+  if (typeof Intl !== 'undefined' && Intl.Segmenter) {
+    if ([...new Intl.Segmenter().segment(e)].length !== 1) fail('bad_input:emoji');
+  } else if ([...e].length > 8) fail('bad_input:emoji');
+  return e;
+}
+
+/** 저장된 표시를 지금 모양으로 읽는다(옛 dates 만 있는 것 포함) */
+export function readMarks(m) {
+  const emoji = typeof m?.emoji === 'string' && m.emoji ? m.emoji : WORK_EMOJI;
+  const days = {};
+  if (m?.days && typeof m.days === 'object') Object.assign(days, m.days);
+  else for (const d of m?.dates ?? []) days[d] = emoji;
+  return { name: m?.name ?? '출근', work: m?.work !== false, emoji, days };
+}
+
+/**
+ * 표시 바꾸기. p = { set?: { 날짜: 이모지|null }, add?: [날짜], with?: 이모지, remove?: [날짜], emoji?, name?, work? }
+ *   add 는 with(없으면 일하는 날 이모지)로 찍는다(타임트리 가져오기의 출근 → 💼). 1년 넘게 지난 날짜는 버린다.
+ */
 export function applyMarks(prev, p, today) {
-  const base = prev ?? { name: '출근', work: true, dates: [] };
-  const add = dateList(p.add, 'add');
-  const remove = new Set(dateList(p.remove, 'remove'));
+  const base = readMarks(prev);
+  const emoji = p.emoji === undefined ? base.emoji : cleanEmoji(p.emoji);
+  const days = { ...base.days };
+  const addWith = p.with == null ? emoji : cleanEmoji(p.with);
+  for (const d of dateList(p.add, 'add')) days[d] = addWith;
+  for (const d of dateList(p.remove, 'remove')) delete days[d];
+  if (p.set != null) {
+    if (typeof p.set !== 'object' || Array.isArray(p.set)) fail('bad_input:set');
+    const entries = Object.entries(p.set);
+    if (entries.length > MARK_MAX) fail('bad_input:set');
+    for (const [d, e] of entries) {
+      if (!YMD.test(d)) fail('bad_input:set');
+      if (e == null || e === '') delete days[d];
+      else days[d] = cleanEmoji(e);
+    }
+  }
   const oldest = addDays(today, -366);
-  const dates = [...new Set([...(base.dates ?? []), ...add])].filter((d) => !remove.has(d) && d >= oldest).sort();
-  if (dates.length > MARK_MAX) fail('bad_input:too_many');
-  let name = base.name ?? '출근';
+  const kept = {};
+  for (const d of Object.keys(days).sort()) if (d >= oldest) kept[d] = days[d];
+  if (Object.keys(kept).length > MARK_MAX) fail('bad_input:too_many');
+  let name = base.name;
   if (p.name !== undefined) {
     name = typeof p.name === 'string' ? p.name.trim().slice(0, 8) : '';
     if (!name) fail('bad_input:name');
   }
-  const work = p.work === undefined ? base.work !== false : p.work !== false;
-  return { name, work, dates };
+  const work = p.work === undefined ? base.work : p.work !== false;
+  const dates = Object.keys(kept).filter((d) => kept[d] === emoji);
+  return { name, work, emoji, days: kept, dates };
 }
 
 /** 쉬는 날 계산에 쓸 패턴: offPattern 에 '일하는 날로 찍은 날'을 얹는다 */
 export function withMarks(pattern, marks) {
-  if (!marks?.work || !marks.dates?.length) return pattern ?? null;
-  const workDates = marks.dates;
+  if (!marks) return pattern ?? null;
+  const m = readMarks(marks);
+  const workDates = Object.keys(m.days).filter((d) => m.days[d] === m.emoji).sort();
+  if (!m.work || !workDates.length) return pattern ?? null;
   const workMonths = [...new Set(workDates.map((d) => d.slice(0, 7)))];
   if (!pattern) return { weekdays: [], cycle: null, holidays: true, extraOff: [], extraWork: [], workDates, workMonths, markedOnly: true, source: 'marks' };
   // 일정에서 짐작한 '출근 없는 날 쉼' 패턴이면 찍은 날을 합친다
