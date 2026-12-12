@@ -90,7 +90,8 @@ await wait(1200);
 await h.goto(base + '#/?d=2026-12-11', { waitUntil: 'networkidle0' });
 await poke(h);
 await wait(1200);
-check('지우 폰에 하늘 할 일 (보기만)', (await h.$$eval('.todo-item .txt', (e) => e.map((x) => x.textContent))).includes('우체국 가기') && !(await h.$('.todo-add')));
+// 예전 서버는 할 일 카테고리 주인이 한 사람(보기만), 새 서버는 함께(둘 다 적기)
+check('지우 폰에 하늘 할 일', (await h.$$eval('.todo-item .txt', (e) => e.map((x) => x.textContent))).includes('우체국 가기'));
 // 다시 열면 기기 사본으로 바로
 await h.reload({ waitUntil: 'domcontentloaded' });
 await h.waitForSelector('.tabbar', { timeout: 3000 });
@@ -132,7 +133,8 @@ await clickText(x, '.choice', '초대 코드로 들어가기');
 await x.type('.code-input', inviteCode);
 await clickText(x, '.big-btn', '들어가기');
 await wait(1200);
-check('세 번째 사람은 못 들어옴', (await text(x)).includes('이미 두 사람이 있어요') && !(await x.$('.tabbar')));
+// 예전 서버: 자리가 다 참, 새 서버: 쓴 코드는 끝남
+check('세 번째 사람은 못 들어옴', /이미 두 사람이 있어요|초대 코드를 찾지 못했어요/.test(await text(x)) && !(await x.$('.tabbar')));
 // 로그아웃
 await h.goto(base + '#/settings', { waitUntil: 'networkidle0' });
 await clickText(h, 'button.row', '로그아웃');
