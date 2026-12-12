@@ -1,4 +1,4 @@
-import type { Activity, CalEvent, Category, Comment, DiaryPhoto, DiaryPost, Member, MemberPrefs, Memo, Role } from './types';
+import type { Activity, CalEvent, Category, Comment, CoupleInfo, DiaryPhoto, DiaryPost, Member, MemberPrefs, Memo } from './types';
 
 export type Table = 'events' | 'comments' | 'reactions' | 'memos' | 'members' | 'categories' | 'activity' | 'diary';
 
@@ -13,7 +13,7 @@ export interface ImportBundle {
   comments: Array<Pick<Comment, 'id' | 'eventId' | 'authorName' | 'body' | 'createdAt'>>;
 }
 
-/** 데모(이 기기에만 저장)와 구글 시트 서버(둘이 함께)가 같은 모양으로 동작한다 */
+/** 데모(이 기기에만 저장)와 서버(두 사람이 함께)가 같은 모양으로 동작한다 */
 export interface Repo {
   readonly mode: 'demo' | 'sheet';
 
@@ -25,8 +25,21 @@ export interface Repo {
 
   // 두 사람
   listMembers(): Promise<Member[]>;
-  takenRoles(): Promise<Role[]>;
-  join(role: Role, name: string): Promise<void>;
+  /** 초대 코드·짝 해제 정보 (마지막으로 서버에 물어본 것) */
+  coupleInfo(): CoupleInfo;
+  /** 새 커플 캘린더를 만들고 나를 첫 사람으로 */
+  createCouple(name: string): Promise<void>;
+  /** 짝에게 받은 초대 코드로 들어가기 */
+  joinCouple(code: string, name: string): Promise<void>;
+  /** 새 초대 코드 받기 (예전 코드는 끝난다) */
+  newInviteCode(): Promise<CoupleInfo>;
+  /** 짝 연결 해제: 두 사람 모두 나가고 30일 동안 내려받기·되돌리기 */
+  leaveCouple(): Promise<void>;
+  /** 되돌리기. 짝이 먼저 되돌려 바로 함께가 됐으면 true */
+  restoreCouple(): Promise<boolean>;
+  exportData(): Promise<unknown>;
+  /** 계정 삭제: 내 정보·세션을 지우고 카카오 연결을 끊는다 */
+  deleteAccount(): Promise<void>;
   savePrefs(prefs: MemberPrefs): Promise<void>;
 
   // 카테고리
@@ -78,6 +91,9 @@ export interface Repo {
   vapidPublicKey?(): string | null;
   /** 뒤에서 보낸 저장이 실패했을 때 */
   onError?(cb: (msg: string) => void): () => void;
+
+  /** 서버에서 바뀐 것을 지금 받아 온다 (짝이 들어오기를 기다리는 화면에서) */
+  refresh?(): Promise<void>;
 
   /** 상대가 바꾼 내용이 들어오면 알려 준다 */
   subscribe(cb: (table: Table) => void): () => void;

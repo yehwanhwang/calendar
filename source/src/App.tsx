@@ -7,6 +7,7 @@ import { MemoView } from './components/MemoView';
 import { DiaryView } from './components/DiaryView';
 import { ActivityView } from './components/ActivityView';
 import { SearchView } from './components/SearchView';
+import { InviteView } from './components/InviteView';
 import { SettingsView } from './components/SettingsView';
 import { JoinView, LoginView } from './components/AuthViews';
 import { Icon, type IconName } from './components/ui';
@@ -32,7 +33,7 @@ function InAppNotice({ onStay }: { onStay: () => void }) {
     <div className="screen auth">
       <div className="auth-box">
         <h1>{browser}에서 열어요</h1>
-        <p className="hint">부부 캘린더는 {browser}에서 열려요. 넘어가지 않으면 아래 버튼을 눌러 주세요.</p>
+        <p className="hint">카카오톡 안에서는 로그인과 알림이 잘 안 돼요. {browser}에서 열어 주세요. 넘어가지 않으면 아래 버튼을 눌러 주세요.</p>
         <button type="button" className="big-btn" onClick={() => openWays()}>
           {browser}에서 열기
         </button>
@@ -196,6 +197,7 @@ function Routes({ route, cursor, setCursor }: { route: ReturnType<typeof useRout
   if (first === 'new') return <EventEditor key={`new-${route.query.toString()}`} query={route.query} />;
   if (first === 'search') return <SearchView />;
   if (first === 'settings') return <SettingsView />;
+  if (first === 'invite') return <InviteView />;
 
   const tab: Tab = first === 'diary' || first === 'album' ? 'diary' : first === 'activity' ? 'activity' : first === 'memo' ? 'memo' : 'calendar';
   return (

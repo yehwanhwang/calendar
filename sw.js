@@ -9,7 +9,7 @@ self.addEventListener('push', (event) => {
   } catch (e) {
     data = { body: event.data ? event.data.text() : '' };
   }
-  const title = data.title || '부부 캘린더';
+  const title = data.title || '커플 캘린더';
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || '',
