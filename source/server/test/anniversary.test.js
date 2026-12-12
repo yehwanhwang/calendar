@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { memoryService } from '../memory-service.js';
 import { dueReminders, isDayCountTitle, isMilestone, reminderText, upcomingAnniversaries } from '../../src/lib/anniversary.ts';
 import { addDays } from '../../src/lib/dates.ts';
-import { ideasPrompt, inferPatterns, nearOffDays, readPattern } from '../features/anniversary.js';
+import { activitiesOf, ideasPrompt, inferPatterns, nearOffDays, readPattern } from '../features/anniversary.js';
 
 const aiCalls = [];
 
@@ -72,9 +72,10 @@ describe('기념일 규칙', () => {
 
   it('지난 일정에서 자주 하는 일과 함께 시간을 보내는 요일을 읽는다', () => {
     const p = readPattern([...hikes, ...gym], [both, mine], '2026-12-12');
-    expect(p.likes[0]).toMatchObject({ what: '북한산 등산', count: 8, who: '함께', weekdays: ['월'] });
-    expect(p.likes.map((l) => l.what)).toEqual(['북한산 등산', '관악산 등산', '헬스']);
-    expect(p.likes[2]).toMatchObject({ who: '각자', slot: '저녁' });
+    // 제목이 달라도('북한산 등산', '관악산 등산 (2차)') 같은 활동으로 센다
+    expect(p.likes[0]).toMatchObject({ what: '등산', count: 12, who: '함께', weekdays: ['월'], examples: ['북한산 등산', '관악산 등산 2차'] });
+    expect(p.likes.map((l) => l.what)).toEqual(['등산', '헬스']);
+    expect(p.likes[1]).toMatchObject({ who: '각자', slot: '저녁' });
     expect(p.togetherWeekdays).toEqual([1]);
   });
 
@@ -97,8 +98,29 @@ describe('기념일 규칙', () => {
     const t = ideasPrompt({ item, viewerIsFor: null, offDays: ['2027-05-03'], region: '', pattern: readPattern(hikes, [both], '2026-12-12'), avoid: [] });
     expect(t).toContain('결혼기념일 3주년');
     expect(t).toContain('5월 3일(월)');
-    expect(t).toContain('북한산 등산: 8번, 함께, 주로 월요일 종일');
+    expect(t).toContain('등산: 12번, 함께, 주로 월요일 종일 (예: 북한산 등산, 관악산 등산 2차)');
     expect(t).not.toMatch(/예빵|자기|비밀/);
+  });
+
+  it('활동 묶음: 여러 날 일정은 한 번, 생활 일정·부동산은 빼고, 제목 속 이름은 AI 에 안 보낸다', () => {
+    expect(activitiesOf('계양산+복사골수영장 자유수영')).toEqual(['등산', '수영']);
+    expect(activitiesOf('언니랑도봉산데이뚜')).toEqual(['등산']);
+    expect(activitiesOf('문래 볼더링')).toEqual(['클라이밍']);
+    expect(activitiesOf('신도림부동산 & 자전거구경')).toEqual(['자전거']);
+    expect(activitiesOf('교보문고 산책')).toEqual(['교보문고 산책']);
+    expect(activitiesOf('예환이네집 일박')).toEqual([]);
+    expect(activitiesOf('미용실')).toEqual([]);
+    const trip = { ...evAt('t', '지리산 종주', '2026-10-25'), endDate: '2026-10-27' };
+    const trip2 = { ...evAt('t2', '설악산 1박', '2026-11-08'), endDate: '2026-11-09' };
+    const climbs = ['예환클라이밍', '양재 클라이밍', '문래 볼더링'].map((t, i) => evAt(`c${i}`, t, addDays('2026-11-01', i)));
+    const p = readPattern([trip, trip2, ...climbs], [both], '2026-12-12');
+    expect(p.likes.find((l) => l.what === '등산').count).toBe(2);
+    expect(p.likes.find((l) => l.what === '클라이밍').count).toBe(3);
+    const wed = { ...base, id: 'w', title: '결혼기념일', annKind: 'wedding', startDate: '2024-05-04', endDate: '2024-05-04' };
+    const [item] = upcomingAnniversaries([wed], '2027-04-20', 30);
+    const t = ideasPrompt({ item, viewerIsFor: null, offDays: [], region: '', pattern: p, avoid: [], names: ['황예환', '혜선'] });
+    expect(t).toContain('클라이밍: 3번');
+    expect(t).not.toContain('예환');
   });
 });
 
@@ -195,7 +217,7 @@ describe('기념일 서버', () => {
     expect(aiCalls).toHaveLength(1);
     expect(aiCalls[0].model).toBe('claude-opus-5-5');
     const prompt = aiCalls[0].messages[0].content[0].text;
-    expect(prompt).toContain('북한산 등산: 10번, 함께, 주로 월요일');
+    expect(prompt).toContain('등산: 10번, 함께, 주로 월요일');
     // 설정 없이 월요일을 쉬는 날로 읽어 5/3(월)을 먼저 준다
     expect(prompt).toContain('둘 다 쉬는 날(가까운 순): 5월 3일(월), 5월 10일(월)');
     expect(aiCalls[0].system).not.toMatch(/선물 3개/);
@@ -216,7 +238,7 @@ describe('기념일 서버', () => {
     await s.call('setAiConsent', b, { on: true });
     const r = await s.call('anniversaryIdeas', a, { eventId: id, date: '2027-05-04' });
     expect(r.ok).toBe(true);
-    expect(r.data).toMatchObject({ label: '결혼기념일 3주년', refreshLeft: 3, offDays: ['2027-05-03', '2027-05-10', '2027-04-26'], basis: ['북한산 등산 10번'] });
+    expect(r.data).toMatchObject({ label: '결혼기념일 3주년', refreshLeft: 3, offDays: ['2027-05-03', '2027-05-10', '2027-04-26'], basis: ['등산 10번'] });
     expect(r.data.ideas.plans).toHaveLength(3);
     expect(r.data.ideas.gifts).toBeUndefined();
     expect((await s.call('anniversaryIdeas', b, { eventId: id, date: '2027-05-04' })).data.ideas).toEqual(r.data.ideas);

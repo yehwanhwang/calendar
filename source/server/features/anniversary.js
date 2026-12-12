@@ -7,6 +7,9 @@ import { addDays, diffDays, parts, weekday, WEEKDAYS } from '../../src/lib/dates
 import { aiEnvFor, aiJson, requireAiConsent } from '../ai.js';
 import { commonOffDays, dayIndex, effectivePatterns, holidaysBetween, OFF_WORDS, WORK_WORDS } from '../freetime.js';
 import { readProfile } from './freetime.js';
+import { ACTIVITIES, activitiesOf } from '../activities.js';
+
+export { ACTIVITIES, activitiesOf };
 
 const KST = 9 * 3600000;
 /** 같은 회차 제안을 다시 만들 수 있는 횟수(처음 것 빼고) */
@@ -61,18 +64,10 @@ const dayText = (d) => {
   return `${m}월 ${dd}일(${WEEKDAYS[weekday(d)]})`;
 };
 const slot = (t) => (!t ? '종일' : t < '12:00' ? '오전' : t < '17:00' ? '오후' : '저녁');
-/** 같은 활동으로 묶으려고 제목을 다듬는다: 숫자·괄호·꾸밈표 뺌 */
-const norm = (title) =>
-  title
-    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
-    .replace(/[0-9]+(차|회|번째)?/g, ' ')
-    .replace(/[^\p{L}\s]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 
 /**
- * 지난 1년 일정에서 두 사람의 패턴을 읽는다(AI 없이).
- * → { likes: [{ what, count, who:'함께'|'각자', weekdays:['월'], slot }], togetherWeekdays: [1], lastTime: [제목] }
+ * 지난 1년 일정에서 두 사람의 패턴을 읽는다(AI 없이). 여러 날 일정도 한 번으로 센다.
+ * → { likes: [{ what, count, who:'함께'|'각자', weekdays:['월'], slot, examples:[제목] }], togetherWeekdays: [1], lastTime: [제목] }
  */
 export function readPattern(events, categories, today, anniversaryDate = null) {
   const from = addDays(today, -LOOKBACK);
@@ -81,23 +76,25 @@ export function readPattern(events, categories, today, anniversaryDate = null) {
   const acts = new Map();
   const together = [0, 0, 0, 0, 0, 0, 0];
   let togetherDays = 0;
-  for (const [d, items] of idx) {
+  const counted = new Set();
+  for (const [d, items] of [...idx].sort(([x], [y]) => x.localeCompare(y))) {
     const wd = weekday(d);
     let any = false;
-    const seenToday = new Set();
     for (const it of items) {
       if (it.isAnniversary || it.kind || OFF_WORDS.test(it.title) || WORK_WORDS.test(it.title) || isDayCountTitle(it.title)) continue;
-      const k = norm(it.title);
-      if (k.length < 2 || seenToday.has(k)) continue;
-      seenToday.add(k);
-      if (!acts.has(k)) acts.set(k, { what: k, count: 0, both: 0, wd: [0, 0, 0, 0, 0, 0, 0], slots: {} });
-      const a = acts.get(k);
-      a.count++;
-      a.wd[wd]++;
-      a.slots[slot(it.startTime)] = (a.slots[slot(it.startTime)] ?? 0) + 1;
-      if (it.owner === 'both') {
-        a.both++;
-        any = true;
+      const names = activitiesOf(it.title);
+      if (names.length && it.owner === 'both') any = true;
+      if (counted.has(it.id)) continue; // 여러 날 일정은 첫날만
+      counted.add(it.id);
+      for (const k of names) {
+        if (!acts.has(k)) acts.set(k, { what: k, count: 0, both: 0, wd: [0, 0, 0, 0, 0, 0, 0], slots: {}, ex: new Map() });
+        const a = acts.get(k);
+        a.count++;
+        a.wd[wd]++;
+        a.slots[slot(it.startTime)] = (a.slots[slot(it.startTime)] ?? 0) + 1;
+        if (it.owner === 'both') a.both++;
+        const ex = it.title.replace(/[^\p{L}\p{N}\s&+]/gu, ' ').replace(/\s+/g, ' ').trim();
+        if (ex && ex !== k) a.ex.set(ex, (a.ex.get(ex) ?? 0) + 1);
       }
     }
     if (any) {
@@ -116,6 +113,7 @@ export function readPattern(events, categories, today, anniversaryDate = null) {
       who: a.both * 2 >= a.count ? '함께' : '각자',
       weekdays: top(a.wd).slice(0, 2).map(([i]) => WEEKDAYS[i]),
       slot: Object.entries(a.slots).sort((x, y) => y[1] - x[1])[0][0],
+      examples: [...a.ex].sort((x, y) => y[1] - x[1]).slice(0, 3).map(([t]) => t),
     }));
   const togetherWeekdays = togetherDays >= 6 ? top(together).filter(([, n]) => n >= togetherDays * 0.25).map(([i]) => i) : [];
   // 지난해 같은 기념일 즈음(앞뒤 3일)에 한 일
@@ -123,7 +121,7 @@ export function readPattern(events, categories, today, anniversaryDate = null) {
   if (anniversaryDate) {
     const ly = `${Number(anniversaryDate.slice(0, 4)) - 1}${anniversaryDate.slice(4)}`;
     const near = dayIndex(events, categories, addDays(ly, -3), addDays(ly, 3));
-    lastTime = [...new Set([...near.values()].flat().filter((it) => !it.isAnniversary && !it.kind).map((it) => it.title))].slice(0, 5);
+    lastTime = [...new Set([...near.values()].flat().filter((it) => !it.isAnniversary && !it.kind && !WORK_WORDS.test(it.title) && ACTIVITIES.some(([, re]) => re.test(it.title))).map((it) => it.title))].slice(0, 5);
   }
   return { likes, togetherWeekdays, lastTime };
 }
@@ -170,10 +168,14 @@ export function nearOffDays(patterns, date, { events = [], categories = [] } = {
 /** Claude 에 보낼 글. 사람 이름·메모는 넣지 않는다(일정 제목은 패턴을 읽으려고 보낸다). */
 const likeLine = (l) => {
   const when = [l.weekdays.length ? `주로 ${l.weekdays.join('·')}요일` : '', l.slot].filter(Boolean).join(' ');
-  return `- ${l.what}: ${l.count ? `${l.count}번` : '자주'}, ${l.who}${when ? `, ${when}` : ''}`;
+  const ex = l.examples?.length ? ` (예: ${l.examples.join(', ')})` : '';
+  return `- ${l.what}: ${l.count ? `${l.count}번` : '자주'}, ${l.who}${when ? `, ${when}` : ''}${ex}`;
 };
 
-export function ideasPrompt({ item, viewerIsFor, offDays, region, pattern, avoid }) {
+export function ideasPrompt({ item, viewerIsFor, offDays, region, pattern, avoid, names = [] }) {
+  // 한국 이름 세 글자면 성을 뺀 이름도 지운다(제목엔 '예환이네'처럼 이름만 쓰는 일이 많다)
+  const ns = [...new Set(names.filter((n) => n && n.length >= 2).flatMap((n) => (/^[가-힣]{3}$/.test(n) ? [n, n.slice(1)] : [n])))];
+  const scrub = (t) => ns.reduce((acc, n) => acc.split(n).join(''), t).replace(/\s+/g, ' ').trim();
   const kind = ANN_KIND_LABEL[item.kind];
   const what = item.days ? `${kind} ${item.days}일` : item.kind === 'birthday' ? '생일' : item.years > 0 ? `${kind} ${item.years}주년` : kind;
   const whom = item.kind === 'birthday' ? (viewerIsFor === true ? '내 생일' : '연인의 생일') : '둘의 기념일';
@@ -183,10 +185,10 @@ export function ideasPrompt({ item, viewerIsFor, offDays, region, pattern, avoid
     `둘 다 쉬는 날(가까운 순): ${offDays.length ? offDays.map(dayText).join(', ') : '알 수 없음'}`,
     `사는 곳: ${region || '알 수 없음'}`,
     '지난 1년 자주 한 일(많은 순):',
-    ...(pattern.likes.length ? pattern.likes.map(likeLine) : ['- 기록이 거의 없어요']),
+    ...(pattern.likes.length ? pattern.likes.map((l) => scrub(likeLine({ ...l, examples: (l.examples ?? []).filter((e) => !ns.some((n) => e.includes(n))) }))) : ['- 기록이 거의 없어요']),
   ];
-  if (pattern.ideas?.length) lines.push(`둘에게 어울린다고 본 것: ${pattern.ideas.join(', ')}`);
-  if (pattern.lastTime.length) lines.push(`지난해 이 기념일 즈음 일정: ${pattern.lastTime.join(', ')}`);
+  if (pattern.ideas?.length) lines.push(`둘에게 어울린다고 본 것: ${pattern.ideas.map(scrub).join(', ')}`);
+  if (pattern.lastTime.length) lines.push(`지난해 이 기념일 즈음 일정: ${pattern.lastTime.map(scrub).join(', ')}`);
   if (avoid.length) lines.push(`이미 보여 준 제안(겹치지 않게): ${avoid.join(', ')}`);
   return lines.join('\n');
 }
@@ -234,6 +236,7 @@ export default (ctx) => {
     const region = members.map((m) => m.prefs?.dateRegion).find((v) => v) ?? '';
     const prompt = ideasPrompt({
       item,
+      names: members.map((m) => m.name),
       viewerIsFor: item.event.annFor && viewer ? item.event.annFor === viewer.userId : null,
       offDays,
       region,
