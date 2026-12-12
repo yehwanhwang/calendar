@@ -23,24 +23,32 @@ import java.util.concurrent.TimeUnit
 class ApiError(val code: String, val detail: String = "") : Exception(errorText(code))
 
 private val TEXT = mapOf(
-    "network" to "인터넷 연결을 확인해 주세요.",
-    "not_authenticated" to "로그인이 끝났어요. 다시 로그인해 주세요.",
-    "not_member" to "이 캘린더에 들어와 있지 않아요.",
+    "network" to "인터넷에 연결되지 않았어요. 연결을 확인하고 다시 해 주세요.",
+    "not_authenticated" to "로그인이 풀렸어요. 다시 로그인해 주세요.",
+    "not_member" to "아직 연결된 캘린더가 없어요. 새로 만들거나 초대 코드로 들어와 주세요.",
     "login_failed" to "카카오 로그인을 마치지 못했어요. 다시 해 주세요.",
     "login_cancelled" to "카카오 로그인을 취소했어요.",
-    "kakao_app" to "카카오톡 로그인이 안 됐어요.",
-    "app_login_server" to "서버가 카카오 로그인을 확인하지 못했어요.",
-    "couple_full" to "이미 두 사람이 쓰고 있어요.",
-    "role_taken" to "그 자리는 이미 있어요.",
+    "kakao_app" to "카카오톡으로 로그인하지 못했어요. 다시 해 주세요.",
+    "app_login_server" to "카카오 로그인을 확인하지 못했어요. 잠시 뒤에 다시 해 주세요.",
+    // 커플 만들기·초대
+    "couple_full" to "이 캘린더에는 이미 두 사람이 있어요.",
+    "role_taken" to "이 캘린더에는 이미 두 사람이 있어요.",
+    "invite_invalid" to "초대 코드를 찾지 못했어요. 짝에게 받은 코드를 다시 확인해 주세요.",
+    "invite_expired" to "기한이 지난 초대 코드예요. 짝에게 새 코드를 받아 주세요.",
+    "already_in_couple" to "이미 다른 캘린더에 들어가 있어요.",
+    "too_many_attempts" to "코드를 여러 번 틀렸어요. 한 시간 뒤에 다시 해 주세요.",
+    "not_restorable" to "이제는 되돌릴 수 없어요. 보관 기간이 지났거나 짝이 다른 캘린더로 옮겼어요.",
+    "server_moved" to "서버를 옮기는 중이에요. 앱을 닫았다가 다시 열어 주세요.",
+    "own_invite" to "내가 만든 초대 코드예요. 이 코드는 짝에게 보내 주세요.",
     "todo_exists" to "할 일 목록 카테고리는 하나만 둘 수 있어요.",
-    "server_not_ready" to "서버 설정이 아직 끝나지 않았어요(Apps Script 스크립트 속성).",
-    "too_many_requests" to "잠시 뒤에 다시 해 주세요.",
-    "forbidden" to "내가 쓴 것만 지울 수 있어요.",
+    "server_not_ready" to "서비스를 준비하고 있어요. 잠시 뒤에 다시 해 주세요.",
+    "too_many_requests" to "요청이 많아 잠시 쉬고 있어요. 조금 뒤에 다시 해 주세요.",
+    "forbidden" to "쓴 사람만 고치거나 지울 수 있어요.",
     "not_found" to "지워졌거나 찾을 수 없어요.",
-    "unknown_function" to "서버가 아직 예전 버전이에요. Code.gs 를 새 버전으로 배포해 주세요.",
-    "photos_not_ready" to "사진 저장소가 아직 준비되지 않았어요(Apps Script 다시 배포).",
+    "unknown_function" to "아직 쓸 수 없는 기능이에요. 앱과 서비스가 업데이트되면 쓸 수 있어요.",
+    "photos_not_ready" to "사진을 올릴 준비가 아직 안 됐어요. 잠시 뒤에 다시 해 주세요.",
     // AI 도우미 (server/ai.js)
-    "ai_not_configured" to "AI 도우미가 아직 준비되지 않았어요(서버에 키를 넣어야 해요).",
+    "ai_not_configured" to "AI 도우미를 아직 쓸 수 없어요. 잠시 뒤에 다시 해 주세요.",
     "ai_consent_required" to "AI 도우미를 먼저 켜 주세요.",
     "ai_limit" to "오늘 AI 도우미를 많이 써서 내일 다시 쓸 수 있어요.",
     "ai_busy" to "AI 도우미가 바빠요. 잠시 뒤에 다시 해 주세요.",
@@ -49,7 +57,7 @@ private val TEXT = mapOf(
 )
 
 fun errorText(code: String): String = TEXT[code]
-    ?: if (code.startsWith("bad_input")) "입력한 값을 확인해 주세요." else "서버에서 문제가 생겼어요. 잠시 뒤에 다시 해 주세요."
+    ?: if (code.startsWith("bad_input")) "입력한 내용을 다시 확인해 주세요." else "잠깐 문제가 생겼어요. 잠시 뒤에 다시 해 주세요."
 
 val json = Json {
     ignoreUnknownKeys = true

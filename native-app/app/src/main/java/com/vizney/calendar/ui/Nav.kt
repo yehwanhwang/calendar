@@ -23,6 +23,8 @@ sealed interface Screen {
     data object Settings : Screen
     data object Search : Screen
     data class CategoryEdit(val id: String? = null) : Screen
+    /** 짝 초대(초대 코드 보여 주기·보내기) */
+    data object Invite : Screen
 }
 
 object Nav {
