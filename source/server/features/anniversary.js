@@ -54,6 +54,7 @@ const SYSTEM = `너는 커플 캘린더 앱에서 기념일에 할 '일정'을 �
 - title 은 달력에 그대로 넣을 짧은 일정 이름(20자 안). why 는 '평소 ○○을 자주 해서'처럼 이 커플의 패턴에 근거한 한 문장. steps 는 시간 순서로 3~5개, 각 한 줄.
 - 특정 가게 이름은 지어내지 말고 종류와 분위기로 쓴다. 지난 일정에 나온 장소 이름은 써도 된다.
 - message 는 기념일을 맞는 둘에게 건네는 한 문장(친근한 해요체).
+- 둘이 이미 잡아 둔 일정이 있으면 새 일정을 따로 짜지 말고, 그 일정을 기념일답게 채우는 제안(그 일정 안에서 할 일, 앞뒤로 붙일 일)을 한다. date 는 그 일정 날짜로.
 - 같은 회차를 다시 요청받으면 앞의 제안과 겹치지 않게 한다.`;
 
 function season(m) {
@@ -67,7 +68,7 @@ const slot = (t) => (!t ? '종일' : t < '12:00' ? '오전' : t < '17:00' ? '오
 
 /**
  * 지난 1년 일정에서 두 사람의 패턴을 읽는다(AI 없이). 여러 날 일정도 한 번으로 센다.
- * → { likes: [{ what, count, who:'함께'|'각자', weekdays:['월'], slot, examples:[제목] }], togetherWeekdays: [1], lastTime: [제목] }
+ * → { likes: [{ what, count, who:'함께'|'각자', weekdays:['월'], slot, examples:[제목] }], togetherWeekdays: [1], lastTime: [제목], planned: [제목] }
  */
 export function readPattern(events, categories, today, anniversaryDate = null) {
   const from = addDays(today, -LOOKBACK);
@@ -117,13 +118,21 @@ export function readPattern(events, categories, today, anniversaryDate = null) {
     }));
   const togetherWeekdays = togetherDays >= 6 ? top(together).filter(([, n]) => n >= togetherDays * 0.25).map(([i]) => i) : [];
   // 지난해 같은 기념일 즈음(앞뒤 3일)에 한 일
+  // 활동으로 읽히는 함께 일정(출근·생활 일정 빼고) 제목
+  const activityTitles = (from2, to2, { bothOnly = false } = {}) =>
+    [...new Set([...dayIndex(events, categories, from2, to2).values()].flat()
+      .filter((it) => !it.isAnniversary && !it.kind && !WORK_WORDS.test(it.title) && (!bothOnly || it.owner === 'both'))
+      .filter((it) => ACTIVITIES.some(([, re]) => re.test(it.title)))
+      .map((it) => it.title))].slice(0, 5);
   let lastTime = [];
+  let planned = [];
   if (anniversaryDate) {
     const ly = `${Number(anniversaryDate.slice(0, 4)) - 1}${anniversaryDate.slice(4)}`;
-    const near = dayIndex(events, categories, addDays(ly, -3), addDays(ly, 3));
-    lastTime = [...new Set([...near.values()].flat().filter((it) => !it.isAnniversary && !it.kind && !WORK_WORDS.test(it.title) && ACTIVITIES.some(([, re]) => re.test(it.title))).map((it) => it.title))].slice(0, 5);
+    lastTime = activityTitles(addDays(ly, -3), addDays(ly, 3));
+    // 이번 기념일 즈음 둘이 이미 잡아 둔 일정(있으면 새로 짜지 말고 거기에 맞춘다)
+    planned = activityTitles(addDays(anniversaryDate, -3), addDays(anniversaryDate, 3), { bothOnly: true });
   }
-  return { likes, togetherWeekdays, lastTime };
+  return { likes, togetherWeekdays, lastTime, planned };
 }
 
 /**
@@ -138,7 +147,13 @@ export function inferPatterns(members, events, categories, today, pattern, profi
   }
   const out = effectivePatterns({ members: bySeat, events, categories, today, profile });
   const fallback = pattern.togetherWeekdays.length ? { weekdays: pattern.togetherWeekdays, holidays: false, source: 'together' } : null;
-  return { a: out.a ?? fallback, b: out.b ?? fallback };
+  const a = out.a ?? fallback;
+  const b = out.b ?? fallback;
+  // 한 사람만 알면, 모르는 사람은 출근·근무 일정이 없는 날을 쉬는 날로 본다
+  const anyDay = { weekdays: [0, 1, 2, 3, 4, 5, 6], holidays: true, source: 'unknown' };
+  if (a && !b) return { a, b: anyDay };
+  if (b && !a) return { a: anyDay, b };
+  return { a, b };
 }
 
 /** 지난 일정 횟수와 '둘의 쉬는 날'의 활동 프로필을 합친 근거(많은 순, 같은 활동은 한 번) */
@@ -189,6 +204,7 @@ export function ideasPrompt({ item, viewerIsFor, offDays, region, pattern, avoid
   ];
   if (pattern.ideas?.length) lines.push(`둘에게 어울린다고 본 것: ${pattern.ideas.map(scrub).join(', ')}`);
   if (pattern.lastTime.length) lines.push(`지난해 이 기념일 즈음 일정: ${pattern.lastTime.map(scrub).join(', ')}`);
+  if (pattern.planned?.length) lines.push(`이번 기념일 즈음 둘이 이미 잡아 둔 일정: ${pattern.planned.map(scrub).join(', ')}`);
   if (avoid.length) lines.push(`이미 보여 준 제안(겹치지 않게): ${avoid.join(', ')}`);
   return lines.join('\n');
 }

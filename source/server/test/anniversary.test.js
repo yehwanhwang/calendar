@@ -116,6 +116,9 @@ describe('기념일 규칙', () => {
     const p = readPattern([trip, trip2, ...climbs], [both], '2026-12-12');
     expect(p.likes.find((l) => l.what === '등산').count).toBe(2);
     expect(p.likes.find((l) => l.what === '클라이밍').count).toBe(3);
+    // 기념일 즈음 이미 잡아 둔 함께 일정은 따로 알려 준다(새로 짜지 말고 거기에 맞추게)
+    const ahead = { ...evAt('o', '생일맞이 오키나와여행', '2027-08-23'), endDate: '2027-08-26' };
+    expect(readPattern([ahead], [both], '2027-08-09', '2027-08-23').planned).toEqual(['생일맞이 오키나와여행']);
     const wed = { ...base, id: 'w', title: '결혼기념일', annKind: 'wedding', startDate: '2024-05-04', endDate: '2024-05-04' };
     const [item] = upcomingAnniversaries([wed], '2027-04-20', 30);
     const t = ideasPrompt({ item, viewerIsFor: null, offDays: [], region: '', pattern: p, avoid: [], names: ['황예환', '혜선'] });
