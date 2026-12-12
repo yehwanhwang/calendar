@@ -50,7 +50,7 @@ export default (ctx) => {
   function compute(from, to, profile = readProfile(ctx)) {
     const r = byRole();
     const pats = effectivePatterns({ members: r, events: events(), categories: categories(), today: today(), profile });
-    const result = commonOffDays(pats, from, to, { events: events(), categories: categories(), holidays: holidaysBetween(from, to) });
+    const result = commonOffDays(pats, from, to, { events: events(), categories: categories(), holidays: holidaysBetween(from, to), names: { a: r.a?.name ?? null, b: r.b?.name ?? null } });
     return { r, result, pats };
   }
 
