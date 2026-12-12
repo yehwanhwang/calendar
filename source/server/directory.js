@@ -502,6 +502,8 @@ export function createDirectory(env) {
     if (members.length === 0 || members.length > 2) fail('bad_input:members');
     const c = lock(() => {
       const prev = data('config', 'legacyCouple');
+      // 옮긴 뒤 새 서버에 쌓인 저장을 옛 데이터로 덮지 않게, 다시 하려면 force 를 준다
+      if (prev && !legacy.force) fail('already_imported');
       const id = prev?.coupleId ?? `c${newKey(12)}`;
       const list = members.sort((x, y) => (x.role < y.role ? -1 : 1)).map((m) => ({ userId: m.userId, role: m.role, name: m.name }));
       const cp = { id, state: 'active', members: list, formerMembers: [], inviteCode: null, inviteExpiresAt: null, createdAt: nowIso(), legacy: true };

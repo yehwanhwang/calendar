@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { back, useStore } from '../store';
+import { back, go, useStore } from '../store';
 import { isDemo } from '../lib/config';
 import { enablePush, isIOS, isStandalone, pushState, type PushResult } from '../lib/push';
 import type { ImportBundle } from '../lib/repo';
@@ -7,13 +7,15 @@ import type { Category } from '../lib/types';
 import { resetDemo, switchDemoUser } from '../lib/localRepo';
 import { APK_URL, appInfo, isNativeApp } from '../lib/native';
 import { isAndroid } from '../lib/device';
-import { Avatar, BackButton, Dot, Icon, Nav, OWNER_LABEL, Segmented } from './ui';
+import { Avatar, BackButton, Dot, Icon, Nav, Segmented } from './ui';
+import { ownerLabel } from '../lib/types';
+import { APP_DOWNLOAD_URL, BRAND_NAME, LEGAL_PAGES_LIVE, PRIVACY_URL, TERMS_URL, partnerCall } from '../lib/brand';
 import { CategoryEditorSheet, blankCategory } from './CategoryViews';
 
 const PUSH_TEXT: Record<PushResult, string> = {
   ok: '이 기기에서 알림을 받아요.',
   demo: '미리보기에서는 폰 알림을 보내지 않아요.',
-  'no-key': '서버에 알림 키가 아직 없어요. 시트의 Apps Script 에서 setup 을 한 번 실행해 주세요.',
+  'no-key': '알림을 준비하고 있어요. 잠시 뒤에 다시 해 주세요.',
   'ios-home': '아이폰은 공유 버튼 > 홈 화면에 추가 후, 홈 화면의 앱에서 켜 주세요.',
   unsupported: '이 브라우저는 알림을 지원하지 않아요.',
   denied: '알림이 꺼져 있어요. 폰 설정에서 이 앱의 알림을 허용해 주세요.',
@@ -28,6 +30,10 @@ export function SettingsView() {
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
   const native = isNativeApp();
+  /** 초대 코드·짝 해제·계정 삭제는 여러 커플 서버에서만 보인다 */
+  const { multi, full } = repo.coupleInfo();
+  // 짝이 지금 들어와 있는지(되돌린 캘린더에는 아직 돌아오지 않은 짝의 줄이 남아 있다)
+  const together = full ?? !!partner;
   const [appVersion, setAppVersion] = useState('');
   useEffect(() => {
     if (native) void appInfo().then((i) => setAppVersion(i.version));
@@ -69,6 +75,42 @@ export function SettingsView() {
   };
 
 
+  const deleteAccount = async () => {
+    const who = partnerCall(partner?.name);
+    const ok = await confirm(
+      `계정을 삭제할까요? ${
+        together
+          ? `${who}과의 연결이 끝나요. ${who}은 30일 동안 데이터를 내려받을 수 있고, 그 뒤 캘린더의 모든 데이터가 영구 삭제돼요.`
+          : '캘린더의 모든 일정·메모·일기와 사진이 바로 영구 삭제돼요.'
+      } 내 정보와 로그인 기록도 지우고 카카오 연결도 끊어요. 되돌릴 수 없어요.`,
+      '삭제',
+      true,
+    );
+    if (!ok) return;
+    try {
+      await repo.deleteAccount();
+      await refreshAuth();
+    } catch (e) {
+      showToast((e as Error).message);
+    }
+  };
+
+  const leave = async () => {
+    const who = partnerCall(partner?.name);
+    const ok = await confirm(
+      `${who}과 연결을 해제할까요? 두 사람 모두 바로 이 캘린더에서 나가고 ${who}에게 알림이 가요. 일정·메모·일기는 30일 동안 보관해 그 안에 내려받거나 되돌릴 수 있고, 그 뒤에는 모두 지워져요.`,
+      '연결 해제',
+      true,
+    );
+    if (!ok) return;
+    try {
+      await repo.leaveCouple();
+      await refreshAuth();
+    } catch (e) {
+      showToast((e as Error).message);
+    }
+  };
+
   const countOf = (c: Category) => events.filter((e) => e.categoryId === c.id).length;
   const eventCats = categories.filter((c) => c.kind === 'event');
 
@@ -79,22 +121,29 @@ export function SettingsView() {
         <p className="group-label">우리</p>
         <div className="group">
           <div className="row">
-            <Avatar role={me?.role ?? null} name={me?.name ?? user?.name ?? '나'} />
+            <Avatar mine name={me?.name ?? user?.name ?? '나'} />
             <span className="k">{me?.name ?? user?.name ?? '나'}</span>
-            <span className="v">{me ? OWNER_LABEL[me.role] : ''} · 나</span>
+            <span className="v">나</span>
           </div>
-          <div className="row">
-            {partner ? (
-              <>
-                <Avatar role={partner.role} name={partner.name} />
-                <span className="k">{partner.name}</span>
-                <span className="v">{OWNER_LABEL[partner.role]}</span>
-              </>
+          {partner && (
+            <div className="row">
+              <Avatar mine={false} name={partner.name} />
+              <span className="k">{partner.name}</span>
+              <span className="v">{together ? '함께 쓰는 사람' : '아직 돌아오지 않았어요'}</span>
+            </div>
+          )}
+          {!together &&
+            (multi ? (
+              <button type="button" className="row blue" onClick={() => go('/invite')}>
+                <Icon name="plus" size={18} weight={2.2} /> 짝 초대하기
+              </button>
             ) : (
-              <span className="hint">상대가 아직 들어오지 않았어요. 같은 주소로 로그인하면 돼요.</span>
-            )}
-          </div>
+              <div className="row">
+                <span className="hint">짝이 아직 들어오지 않았어요. 짝이 같은 주소에서 카카오로 로그인하면 돼요.</span>
+              </div>
+            ))}
         </div>
+        {!together && multi && <p className="group-foot">초대를 보내면 짝이 이 캘린더에 들어와요.</p>}
 
         <p className="group-label">카테고리</p>
         <div className="group">
@@ -103,7 +152,7 @@ export function SettingsView() {
               <Dot color={c.color} />
               <span className="k">{c.name}</span>
               <span className="v">
-                {c.kind === 'todo' ? '할 일 목록' : OWNER_LABEL[c.owner]}
+                {c.kind === 'todo' ? '할 일 목록' : ownerLabel(c.owner, me, partner)}
                 {!c.notify && ' · 알림 끔'} · {countOf(c)}
               </span>
               <span className="chev">
@@ -115,7 +164,7 @@ export function SettingsView() {
             <Icon name="plus" size={18} weight={2.2} /> 카테고리 추가
           </button>
         </div>
-        <p className="group-foot">알림을 끈 카테고리는 상대에게 폰 알림이 가지 않고 알림 탭에도 남지 않아요. 달력에서 가리기는 달력 위 ‘카테고리’에서 각자 해요.</p>
+        <p className="group-foot">알림을 끈 카테고리는 짝에게 폰 알림이 가지 않고 알림 탭에도 남지 않아요. 달력에서 가리기는 달력 위 ‘카테고리’에서 각자 해요.</p>
 
         <p className="group-label">폰 알림</p>
         <div className="group">
@@ -127,7 +176,7 @@ export function SettingsView() {
           {push ||
             (isIOS() && !isStandalone() && !isDemo
               ? '아이폰은 먼저 공유 버튼 > 홈 화면에 추가를 해 주세요.'
-              : '상대가 일정을 추가·수정·삭제하거나 댓글을 달면 폰으로 알려 줘요.')}
+              : `${partnerCall(partner?.name)}이 일정을 추가·수정·삭제하거나 댓글을 달면 알려 줘요.`)}
         </p>
 
         {native ? (
@@ -149,7 +198,7 @@ export function SettingsView() {
             <>
               <p className="group-label">앱</p>
               <div className="group">
-                <a className="row blue" href={APK_URL}>
+                <a className="row blue" href={APP_DOWNLOAD_URL}>
                   <Icon name="right" size={18} /> 안드로이드 앱 받기
                 </a>
               </div>
@@ -196,14 +245,14 @@ export function SettingsView() {
               <div className="row-block">
                 <Segmented
                   label="누구로 보기"
-                  value={me?.role ?? 'husband'}
+                  value={me?.role ?? 'a'}
                   onChange={async (v) => {
                     switchDemoUser(v);
                     await refreshAuth();
                   }}
                   options={[
-                    { value: 'husband', label: '남편으로 보기' },
-                    { value: 'wife', label: '아내로 보기' },
+                    { value: 'a', label: '지우로 보기' },
+                    { value: 'b', label: '하늘로 보기' },
                   ]}
                 />
               </div>
@@ -220,25 +269,49 @@ export function SettingsView() {
                 예시 데이터 처음으로
               </button>
             </div>
-            <p className="group-foot">아내로 보면 할 일 목록을 직접 적고 체크해 볼 수 있어요.</p>
+            <p className="group-foot">하늘로 보면 할 일 목록을 직접 적고 체크해 볼 수 있어요.</p>
           </>
         )}
 
         {!isDemo && (
-          <div className="group">
-            <button
-              type="button"
-              className="row tint"
-              onClick={async () => {
-                await repo.signOut();
-                await refreshAuth();
-              }}
-            >
-              로그아웃
-            </button>
-          </div>
+          <>
+            <p className="group-label">계정</p>
+            <div className="group">
+              <button
+                type="button"
+                className="row"
+                onClick={async () => {
+                  if (!(await confirm('로그아웃할까요? 다시 카카오로 로그인하면 이어서 쓸 수 있어요.', '로그아웃', false))) return;
+                  await repo.signOut();
+                  await refreshAuth();
+                }}
+              >
+                로그아웃
+              </button>
+              {multi && together && (
+                <button type="button" className="row destructive" onClick={leave}>
+                  짝 연결 해제
+                </button>
+              )}
+              {multi && (
+                <button type="button" className="row destructive" onClick={deleteAccount}>
+                  계정 삭제
+                </button>
+              )}
+            </div>
+            {multi && together && <p className="group-foot">짝 연결을 해제하면 두 사람 모두 이 캘린더에서 나가요. 30일 동안은 내려받거나 되돌릴 수 있어요.</p>}
+          </>
         )}
-        <p className="version">부부 캘린더 1단계 · {isDemo ? '미리보기' : '구글 시트 서버 · 카카오 로그인'}</p>
+        <p className="version">
+          {BRAND_NAME}
+          {isDemo ? ' · 미리보기' : ''}
+          {LEGAL_PAGES_LIVE && (
+            <>
+              {' '}
+              · <a href={TERMS_URL}>이용약관</a> · <a href={PRIVACY_URL}>개인정보처리방침</a>
+            </>
+          )}
+        </p>
       </div>
       {editing && <CategoryEditorSheet category={editing} onClose={() => setEditing(null)} />}
     </div>

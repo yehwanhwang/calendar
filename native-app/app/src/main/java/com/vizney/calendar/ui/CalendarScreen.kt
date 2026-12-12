@@ -79,7 +79,6 @@ import com.vizney.calendar.domain.Anniversaries
 import com.vizney.calendar.domain.CalEvent
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.Holidays
-import com.vizney.calendar.domain.Labels
 import com.vizney.calendar.domain.Layout
 import com.vizney.calendar.domain.Occurrence
 import com.vizney.calendar.domain.Recurrence
@@ -631,7 +630,7 @@ private fun OccRow(o: Occurrence, date: String, s: Snapshot, comments: Int) {
     }
     val sub = listOfNotNull(
         cat?.name,
-        cat?.owner?.takeIf { it != "both" }?.let { Labels.WHO[it] }?.takeIf { it != cat.name },
+        cat?.owner?.takeIf { it != "both" }?.let { s.ownerLabel(it) }?.takeIf { it != cat.name },
         if (o.multiDay) "${Dates.formatDay(o.date).substringBefore(" (")} – ${Dates.formatDay(o.endDate).substringBefore(" (")}" else null,
         if (comments > 0) "대화 $comments" else null,
     ).joinToString(" · ")
@@ -655,7 +654,7 @@ private fun CategoryFilter(s: Snapshot) {
     val p = LocalPalette.current
     Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
         Text("내 달력에 보일 카테고리", style = T.sans(17.sp, FontWeight.Bold))
-        Text("가려도 상대 달력에는 그대로 보여요.", style = T.small, color = p.muted)
+        Text("가려도 ${s.partnerCall} 달력에는 그대로 보여요.", style = T.small, color = p.muted)
         Spacer(Modifier.height(12.dp))
         for (c in s.sortedCategories.filter { !it.isTodo }) {
             val on = c.id !in s.hidden
@@ -674,13 +673,12 @@ private fun CategoryFilter(s: Snapshot) {
             }
         }
         // 할 일: 기본은 내 것만. 상대 할 일도 볼지 여기서 고른다.
-        val partner = s.partner
         Spacer(Modifier.height(10.dp))
         Divider()
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Ic.check, null, tint = p.ink, modifier = Modifier.size(18.dp))
             Column(Modifier.weight(1f)) {
-                Text("${partner?.let { s.nameOf(it.userId) } ?: "상대"}의 할 일도 보기", style = T.body)
+                Text("${s.partnerName}의 할 일도 보기", style = T.body)
                 Text("끄면 내 할 일만 보여요.", style = T.small, color = p.muted)
             }
             Switch(

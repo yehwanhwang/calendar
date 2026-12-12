@@ -26,7 +26,7 @@ if (dark) {
   await shot('05-editor-new');
 } else {
   await shot('01-calendar-full', true);
-  const brunchDay = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('couple-calendar-demo-v4')); return d.events.find((e) => e.title === '성수동 브런치').startDate; });
+  const brunchDay = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('couple-calendar-demo-v5')); return d.events.find((e) => e.title === '성수동 브런치').startDate; });
   await page.click(`[data-date="${brunchDay}"]`).catch(() => {});
   await page.click(`[data-date="${brunchDay}"]`).catch(() => {}); // 한 번 더 누르면 그날 목록이 펼쳐진다
   await shot('02-day-selected');
@@ -57,7 +57,7 @@ if (dark) {
   await page.click('[aria-label="카테고리"]'); await wait();
   await shot('14-category-filter');
   await go('/settings');
-  await clickText('.segmented button', '아내로 보기');
+  await clickText('.segmented button', '하늘로 보기');
   await go('/');
   await shot('15-wife-calendar');
   await page.type('.todo-add input', '우체국 가기');
@@ -73,7 +73,7 @@ if (dark) {
   await go('/search');
   await page.type('.search-field input', '예약');
   await shot('17-search');
-  const trip = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('couple-calendar-demo-v4')); const t = d.events.find((e) => e.title === '제주 여행'); return `${t.id}?d=${t.startDate}`; });
+  const trip = await page.evaluate(() => { const d = JSON.parse(localStorage.getItem('couple-calendar-demo-v5')); const t = d.events.find((e) => e.title === '제주 여행'); return `${t.id}?d=${t.startDate}`; });
   await go('/event/' + trip);
   await shot('18-room-trip');
   await go('/?d=' + trip.split('d=')[1]);

@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.vizney.calendar.Brand
 import com.vizney.calendar.BuildConfig
 import com.vizney.calendar.data.Push
 import com.vizney.calendar.data.Repo
@@ -92,12 +93,21 @@ fun ActivityScreen() {
     val p = LocalPalette.current
     val snap by Repo.data.collectAsState()
     val s = snap ?: return
+    val multi by Repo.multi.collectAsState()
     val seen = remember { s.me?.prefs?.seenAt ?: "" }
     val list = remember(s.activity) { s.activity.values.sortedByDescending { it.createdAt }.take(200) }
     LaunchedEffect(list.firstOrNull()?.id) { Repo.markActivitySeen() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { TabHeader("알림") }
-        if (list.isEmpty()) item { Empty("상대가 일정을 바꾸거나 댓글을 달면 여기에 보여요.") }
+        if (list.isEmpty()) item {
+            if (s.partner == null) Column(Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("짝이 들어오면, 짝이 일정을 바꾸거나 댓글을 달 때 여기에 쌓여요.", style = T.body, color = p.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                if (multi) {
+                    Spacer(Modifier.height(16.dp))
+                    Pill("짝 초대하기", filled = true) { Nav.push(Screen.Invite) }
+                }
+            } else Empty("${s.partnerCall}이 일정을 바꾸거나 댓글을 달면 여기에 쌓여요.")
+        }
         items(list, key = { it.id }) { a ->
             val mine = a.actorId == s.userId
             val name = if (mine) "내가" else "${s.nameOf(a.actorId)}님이"
@@ -136,7 +146,7 @@ fun MemoScreen() {
     val list = remember(s.memos) { s.memos.values.sortedByDescending { it.updatedAt } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { TabHeader("메모") { IconBtn(Ic.plus, "새 메모") { Nav.push(Screen.MemoEdit()) } } }
-        if (list.isEmpty()) item { Empty("장 볼 것, 가고 싶은 곳… 둘이 같이 보는 메모예요.") }
+        if (list.isEmpty()) item { Empty("장 볼 것, 가고 싶은 곳, 선물 아이디어… 두 사람이 같이 보는 메모예요. 오른쪽 위 +로 써 보세요.") }
         items(list, key = { it.id }) { m ->
             Column(Modifier.fillMaxWidth().clickable { Nav.push(Screen.MemoEdit(m.id)) }.padding(horizontal = 20.dp, vertical = 14.dp)) {
                 Text(m.title.ifBlank { m.body.lineSequence().firstOrNull().orEmpty().ifBlank { "제목 없음" } }, style = T.bodyBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -180,7 +190,7 @@ fun MemoEditScreen(screen: Screen.MemoEdit) {
                 modifier = Modifier.fillMaxWidth().heightIn(min = 300.dp),
                 decorationBox = { inner -> Box { if (body.isEmpty()) Text("내용", style = T.body, color = p.muted); inner() } },
             )
-            if (original != null) Text("${s.nameOf(original.createdBy)}가 만들었어요 · ${Dates.ago(original.updatedAt)} 고침", style = T.small, color = p.muted, modifier = Modifier.padding(vertical = 16.dp))
+            if (original != null) Text("${if (original.createdBy == s.userId) "내가" else s.nameOf(original.createdBy) + "님이"} 만들었어요 · ${Dates.ago(original.updatedAt)} 고침", style = T.small, color = p.muted, modifier = Modifier.padding(vertical = 16.dp))
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) { BigButton("저장", modifier = Modifier.fillMaxWidth()) { save() } }
     }
@@ -221,8 +231,27 @@ fun SettingsScreen() {
     val snap by Repo.data.collectAsState()
     val s = snap ?: return
     val me = s.me
+    val multi by Repo.multi.collectAsState()
+    val full by Repo.full.collectAsState()
+    // 짝이 지금 들어와 있는지(되돌린 캘린더에는 아직 돌아오지 않은 짝의 줄이 남아 있다)
+    val together = full ?: (s.partner != null)
+    LaunchedEffect(Unit) { try { Repo.refreshCouple() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { } }
     var confirmLogout by remember { mutableStateOf(false) }
     var marksDialog by remember { mutableStateOf(false) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    fun leaveOrDelete(block: suspend () -> Unit) = scope.launch {
+        leaving = true
+        try {
+            block()
+            Nav.stack.clear(); Nav.tab = Tab.Calendar
+        } catch (e: com.vizney.calendar.data.ApiError) {
+            Repo.emitError(e.message ?: "")
+        } finally {
+            leaving = false
+        }
+    }
     var avatarBusy by remember { mutableStateOf(false) }
     var avatarMenu by remember { mutableStateOf(false) }
     /** 고른 사진: 자르기 화면에 띄워 둔다 */
@@ -253,7 +282,7 @@ fun SettingsScreen() {
     }
     fun choosePhoto() = pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) { Push.register(); Repo.emitError("알림을 켰어요.") } else Repo.emitError("폰 설정 → 앱 → 부부 캘린더 → 알림에서 켤 수 있어요.")
+        if (ok) { Push.register(); Repo.emitError("알림을 켰어요.") } else Repo.emitError("폰 설정 → 애플리케이션 → ${Brand.NAME} → 알림에서 켤 수 있어요.")
     }
     fun open(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -277,8 +306,17 @@ fun SettingsScreen() {
                 }
                 Column(Modifier.weight(1f)) {
                     Text(me?.name ?: "", style = T.sans(20.sp, FontWeight.ExtraBold))
-                    Text((Labels.WHO[me?.role] ?: "") + (s.partner?.let { " · 함께 쓰는 사람: ${it.name}" } ?: " · 상대를 기다리고 있어요"), style = T.small, color = p.muted)
+                    Text(if (together) "${s.partnerCall}과 함께 써요" else "아직 짝이 들어오지 않았어요", style = T.small, color = p.muted)
                 }
+            }
+            Divider()
+            SectionLabel("짝", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
+            if (s.partner != null) {
+                SettingRow(null, s.partnerName, if (together) "함께 쓰는 사람" else "아직 돌아오지 않았어요", lead = { Avatar(s.partnerName, filled = false, size = 28.dp, photo = s.avatarOf(s.partner?.userId)) })
+            }
+            if (!together) {
+                if (multi) SettingRow(Ic.plus, "짝 초대하기", "초대를 보내면 짝이 이 캘린더에 들어와요") { Nav.push(Screen.Invite) }
+                else Text("짝이 아직 들어오지 않았어요. 짝이 앱에서 카카오로 로그인하면 돼요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
             }
             Divider()
             SectionLabel("카테고리", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
@@ -289,7 +327,7 @@ fun SettingsScreen() {
                         // 카테고리 색을 바로 보이게: 동그란 색 점
                         Box(Modifier.size(20.dp).clip(CircleShape).background(categoryColor(c.color, p.dark)))
                     },
-                    sub = listOfNotNull(Labels.WHO[c.owner], if (c.isTodo) "할 일 목록" else null, if (!c.notify) "알림 끔" else null, if (c.id in s.hidden) "내 달력에서 가림" else null).joinToString(" · "),
+                    sub = listOfNotNull(s.ownerLabel(c.owner), if (c.isTodo) "할 일 목록" else null, if (!c.notify) "알림 끔" else null, if (c.id in s.hidden) "내 달력에서 가림" else null).joinToString(" · "),
                     trailing = { Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(18.dp)) },
                 ) { Nav.push(Screen.CategoryEdit(c.id)) }
             }
@@ -298,13 +336,20 @@ fun SettingsScreen() {
             SettingRow(Ic.heart, "둘 다 쉬는 날", "일정을 보고 둘 다 쉬는 날을 찾아 데이트를 제안해요") { Nav.push(Screen.FreeTime) }
             SettingRow(Ic.check, "날짜 찍기", "${me?.prefs?.marks?.name ?: "출근"} · 달력에서 날짜를 길게 누르면 찍어요") { marksDialog = true }
             Divider()
-            SettingRow(Ic.bell, "앱 알림", "상대가 일정을 바꾸거나 댓글을 달면 알려 줘요") {
+            SettingRow(Ic.bell, "앱 알림", "${s.partnerCall}이 일정을 바꾸거나 댓글을 달면 알려 줘요") {
                 if (Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS) else { Push.register(); Repo.emitError("알림을 켰어요.") }
             }
-            SettingRow(Ic.calendar, "웹으로 열기", "calendar.vizney.com · 컴퓨터에서도 같은 달력") { open("https://calendar.vizney.com/") }
+            SettingRow(Ic.calendar, "웹으로 열기", "${Brand.WEB_HOST} · 컴퓨터에서도 같은 달력") { open(Brand.WEB_URL) }
             Divider()
-            SettingRow(Ic.logout, "로그아웃", danger = true) { confirmLogout = true }
-            Text("부부 캘린더 ${BuildConfig.VERSION_NAME}", style = T.small, color = p.muted, modifier = Modifier.padding(20.dp))
+            SettingRow(Ic.logout, "로그아웃") { confirmLogout = true }
+            // 짝 연결 해제·계정 삭제는 여러 커플 서버에만 있다
+            if (multi && together) SettingRow(null, "짝 연결 해제", "두 사람 모두 이 캘린더에서 나가요", danger = true) { confirmLeave = true }
+            if (multi) SettingRow(null, "계정 삭제", danger = true) { confirmDelete = true }
+            if (Brand.LEGAL_PAGES_LIVE) Row(Modifier.padding(start = 14.dp, top = 8.dp)) {
+                LinkText("이용약관") { open(Brand.TERMS_URL) }
+                LinkText("개인정보처리방침") { open(Brand.PRIVACY_URL) }
+            }
+            Text("${Brand.NAME} ${BuildConfig.VERSION_NAME}", style = T.small, color = p.muted, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp))
         }
     }
     cropping?.let { bmp ->
@@ -335,9 +380,41 @@ fun SettingsScreen() {
         AlertDialog(
             onDismissRequest = { confirmLogout = false }, containerColor = p.bg,
             title = { Text("로그아웃할까요?", style = T.sans(18.sp, FontWeight.Bold)) },
-            text = { Text("일정은 그대로 남아요. 다시 카카오로 들어오면 돼요.", style = T.body, color = p.muted) },
+            text = { Text("일정은 그대로 남아요. 다시 카카오로 로그인하면 이어서 쓸 수 있어요.", style = T.body, color = p.muted) },
             confirmButton = { TextButton({ confirmLogout = false; scope.launch { Repo.signOut(); Nav.stack.clear(); Nav.tab = Tab.Calendar } }) { Text("로그아웃", style = T.label, color = p.red) } },
             dismissButton = { TextButton({ confirmLogout = false }) { Text("취소", style = T.label, color = p.muted) } },
+        )
+    }
+    if (confirmLeave) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false }, containerColor = p.bg,
+            title = { Text("${s.partnerCall}과 연결을 해제할까요?", style = T.sans(18.sp, FontWeight.Bold)) },
+            text = {
+                Text(
+                    "두 사람 모두 바로 이 캘린더에서 나가고, ${s.partnerCall}에게 알림이 가요. " +
+                        "일정·메모·일기는 30일 동안 보관해 그 안에 내려받거나 되돌릴 수 있고, 그 뒤에는 모두 지워져요.",
+                    style = T.body, color = p.muted,
+                )
+            },
+            confirmButton = { TextButton({ confirmLeave = false; leaveOrDelete { Repo.leaveCouple() } }, enabled = !leaving) { Text("연결 해제", style = T.label, color = p.red) } },
+            dismissButton = { TextButton({ confirmLeave = false }) { Text("취소", style = T.label, color = p.muted) } },
+        )
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false }, containerColor = p.bg,
+            title = { Text("계정을 삭제할까요?", style = T.sans(18.sp, FontWeight.Bold)) },
+            text = {
+                Text(
+                    (if (together)
+                        "${s.partnerCall}과의 연결이 끝나요. ${s.partnerCall}은 30일 동안 데이터를 내려받을 수 있고, 그 뒤 캘린더의 모든 데이터가 영구 삭제돼요. "
+                    else "캘린더의 모든 일정·메모·일기와 사진이 바로 영구 삭제돼요. ") +
+                        "내 정보와 로그인 기록도 지우고 카카오 연결도 끊어요. 되돌릴 수 없어요.",
+                    style = T.body, color = p.muted,
+                )
+            },
+            confirmButton = { TextButton({ confirmDelete = false; leaveOrDelete { Repo.deleteAccount() } }, enabled = !leaving) { Text("삭제", style = T.label, color = p.red) } },
+            dismissButton = { TextButton({ confirmDelete = false }) { Text("취소", style = T.label, color = p.muted) } },
         )
     }
 }
@@ -378,7 +455,8 @@ fun CategoryEditScreen(screen: Screen.CategoryEdit) {
             }
             SectionLabel("누구 일정")
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((k, label) in Labels.WHO) Chip(label, c.owner == k) { c = c.copy(owner = k) }
+                // 서버의 자리 값(both / 내 자리 / 상대 자리)을 이름으로 보여 준다
+                for (k in listOfNotNull("both", s.myRole, s.partnerRole)) Chip(s.ownerLabel(k) ?: "", c.owner == k) { c = c.copy(owner = k) }
             }
             if (original == null) {
                 SectionLabel("종류")
@@ -389,8 +467,8 @@ fun CategoryEditScreen(screen: Screen.CategoryEdit) {
             }
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("상대에게 알림", style = T.body)
-                    Text("이 카테고리 일정이 바뀌면 상대 폰에 알려 줘요", style = T.small, color = p.muted)
+                    Text("${s.partnerName}에게 알림", style = T.body)
+                    Text("이 카테고리 일정이 바뀌면 ${s.partnerCall} 폰에 알려 줘요", style = T.small, color = p.muted)
                 }
                 BwSwitch(c.notify) { c = c.copy(notify = it) }
             }
