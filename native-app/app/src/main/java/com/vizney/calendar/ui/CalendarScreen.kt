@@ -1,0 +1,614 @@
+package com.vizney.calendar.ui
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import com.vizney.calendar.data.Repo
+import com.vizney.calendar.data.Snapshot
+import com.vizney.calendar.domain.Anniversaries
+import com.vizney.calendar.domain.CalEvent
+import com.vizney.calendar.domain.Dates
+import com.vizney.calendar.domain.Holidays
+import com.vizney.calendar.domain.Labels
+import com.vizney.calendar.domain.Layout
+import com.vizney.calendar.domain.Occurrence
+import com.vizney.calendar.domain.Recurrence
+import com.vizney.calendar.ui.theme.LocalPalette
+import com.vizney.calendar.ui.theme.T
+import com.vizney.calendar.ui.theme.categoryColor
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.temporal.ChronoUnit
+
+private val BASE: YearMonth = YearMonth.of(2000, 1)
+private const val PAGES = 1200
+private fun pageOf(date: String) = ChronoUnit.MONTHS.between(BASE, YearMonth.from(LocalDate.parse(date))).toInt().coerceIn(0, PAGES - 1)
+private fun monthOf(page: Int): YearMonth = BASE.plusMonths(page.toLong())
+
+/** 달력에 그릴 칸: 그 달을 품는 일요일부터 5~6주 */
+private fun gridStart(m: YearMonth): String {
+    val first = m.atDay(1)
+    return first.minusDays((first.dayOfWeek.value % 7).toLong()).toString()
+}
+
+private val SHEET_PEEK = 58.dp
+private val BAR_TOP = 29.dp
+private val BAR_H = 15.dp
+private val BAR_PITCH = 17.dp
+
+private fun weeksOf(m: YearMonth): Int {
+    val lead = m.atDay(1).dayOfWeek.value % 7
+    return (lead + m.lengthOfMonth() + 6) / 7
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun CalendarScreen() {
+    val p = LocalPalette.current
+    val snap by Repo.data.collectAsState()
+    val s = snap ?: return
+    val today = Dates.today()
+    val pager = rememberPagerState(initialPage = pageOf(Nav.selected)) { PAGES }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Nav.jumpTo) {
+        Nav.jumpTo?.let { pager.scrollToPage(pageOf(it)); Nav.jumpTo = null }
+    }
+    val month = monthOf(pager.currentPage)
+    val todoId = s.todoCategory?.id
+    val visible = remember(s) { s.visibleEvents }
+    val calEvents = remember(visible, todoId) { visible.filter { it.categoryId != todoId || todoId == null } }
+    val todoLists = remember(s) { s.visibleTodoLists }
+    val anniversaries = remember(s.events, today) { Anniversaries.upcoming(s.events.values, today) }
+    var showFilter by remember { mutableStateOf(false) }
+
+    val copying = Nav.copyFrom?.let { s.events[it] }
+    LaunchedEffect(Nav.copyFrom, copying) { if (Nav.copyFrom != null && copying == null) Nav.endCopy() } // 그새 지워진 일정
+
+    fun openDay(date: String, hasItems: Boolean) {
+        if (copying != null) {
+            // 복사할 날 고르기: 누를 때마다 넣고 빼기
+            if (date in Nav.copyPicks) Nav.copyPicks.remove(date) else Nav.copyPicks.add(date)
+            if (YearMonth.from(LocalDate.parse(date)) != month) scope.launch { pager.animateScrollToPage(pageOf(date)) }
+            return
+        }
+        when {
+            // 처음 누른 날은 고르기만. 시트가 펼쳐져 있을 때 빈 날을 고르면 시트를 접어 달력을 크게.
+            date != Nav.selected -> { Nav.selected = date; if (!hasItems) Nav.sheetOpen = false }
+            // 고른 빈 날을 한 번 더: 그 날짜로 일정 만들기
+            !hasItems -> Nav.push(Screen.Editor(date = date))
+            // 고른 날(일정 있음)을 한 번 더: 시트를 펼치거나 접기
+            else -> Nav.sheetOpen = !Nav.sheetOpen
+        }
+        if (YearMonth.from(LocalDate.parse(date)) != month) scope.launch { pager.animateScrollToPage(pageOf(date)) }
+    }
+    fun goToday() { Nav.selected = today; scope.launch { pager.animateScrollToPage(pageOf(today)) } }
+
+    BackHandler(enabled = Nav.sheetOpen && Nav.stack.isEmpty() && copying == null) { Nav.sheetOpen = false }
+    BackHandler(enabled = copying != null && Nav.stack.isEmpty()) { Nav.endCopy() }
+
+    Column(Modifier.fillMaxSize()) {
+        if (copying != null) Row(
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBtn(Ic.close, "복사 그만두기") { Nav.endCopy() }
+            Column(Modifier.weight(1f)) {
+                Text("‘${copying.title.ifBlank { "제목 없음" }}’ 복사", style = T.sans(17.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("옮길 날을 모두 눌러 주세요. 다시 누르면 빠져요.", style = T.small, color = p.muted, maxLines = 1)
+            }
+            Text("${month.monthValue}월", style = T.num(20.sp, FontWeight.ExtraBold))
+        } else
+        // 머리 한 줄: 12월 (2026) · D-day · 오늘 · 검색 · 카테고리 · 설정
+        Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "오늘로") { goToday() },
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Text("${month.monthValue}", style = T.num(34.sp, FontWeight.ExtraBold, (-0.04).em).copy(lineHeight = 36.sp))
+                Text("월", style = T.sans(18.sp, FontWeight.Bold), modifier = Modifier.padding(bottom = 3.dp, start = 1.dp))
+                if (month.year != LocalDate.parse(today).year) {
+                    Text("${month.year}", style = T.num(13.sp, FontWeight.SemiBold), color = p.muted, modifier = Modifier.padding(bottom = 6.dp, start = 6.dp))
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            anniversaries.firstOrNull()?.let { a ->
+                Row(
+                    Modifier.weight(1f, fill = false).clip(RoundedCornerShape(999.dp)).border(1.dp, p.line, RoundedCornerShape(999.dp))
+                        .clickable { Nav.push(Screen.Event(a.event.id, a.date)) }.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(Ic.heart, null, tint = p.ink, modifier = Modifier.size(11.dp))
+                    Text(a.title, style = T.sans(12.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Text(a.ddayLabel, style = T.num(12.sp, FontWeight.ExtraBold), maxLines = 1)
+                }
+            }
+            Spacer(Modifier.weight(0.01f).widthIn(min = 4.dp))
+            if (month != YearMonth.from(LocalDate.parse(today))) Pill("오늘") { goToday() }
+            IconBtn(Ic.search, "검색") { Nav.push(Screen.Search) }
+            IconBtn(Ic.layers, "카테고리 보기") { showFilter = true }
+            IconBtn(Ic.settings, "설정") { Nav.push(Screen.Settings) }
+        }
+        // 요일
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Dates.WEEKDAYS.forEachIndexed { i, w ->
+                Text(w, style = T.sans(11.sp, FontWeight.Bold), color = if (i == 0) p.red else p.muted, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val full = maxHeight
+            // 접힌 시트는 한 줄, 펼치면 아래 절반 남짓
+            val sheetH by animateDpAsState(if (Nav.sheetOpen) (full * 0.56f) else SHEET_PEEK, tween(240), label = "sheet")
+            Column(Modifier.fillMaxSize()) {
+                HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1) { page ->
+                    MonthGrid(monthOf(page), calEvents, todoLists, s, today, ::openDay)
+                }
+                if (copying != null) CopyBar(copying) else
+                DaySheet(Nav.selected, today, calEvents, todoLists, s, Modifier.fillMaxWidth().height(sheetH))
+            }
+        }
+    }
+
+    if (showFilter) {
+        ModalBottomSheet(onDismissRequest = { showFilter = false }, containerColor = p.bg) {
+            CategoryFilter(s)
+        }
+    }
+}
+
+
+@Composable
+private fun MonthGrid(
+    month: YearMonth,
+    calEvents: List<CalEvent>,
+    todoLists: List<CalEvent>,
+    s: Snapshot,
+    today: String,
+    onDay: (String, Boolean) -> Unit,
+) {
+    val p = LocalPalette.current
+    val start = gridStart(month)
+    val weeks = weeksOf(month)
+    val end = Dates.addDays(start, weeks * 7L - 1)
+    val occs = remember(calEvents, start, weeks) { Recurrence.expandAll(calEvents, start, end) }
+    val byDate = remember(occs) {
+        val m = HashMap<String, Int>()
+        for (o in occs) {
+            var d = o.date
+            while (d <= o.endDate) { m[d] = (m[d] ?: 0) + 1; d = Dates.addDays(d, 1) }
+        }
+        m
+    }
+    val todoByDate = remember(todoLists) { todoLists.groupBy { it.startDate } }
+    val dotsByDate = remember(occs) {
+        val m = HashMap<String, MutableList<String?>>()
+        for (o in occs) {
+            var d = o.date
+            while (d <= o.endDate) { m.getOrPut(d) { ArrayList() }.add(o.event.categoryId); d = Dates.addDays(d, 1) }
+        }
+        m
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val rowH = maxHeight / weeks
+        // 막대 줄 수: 칸 높이에 맞춰. 모자라면 숫자 아래 점만 (시트를 펼쳤을 때)
+        val fit = ((rowH - BAR_TOP) / BAR_PITCH).toInt()
+        val dotsOnly = fit < 1
+        Column(Modifier.fillMaxSize()) {
+            for (w in 0 until weeks) {
+                val ws = Dates.addDays(start, w * 7L)
+                val layout = remember(occs, ws, fit) {
+                    if (dotsOnly) null else {
+                        val l = Layout.week(occs, ws, fit.coerceAtMost(8))
+                        // 넘치면 마지막 줄을 '+N' 자리로 비운다
+                        if (fit > 1 && l.more.any { it > 0 }) Layout.week(occs, ws, fit.coerceAtMost(8) - 1) else l
+                    }
+                }
+                val lanes = if (layout == null) 0 else if (layout.more.any { it > 0 } && fit > 1) fit - 1 else fit
+                Box(Modifier.fillMaxWidth().height(rowH).clipToBounds()) {
+                    Divider()
+                    Row(Modifier.fillMaxSize()) {
+                        for (c in 0 until 7) {
+                            val date = Dates.addDays(ws, c.toLong())
+                            val inMonth = date.substring(0, 7) == month.toString()
+                            val red = c == 0 || Holidays.isHoliday(date)
+                            val todos = todoByDate[date].orEmpty().flatMap { it.checklist }
+                            val left = todos.count { !it.done }
+                            val has = (byDate[date] ?: 0) > 0 || todos.isNotEmpty()
+                            val isToday = date == today
+                            val picked = Nav.copyFrom != null && date in Nav.copyPicks
+                            val isSel = date == Nav.selected && Nav.copyFrom == null
+                            Box(
+                                Modifier.weight(1f).fillMaxSize()
+                                    .background(if (isSel && !isToday) p.soft else androidx.compose.ui.graphics.Color.Transparent)
+                                    .then(if (picked) Modifier.padding(1.dp).border(2.dp, p.ink, RoundedCornerShape(6.dp)) else Modifier)
+                                    .clickable(role = Role.Button) { onDay(date, has) }
+                                    .semantics { contentDescription = Dates.formatDay(date) + if (has) ", 일정 있음" else "" },
+                            ) {
+                                Box(
+                                    Modifier.align(Alignment.TopCenter).padding(top = 3.dp).size(24.dp).clip(CircleShape)
+                                        .background(if (isToday) p.ink else androidx.compose.ui.graphics.Color.Transparent),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        "${LocalDate.parse(date).dayOfMonth}",
+                                        style = T.num(14.sp, if (isToday) FontWeight.ExtraBold else FontWeight.SemiBold),
+                                        color = when {
+                                            isToday -> p.onInk
+                                            !inMonth -> p.faint
+                                            red -> p.red
+                                            else -> p.ink
+                                        },
+                                    )
+                                }
+                                if (picked) Box(
+                                    Modifier.align(Alignment.BottomEnd).padding(4.dp).size(16.dp).clip(CircleShape).background(p.ink),
+                                    contentAlignment = Alignment.Center,
+                                ) { Icon(Ic.check, "고름", tint = p.onInk, modifier = Modifier.size(11.dp)) }
+                                if (todos.isNotEmpty()) {
+                                    Row(Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Ic.check, null, tint = if (left == 0) p.faint else p.ink, modifier = Modifier.size(9.dp))
+                                        if (left > 0) Text("$left", style = T.num(9.sp, FontWeight.Bold))
+                                    }
+                                }
+                                if (dotsOnly) {
+                                    val cats = dotsByDate[date].orEmpty()
+                                    if (cats.isNotEmpty()) Row(
+                                        Modifier.align(Alignment.TopCenter).padding(top = 30.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        for (cid in cats.take(4)) Box(Modifier.size(5.dp).clip(CircleShape).background(categoryColor(s.categories[cid]?.color, p.dark)))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // 막대: 옅은 카테고리 색 바탕 + 왼쪽 진한 선 + 제목
+                    if (layout != null) BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val colW = maxWidth / 7
+                        for (b in layout.bars) {
+                            val cat = s.categories[b.occ.event.categoryId]
+                            val color = categoryColor(cat?.color, p.dark)
+                            val shape = RoundedCornerShape(
+                                topStart = if (b.contLeft) 0.dp else 3.dp, bottomStart = if (b.contLeft) 0.dp else 3.dp,
+                                topEnd = if (b.contRight) 0.dp else 3.dp, bottomEnd = if (b.contRight) 0.dp else 3.dp,
+                            )
+                            Row(
+                                Modifier.offset(x = colW * b.col + (if (b.contLeft) 0.dp else 2.dp), y = BAR_TOP + BAR_PITCH * b.lane)
+                                    .width(colW * b.span - (if (b.contLeft) 0.dp else 2.dp) - (if (b.contRight) 0.dp else 2.dp))
+                                    .height(BAR_H).clip(shape).background(color.copy(alpha = if (p.dark) 0.34f else 0.20f)),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (!b.contLeft) Box(Modifier.width(2.5.dp).fillMaxHeight().background(color))
+                                Text(
+                                    b.occ.event.title,
+                                    style = T.sans(10.5.sp, FontWeight.Medium).copy(lineHeight = 12.sp),
+                                    maxLines = 1, softWrap = false, overflow = TextOverflow.Clip,
+                                    modifier = Modifier.padding(start = 3.dp, end = 1.dp),
+                                )
+                            }
+                        }
+                        // 줄이 모자라 못 보여 준 수
+                        layout.more.forEachIndexed { c, n ->
+                            if (n > 0) Text(
+                                "+$n", style = T.num(10.sp, FontWeight.Bold), color = p.muted,
+                                modifier = Modifier.offset(x = colW * c + 5.dp, y = BAR_TOP + BAR_PITCH * lanes + 1.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 복사 중 아래 막대: 고른 날 수 + 복사하기 */
+@Composable
+private fun CopyBar(src: CalEvent) {
+    val p = LocalPalette.current
+    val n = Nav.copyPicks.size
+    Row(
+        Modifier.fillMaxWidth().background(p.bg).navigationBarsPadding().padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(if (n == 0) "고른 날이 없어요" else "${n}일 골랐어요", style = T.bodyBold)
+            if (n > 0) Text(
+                Nav.copyPicks.sorted().joinToString(", ") { val d = LocalDate.parse(it); "${d.monthValue}/${d.dayOfMonth}" },
+                style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        BigButton("복사하기", enabled = n > 0) {
+            val dates = Nav.copyPicks.toList()
+            val done = Repo.copyEventTo(src.id, dates)
+            Nav.endCopy()
+            dates.minOrNull()?.let { Nav.selected = it }
+            Repo.emitError("${done}일에 복사했어요.")
+        }
+    }
+}
+
+@Composable
+private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, todoLists: List<CalEvent>, s: Snapshot, modifier: Modifier) {
+    val p = LocalPalette.current
+    val occs = remember(calEvents, date) { Recurrence.onDay(Recurrence.expandAll(calEvents, date, date), date) }
+    val lists = todoLists.filter { it.startDate == date }
+    // 완료한 할 일은 아래로 (안에서는 넣은 순서 그대로)
+    val rawTodos = lists.flatMap { e -> e.checklist.map { e to it } }
+    // 완료한 할 일은 아래로 가되, 연달아 누르는 동안은 자리를 그대로 두었다가 손을 뗀 뒤 옮긴다
+    // (바로 옮기면 손가락 아래 항목이 바뀌어 다른 걸 누르게 된다)
+    val doneKey = rawTodos.joinToString(",") { it.second.id + ":" + it.second.done }
+    var settledDone by remember(date) { mutableStateOf(rawTodos.associate { it.second.id to it.second.done }) }
+    LaunchedEffect(doneKey) {
+        kotlinx.coroutines.delay(900)
+        settledDone = rawTodos.associate { it.second.id to it.second.done }
+    }
+    val todoItems = rawTodos.sortedWith(
+        compareBy({ it.first.createdBy != null && it.first.createdBy != s.userId }, { settledDone[it.second.id] ?: it.second.done }),
+    )
+    val holiday = Holidays.name(date)
+    val commentsBy = remember(s.comments) { s.comments.values.groupingBy { it.eventId }.eachCount() }
+    var adding by remember(date) { mutableStateOf("") }
+    var drag by remember { mutableStateOf(0f) }
+    val open = Nav.sheetOpen
+    val summary = when {
+        occs.isEmpty() && todoItems.isEmpty() -> "일정이 없어요"
+        occs.isEmpty() -> "할 일 ${todoItems.count { !it.second.done }}개"
+        occs.size == 1 -> occs[0].event.title
+        else -> "${occs[0].event.title} 외 ${occs.size - 1}개"
+    }
+    Column(
+        modifier.clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(p.bg)
+            .border(1.dp, p.line, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)),
+    ) {
+        // 손잡이 + 날짜 한 줄: 누르거나 위로 끌면 펼치고, 아래로 끌면 접는다
+        Column(
+            Modifier.fillMaxWidth()
+                .draggable(
+                    rememberDraggableState { drag += it },
+                    Orientation.Vertical,
+                    onDragStarted = { drag = 0f },
+                    onDragStopped = { if (drag < -30f) Nav.sheetOpen = true else if (drag > 30f) Nav.sheetOpen = false },
+                )
+                .clickable(onClickLabel = if (open) "접기" else "펼치기") { Nav.sheetOpen = !open },
+        ) {
+            Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 6.dp).size(32.dp, 4.dp).clip(RoundedCornerShape(2.dp)).background(p.line))
+            Row(
+                Modifier.fillMaxWidth().height(44.dp).padding(start = 20.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("${LocalDate.parse(date).dayOfMonth}", style = T.num(20.sp, FontWeight.ExtraBold, (-0.02).em))
+                Text(Dates.WEEKDAYS_LONG[Dates.weekday(date)], style = T.sans(14.sp, FontWeight.Bold))
+                if (date == today) Text(
+                    "오늘", style = T.sans(11.sp, FontWeight.Bold), color = p.onInk,
+                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(p.ink).padding(horizontal = 7.dp, vertical = 1.dp),
+                )
+                if (holiday != null) Text(holiday, style = T.sans(12.sp, FontWeight.Medium), color = p.red, maxLines = 1)
+                Text(
+                    if (open) "" else summary, style = T.sans(13.sp), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 4.dp),
+                )
+                IconBtn(Ic.plus, "이 날 일정 추가", size = 20.dp) { Nav.push(Screen.Editor(date = date)) }
+            }
+        }
+        if (open) LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 16.dp)) {
+        if (occs.isEmpty()) {
+            item {
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("일정이 없어요", style = T.body, color = p.muted, modifier = Modifier.weight(1f))
+                    Pill("일정 추가") { Nav.push(Screen.Editor(date = date)) }
+                }
+            }
+        }
+        items(occs, key = { it.key }) { o -> OccRow(o, date, s, commentsBy[o.event.id] ?: 0) }
+        // 할 일: 제목·시간 없이 이 날의 체크 목록. 옆으로 밀면 지운다.
+        item {
+            Text("할 일", style = T.sans(12.sp, FontWeight.Bold), color = p.muted, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
+        }
+        items(todoItems, key = { "todo-" + it.second.id }) { (e, it) ->
+            val mine = e.createdBy == null || e.createdBy == s.userId
+            val row: @Composable () -> Unit = {
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CheckBox(it.done, size = 18.dp, enabled = mine, onClick = if (mine) ({ Repo.toggleCheck(e.id, it.id) }) else null)
+                    Text(
+                        it.text, style = T.body.copy(textDecoration = if (it.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null),
+                        color = if (it.done || !mine) p.muted else p.ink, modifier = Modifier.weight(1f),
+                    )
+                    if (!mine) Text(s.nameOf(e.createdBy), style = T.small, color = p.muted)
+                }
+            }
+            // 내 할 일만 밀어서 지운다
+            if (mine) SwipeToDelete(Modifier.animateItem(), onDelete = { Repo.removeTodo(e.id, it.id) }) { row() }
+            else Box(Modifier.animateItem()) { row() }
+        }
+        item {
+            BasicTextField(
+                adding, { adding = it },
+                singleLine = true,
+                textStyle = T.body.copy(color = p.ink),
+                cursorBrush = SolidColor(p.ink),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (adding.isNotBlank()) { Repo.addTodo(date, adding.trim()); adding = "" } }),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 12.dp),
+                decorationBox = { inner ->
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Ic.plus, null, tint = p.muted, modifier = Modifier.size(18.dp))
+                        Box { if (adding.isEmpty()) Text("할 일 추가", style = T.body, color = p.muted); inner() }
+                    }
+                },
+            )
+            if (todoItems.any { (e, _) -> e.createdBy == null || e.createdBy == s.userId }) Text("할 일은 왼쪽으로 밀면 지워져요.", style = T.small, color = p.faint)
+        }
+        }
+    }
+}
+
+/** 왼쪽으로 밀어 지우기: 너비의 35% 넘게 밀고 놓으면 밀려 나가며 지운다. 뒤에는 빨간 바탕과 휴지통. */
+@Composable
+private fun SwipeToDelete(modifier: Modifier = Modifier, onDelete: () -> Unit, content: @Composable () -> Unit) {
+    val p = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    val offset = remember { Animatable(0f) }
+    var width by remember { mutableStateOf(1f) }
+    Box(modifier.fillMaxWidth().onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }.clipToBounds()) {
+        if (offset.value < 0f) Row(
+            Modifier.matchParentSize().background(p.red).padding(end = 18.dp),
+            horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
+        ) { Icon(Ic.trash, "지우기", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(18.dp)) }
+        Box(
+            Modifier.fillMaxWidth().offset { IntOffset(offset.value.roundToInt(), 0) }.background(p.bg)
+                .draggable(
+                    rememberDraggableState { d -> scope.launch { offset.snapTo((offset.value + d).coerceIn(-width, 0f)) } },
+                    Orientation.Horizontal,
+                    onDragStopped = {
+                        if (offset.value < -width * 0.35f) {
+                            offset.animateTo(-width, tween(160))
+                            onDelete()
+                        } else offset.animateTo(0f, tween(160))
+                    },
+                ),
+        ) { content() }
+    }
+}
+
+@Composable
+private fun OccRow(o: Occurrence, date: String, s: Snapshot, comments: Int) {
+    val p = LocalPalette.current
+    val e = o.event
+    val cat = s.categories[e.categoryId]
+    val time = when {
+        e.startTime == null -> "종일"
+        o.date < date -> "이어서"
+        else -> e.startTime
+    }
+    val sub = listOfNotNull(
+        cat?.name,
+        cat?.owner?.takeIf { it != "both" }?.let { Labels.WHO[it] }?.takeIf { it != cat.name },
+        if (o.multiDay) "${Dates.formatDay(o.date).substringBefore(" (")} – ${Dates.formatDay(o.endDate).substringBefore(" (")}" else null,
+        if (comments > 0) "대화 $comments" else null,
+    ).joinToString(" · ")
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(10.dp)).clickable { Nav.push(Screen.Event(e.id, o.date)) }.padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(time, style = if (e.startTime == null || o.date < date) T.sans(12.sp, FontWeight.Bold) else T.num(13.sp, FontWeight.SemiBold), modifier = Modifier.width(44.dp))
+        ColorBar(categoryColor(cat?.color, p.dark), 3.dp, 34.dp)
+        Column(Modifier.weight(1f)) {
+            Text(e.title, style = T.bodyBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub.isNotEmpty()) Text(sub, style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (e.isAnniversary) Icon(Ic.heart, "기념일", tint = p.ink, modifier = Modifier.size(14.dp))
+    }
+}
+
+@Composable
+private fun CategoryFilter(s: Snapshot) {
+    val p = LocalPalette.current
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
+        Text("내 달력에 보일 카테고리", style = T.sans(17.sp, FontWeight.Bold))
+        Text("가려도 상대 달력에는 그대로 보여요.", style = T.small, color = p.muted)
+        Spacer(Modifier.height(12.dp))
+        for (c in s.sortedCategories.filter { !it.isTodo }) {
+            val on = c.id !in s.hidden
+            Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ColorBar(categoryColor(c.color, p.dark), 18.dp, 4.dp)
+                Text(c.name, style = T.body, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = on,
+                    onCheckedChange = {
+                        val hidden = s.hidden.toMutableSet()
+                        if (on) hidden.add(c.id) else hidden.remove(c.id)
+                        s.me?.let { me -> Repo.savePrefs(me.prefs.copy(hidden = hidden.toList())) }
+                    },
+                    colors = SwitchDefaults.colors(checkedTrackColor = p.ink, checkedThumbColor = p.onInk, uncheckedTrackColor = p.soft, uncheckedBorderColor = p.faint, uncheckedThumbColor = p.faint),
+                )
+            }
+        }
+        // 할 일: 기본은 내 것만. 상대 할 일도 볼지 여기서 고른다.
+        val partner = s.partner
+        Spacer(Modifier.height(10.dp))
+        Divider()
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Ic.check, null, tint = p.ink, modifier = Modifier.size(18.dp))
+            Column(Modifier.weight(1f)) {
+                Text("${partner?.let { s.nameOf(it.userId) } ?: "상대"}의 할 일도 보기", style = T.body)
+                Text("끄면 내 할 일만 보여요.", style = T.small, color = p.muted)
+            }
+            Switch(
+                checked = s.showPartnerTodos,
+                onCheckedChange = { on ->
+                    val hidden = s.hidden.toMutableSet()
+                    if (on) hidden.add(com.vizney.calendar.data.PARTNER_TODOS) else hidden.remove(com.vizney.calendar.data.PARTNER_TODOS)
+                    s.me?.let { me -> Repo.savePrefs(me.prefs.copy(hidden = hidden.toList())) }
+                },
+                colors = SwitchDefaults.colors(checkedTrackColor = p.ink, checkedThumbColor = p.onInk, uncheckedTrackColor = p.soft, uncheckedBorderColor = p.faint, uncheckedThumbColor = p.faint),
+            )
+        }
+    }
+}

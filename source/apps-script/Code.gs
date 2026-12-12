@@ -28,6 +28,7 @@ var CoupleCal = (() => {
     check: () => check,
     doGet: () => doGet,
     doPost: () => doPost,
+    migrateToCloudflare: () => migrateToCloudflare,
     onOpen: () => onOpen,
     setup: () => setup
   });
@@ -3910,6 +3911,22 @@ var CoupleCal = (() => {
         store.put("members", me.userId, saved, `${me.role} ${me.name}`);
         return saved;
       }),
+      /** 프로필 사진: uploadPhoto 로 올린 {f, t} 를 내 정보에 붙인다. null 이면 뺀다. 바뀐 옛 사진은 드라이브 휴지통으로. */
+      saveAvatar: (p, token) => {
+        let gone = [];
+        const out = write(token, (me) => {
+          const a = p.avatar ? { f: fileId(p.avatar.f), t: fileId(p.avatar.t) } : null;
+          const prev = me.avatar;
+          const saved = { ...me };
+          if (a) saved.avatar = a;
+          else delete saved.avatar;
+          if (prev && prev.f !== a?.f) gone = [prev.f, prev.t];
+          store.put("members", me.userId, saved, `${me.role} ${me.name}`);
+          return saved;
+        });
+        if (gone.length && env2.photos) env2.photos.trash(gone);
+        return out;
+      },
       savePush: (p, token) => write(token, (me) => {
         const s = p.subscription;
         if (s && isStr(s.fcmToken, 4096) && s.fcmToken.length > 20) {
@@ -3940,6 +3957,7 @@ var CoupleCal = (() => {
         const ids = Array.isArray(p.ids) ? p.ids.slice(0, 12).map(fileId) : fail("bad_input:ids");
         const known = /* @__PURE__ */ new Set();
         for (const r of live("diary")) for (const x of r.data.photos) known.add(x.f).add(x.t);
+        for (const r of live("members")) if (r.data.avatar) known.add(r.data.avatar.f).add(r.data.avatar.t);
         const want = ids.filter((x) => known.has(x));
         return want.length ? env2.photos.read(want) : {};
       },
@@ -4315,6 +4333,7 @@ Content-Type: image/jpeg\r
     };
   }
   var json = (obj) => ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+  var READ_ONLY_OK = ["login", "loginKakaoToken", "logout", "me", "sync", "photos"];
   function doPost(e) {
     let body;
     try {
@@ -4322,7 +4341,75 @@ Content-Type: image/jpeg\r
     } catch {
       return json({ ok: false, error: "bad_request" });
     }
+    if (props().getProperty("MOVED_TO") && !READ_ONLY_OK.includes(body && body.fn)) return json({ ok: false, error: "server_moved" });
     return json(createApp(env()).handle(body));
+  }
+  function moveRequest(path, body) {
+    const p = props();
+    const base = String(p.getProperty("NEW_SERVER_URL") || "").replace(/\/+$/, "");
+    const key = p.getProperty("MIGRATE_KEY");
+    if (!/^https:\/\//.test(base) || !key) throw new Error("스크립트 속성 NEW_SERVER_URL, MIGRATE_KEY 를 먼저 넣어 주세요.");
+    const r = UrlFetchApp.fetch(base + path, {
+      method: "post",
+      contentType: "text/plain;charset=utf-8",
+      headers: { "X-Migrate-Key": key },
+      payload: JSON.stringify(body),
+      muteHttpExceptions: true
+    });
+    let out = null;
+    try {
+      out = JSON.parse(r.getContentText());
+    } catch {
+    }
+    if (r.getResponseCode() !== 200 || !out || !out.ok) throw new Error(`새 서버 ${path} 실패 ${r.getResponseCode()} ${r.getContentText().slice(0, 200)}`);
+    return out.data;
+  }
+  function migrateToCloudflare() {
+    const started = Date.now();
+    const p = props();
+    const store = sheetStore(SpreadsheetApp.getActiveSpreadsheet());
+    const lines = [];
+    if (!p.getProperty("MIGRATED_DATA")) {
+      const lock = LockService.getScriptLock();
+      lock.waitLock(3e4);
+      try {
+        p.setProperty("MOVED_TO", p.getProperty("NEW_SERVER_URL") || "cloudflare");
+        const tables = {};
+        for (const t of TABLES) {
+          if (t === "sessions") continue;
+          tables[t] = store.rows(t).filter((r) => !r.deleted && r.data).map((r) => ({ id: r.id, data: r.data }));
+        }
+        const sessions = store.rows("sessions").filter((r) => !r.deleted && r.data && Date.parse(r.data.expiresAt) > Date.now()).map((r) => ({ id: r.id, data: r.data }));
+        const vapid = { publicKey: p.getProperty("VAPID_PUBLIC_KEY"), privateKey: p.getProperty("VAPID_PRIVATE_KEY") };
+        const res = moveRequest("/admin/import", { rev: store.rev(), tables, sessions, vapid });
+        p.setProperty("MIGRATED_DATA", res.coupleId);
+        lines.push(`데이터를 옮겼어요: 일정 ${tables.events.length}개, 일기 ${tables.diary.length}개, 세션 ${sessions.length}개`);
+      } catch (e) {
+        p.deleteProperty("MOVED_TO");
+        throw e;
+      } finally {
+        lock.releaseLock();
+      }
+    }
+    const ids = [];
+    for (const r of store.rows("diary")) if (!r.deleted && r.data) for (const x of r.data.photos || []) ids.push(x.f, x.t);
+    for (const r of store.rows("members")) if (!r.deleted && r.data && r.data.avatar) ids.push(r.data.avatar.f, r.data.avatar.t);
+    const todo = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const chunk = ids.slice(i, i + 100);
+      const have = new Set(moveRequest("/admin/photos/have", { ids: chunk }).have);
+      for (const id2 of chunk) if (!have.has(id2)) todo.push(id2);
+    }
+    let moved = 0;
+    while (todo.length && Date.now() - started < 4.5 * 6e4) {
+      const batch = todo.splice(0, 4);
+      const photos = drivePhotos.read(batch);
+      moveRequest("/admin/photos", { photos });
+      moved += Object.keys(photos).length;
+    }
+    lines.push(todo.length ? `사진 ${moved}장 옮김, ${todo.length}장 남음 → migrateToCloudflare 를 한 번 더 실행해 주세요.` : `사진까지 다 옮겼어요(${ids.length}장). 끝!`);
+    console.log(lines.join("\n"));
+    return lines.join("\n");
   }
   function doGet() {
     return ContentService.createTextOutput("부부 캘린더 서버가 동작 중이에요.");
@@ -4346,7 +4433,7 @@ Content-Type: image/jpeg\r
     return "준비 끝";
   }
   function onOpen() {
-    SpreadsheetApp.getUi().createMenu("부부 캘린더").addItem("점검", "check").addToUi();
+    SpreadsheetApp.getUi().createMenu("부부 캘린더").addItem("점검", "check").addItem("새 서버로 옮기기", "migrateToCloudflare").addToUi();
   }
   function fcmOk(json2) {
     try {
@@ -4380,3 +4467,4 @@ function doGet(e) { return CoupleCal.doGet(e); }
 function setup() { return CoupleCal.setup(); }
 function onOpen() { return CoupleCal.onOpen(); }
 function check() { return CoupleCal.check(); }
+function migrateToCloudflare() { return CoupleCal.migrateToCloudflare(); }

@@ -1,0 +1,109 @@
+name: 네이티브 앱
+
+on:
+  push:
+    paths: ['native-app/**', '.github/workflows/native-app.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 지금 앱과 같은 서명 키(android-app/android/app/release.keystore)를 쓴다 → 깔린 앱 위에 바로 업데이트된다.
+      # 암호(비밀 값 ANDROID_KEYSTORE_PASSWORD)가 없으면 시험 빌드만 한다.
+      - name: 서명 키 준비
+        id: key
+        env:
+          PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          KS="$GITHUB_WORKSPACE/android-app/android/app/release.keystore"
+          if [ -n "$PW" ] && [ -f "$KS" ]; then
+            echo "KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+            HASH=$(keytool -exportcert -alias calendar -keystore "$KS" -storepass "$PW" 2>/dev/null | openssl sha1 -binary | openssl base64)
+            echo "카카오 키 해시: $HASH" | tee -a build.log
+          else
+            echo "mode=trial" >> "$GITHUB_OUTPUT"
+            echo "서명 키 암호가 없어 시험 빌드만 해요." | tee -a build.log
+          fi
+
+      - name: 테스트하고 APK·AAB 만들기
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          for i in 1 2 3; do
+            ./gradlew testDebugUnitTest assembleRelease bundleRelease --no-daemon 2>&1 | tee -a build.log && exit 0
+            echo "빌드 실패, 30초 뒤 다시 ($i/3)" | tee -a build.log; sleep 30
+          done
+          exit 1
+
+      - name: 미리 보기 릴리스에 올리기
+        if: steps.key.outputs.mode == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk calendar-native.apk
+          cp app/build/outputs/bundle/release/app-release.aab calendar-native.aab
+          gh release create "native-${{ github.run_number }}" calendar-native.apk calendar-native.aab \
+            --target "${{ github.sha }}" --prerelease \
+            --title "새 네이티브 앱 미리 보기 ${{ github.run_number }} (${{ github.ref_name }})" \
+            --notes "새로 만든 네이티브 앱 미리 보기예요. 폰에서 calendar-native.apk 를 받아 설치하면 지금 앱 위에 업데이트돼요."
+
+      # 플레이 스토어 내부 테스트 트랙에 올린다 → 두 폰이 플레이 스토어로 자동 업데이트.
+      # 비밀 값 PLAY_SERVICE_ACCOUNT_JSON 이 있고 native-app·main 브랜치일 때만. 첫 번째 AAB 는 플레이 콘솔에 직접 올려야 한다.
+      - name: 플레이 스토어 확인
+        id: play
+        if: steps.key.outputs.mode == 'release' && (github.ref_name == 'native-app' || github.ref_name == 'main')
+        env:
+          SA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$SA" ]; then echo "upload=yes" >> "$GITHUB_OUTPUT"; else echo "플레이 서비스 계정이 없어 스토어에는 안 올려요." | tee -a build.log; fi
+
+      - name: 플레이 스토어 내부 테스트에 올리기
+        if: steps.play.outputs.upload == 'yes'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.vizney.calendar
+          releaseFiles: native-app/calendar-native.aab
+          releaseName: 2.0.${{ github.run_number }}
+          track: internal
+          status: completed
+
+      - name: 빌드 기록 남기기 (ci-logs-native 브랜치)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "result=${{ job.status }} run=${{ github.run_number }} sha=${{ github.sha }} ref=${{ github.ref_name }} mode=${{ steps.key.outputs.mode }}"
+            echo "----- 오류로 보이는 줄"
+            grep -nE "error:|FAILED|What went wrong|^e: |Could not|Exception|warning: " build.log | head -120 || true
+            echo "----- 끝부분"
+            tail -n 300 build.log 2>/dev/null || echo "기록 없음"
+          } > /tmp/latest.txt
+          cd /tmp && rm -rf logrepo && mkdir logrepo && cd logrepo
+          git init -q -b ci-logs-native
+          cp /tmp/latest.txt build.log
+          git add build.log
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "build ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" ci-logs-native
