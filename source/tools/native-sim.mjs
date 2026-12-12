@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import puppeteer from 'puppeteer-core';
 const port = 8791;
 const base = `http://localhost:${port}/`;
-const srv = spawn('node', ['scripts/dev-server.mjs', String(port), 'dist'], { cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'inherit'] });
+const srv = spawn('node', ['scripts/dev-server.mjs', String(port), 'dist', ...(process.env.LEGACY ? ['--legacy'] : [])], { cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'inherit'] });
 await new Promise((r) => srv.stdout.once('data', r));
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], headless: true, env: { ...process.env, LANG: 'ko_KR.UTF-8' } });
 let fails = 0;
