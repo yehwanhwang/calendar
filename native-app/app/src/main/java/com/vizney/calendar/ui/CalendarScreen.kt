@@ -380,16 +380,16 @@ private fun MonthGrid(
                                         maxLines = 1, softWrap = false,
                                     )
                                 }
-                                // 오른쪽 할 일: 남은 수를 검은 동그라미 안에, 다 했으면 테두리 동그라미 안 체크
+                                // 오른쪽 할 일: 남은 수를 알림 배지처럼 빨간 동그라미 안에(사용자 요청, 2026-12-12), 다 했으면 테두리 동그라미 안 체크
                                 if (todos.isNotEmpty()) Box(
                                     Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 2.dp).size(14.dp).clip(CircleShape)
-                                        .then(if (left > 0) Modifier.background(if (inMonth) p.ink else p.faint) else Modifier.border(1.dp, p.faint, CircleShape)),
+                                        .then(if (left > 0) Modifier.background(if (inMonth) p.red else p.faint) else Modifier.border(1.dp, p.faint, CircleShape)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (left > 0) Text(
                                         if (left > 9) "9+" else "$left",
                                         style = T.num(if (left > 9) 7.5.sp else 9.sp, FontWeight.ExtraBold).copy(lineHeight = 10.sp),
-                                        color = p.onInk, maxLines = 1, softWrap = false,
+                                        color = androidx.compose.ui.graphics.Color.White, maxLines = 1, softWrap = false,
                                     ) else Icon(Ic.check, null, tint = p.faint, modifier = Modifier.size(8.dp))
                                 }
                                 if (dotsOnly) {

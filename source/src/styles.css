@@ -3728,7 +3728,7 @@ a.row:active,
   line-height: 5px;
   font-weight: 400;
 }
-/* 할 일: 남은 수를 검은 동그라미 안에, 다 했으면 테두리 동그라미 안 체크 */
+/* 할 일: 남은 수를 알림 배지처럼 빨간 동그라미 안에(사용자 요청, 2026-12-12), 다 했으면 테두리 동그라미 안 체크 */
 .day .todo-badge {
   top: 8px;
   right: max(2px, calc(50% - 30px));
@@ -3737,8 +3737,8 @@ a.row:active,
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--label);
-  color: var(--bg);
+  background: var(--danger);
+  color: #fff;
   font-size: 9px;
   font-weight: 800;
   letter-spacing: -0.03em;
