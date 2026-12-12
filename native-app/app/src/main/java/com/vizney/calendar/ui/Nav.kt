@@ -1,5 +1,6 @@
 package com.vizney.calendar.ui
 
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -8,11 +9,14 @@ import com.vizney.calendar.domain.Dates
 
 enum class Tab { Calendar, Diary, Activity, Memo }
 
+/** 다른 앱에서 '공유'로 받은 문자·사진: 새 일정 화면에서 AI 로 읽어 채운다 */
+data class CaptureInput(val text: String, val uris: List<Uri>)
+
 /** 아래 탭 위에 겹쳐 여는 화면들 */
 sealed interface Screen {
     data class Event(val id: String, val date: String? = null) : Screen
     /** id 가 있으면 고치기, copyOf 가 있으면 그 일정을 복사해 새로 */
-    data class Editor(val id: String? = null, val date: String? = null, val copyOf: String? = null, val title: String? = null, val memo: String? = null) : Screen
+    data class Editor(val id: String? = null, val date: String? = null, val copyOf: String? = null, val title: String? = null, val memo: String? = null, val capture: CaptureInput? = null) : Screen
     data class MemoEdit(val id: String? = null) : Screen
     data class DiaryWrite(val id: String? = null) : Screen
     data class DiaryPost(val id: String) : Screen
@@ -76,6 +80,14 @@ object Nav {
             jumpTo = date
             sheetOpen = true
         }
+    }
+
+    /** 공유하기로 받은 문자·사진 → 새 일정 화면에서 바로 읽기 */
+    fun openCapture(input: CaptureInput) {
+        endCopy()
+        stack.clear()
+        tab = Tab.Calendar
+        push(Screen.Editor(date = Dates.today(), capture = input))
     }
 
     /** 알림에 실린 주소('./#/event/ID?d=날짜', './#/diary' …)로 간다 */
