@@ -91,9 +91,10 @@ private fun describe(pt: OffPattern?): String {
     val what = when {
         pt.cycle != null -> "${pt.cycle.work}일 일하고 ${pt.cycle.off}일 쉼"
         pt.weekdays.isNotEmpty() -> pt.weekdays.sortedBy { (it + 6) % 7 }.joinToString("·") { Dates.WEEKDAYS[it] } + "요일 쉼"
+        pt.source == "marks" -> "찍은 날 말고는 쉼"
         else -> "정해진 쉬는 요일 없음"
     } + if (pt.holidays) ", 공휴일 쉼" else ""
-    val from = when (pt.source) { "ai" -> "AI 가 일정을 보고"; "events" -> "일정에서"; else -> "직접 고친 값" }
+    val from = when (pt.source) { "ai" -> "AI 가 일정을 보고"; "events" -> "일정에서"; "marks" -> "달력에서 찍은 날로 계산"; else -> "직접 고친 값" }
     return "$what ($from)"
 }
 
