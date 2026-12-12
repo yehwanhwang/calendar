@@ -14,6 +14,7 @@ import { FEATURES } from './features/index.js';
 
 export { AppError };
 const COLLAPSE_MS = 10 * 60000;
+const ANN_KINDS = ['dating', 'wedding', 'birthday', 'other'];
 const REPEATS = ['none', 'daily', 'weekly', 'monthly', 'yearly', 'lunar_yearly'];
 const COLORS = ['red', 'orange', 'yellow', 'green', 'mint', 'teal', 'blue', 'indigo', 'purple', 'pink', 'brown', 'gray'];
 /** 카테고리 주인: 둘 다, a(커플을 만든 사람), b(초대 코드로 들어온 사람) */
@@ -75,6 +76,10 @@ function cleanEvent(e) {
     lunarDay: e.lunarDay == null ? null : int(e.lunarDay, 1, 30, 'lunarDay'),
     lunarLeap: e.lunarLeap === true,
     isAnniversary: e.isAnniversary === true,
+    // 기념일 종류·날 세기·누구 생일 (features/anniversary.js)
+    annKind: e.isAnniversary === true && ANN_KINDS.includes(e.annKind) ? e.annKind : null,
+    countDays: e.isAnniversary === true && typeof e.countDays === 'boolean' ? e.countDays : null,
+    annFor: e.isAnniversary === true && e.annFor != null && e.annFor !== '' ? text(e.annFor, 64, 'annFor') : null,
     memo: text(e.memo ?? '', 5000, 'memo'),
     checklist: cleanChecklist(e.checklist ?? []),
     sourceUid: e.sourceUid == null ? null : text(e.sourceUid, 300, 'sourceUid'),

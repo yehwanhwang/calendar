@@ -105,7 +105,10 @@ fun EditorScreen(screen: Screen.Editor) {
             }
             else -> {
                 val st = defaultStart(date)
-                CalEvent(id = Dates.newId(), title = screen.title.orEmpty(), memo = screen.memo.orEmpty(), categoryId = s.defaultCategoryId, startDate = date, endDate = date, startTime = st, endTime = plusHour(st))
+                val base = CalEvent(id = Dates.newId(), title = screen.title.orEmpty(), memo = screen.memo.orEmpty(), categoryId = s.defaultCategoryId, startDate = date, endDate = date, startTime = st, endTime = plusHour(st))
+                // 기념일 화면의 '사귄 날 넣기'·'생일 넣기': 하루 종일, 매년, 기념일 켜고 종류까지
+                if (screen.annKind == null) base
+                else base.copy(startTime = null, endTime = null, repeat = "yearly", isAnniversary = true, annKind = screen.annKind, annFor = if (screen.annKind == "birthday") s.userId else null)
             }
         }
     }
@@ -235,9 +238,40 @@ fun EditorScreen(screen: Screen.Editor) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text("기념일", style = T.body)
-                    Text("달력 위에 D-day 로 보여요", style = T.small, color = p.muted)
+                    Text(if (e.isAnniversary) "2주 전에 일정 제안, 당일에 축하 알림이 와요" else "달력 위에 D-day 로 보여요", style = T.small, color = p.muted)
                 }
-                BwSwitch(e.isAnniversary) { e = e.copy(isAnniversary = it) }
+                BwSwitch(e.isAnniversary) { on ->
+                    // 기념일은 보통 매년 돌아온다: 반복이 없으면 매년으로
+                    e = e.copy(isAnniversary = on, repeat = if (on && e.repeat == "none") "yearly" else e.repeat)
+                }
+            }
+            if (e.isAnniversary) {
+                // 기념일 종류: 사귄 날이면 100일 단위로 세고, 생일이면 누구 생일인지
+                Row(Modifier.padding(start = 34.dp, bottom = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((k, label) in com.vizney.calendar.domain.Labels.ANN_KIND) {
+                        Chip(label, (e.annKind ?: "other") == k) {
+                            e = e.copy(annKind = k, annFor = if (k == "birthday") e.annFor else null, countDays = if (k == "dating") e.countDays else null)
+                        }
+                    }
+                }
+                if (e.annKind == "birthday") {
+                    Row(Modifier.padding(start = 34.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("누구 생일", style = T.small, color = p.muted, modifier = Modifier.padding(end = 4.dp))
+                        for (m in s.members.values.sortedBy { it.role }) {
+                            Chip(m.name.ifBlank { "이름 없음" }, e.annFor == m.userId) { e = e.copy(annFor = if (e.annFor == m.userId) null else m.userId) }
+                        }
+                    }
+                }
+                if (e.annKind == "dating" || e.countDays == true) {
+                    val ctx = remember(s.events) { com.vizney.calendar.domain.Anniversaries.context(s.events.values) }
+                    Row(Modifier.fillMaxWidth().padding(start = 34.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("100일 단위로 세기", style = T.body)
+                            Text("100일을 챙긴 일정이 있으면 저절로 켜지고, 결혼하면 꺼져요", style = T.small, color = p.muted)
+                        }
+                        BwSwitch(com.vizney.calendar.domain.Anniversaries.countsDays(e, ctx)) { e = e.copy(countDays = it) }
+                    }
+                }
             }
             Divider()
             // 메모

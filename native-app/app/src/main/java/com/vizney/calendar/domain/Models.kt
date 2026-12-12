@@ -44,6 +44,12 @@ data class CalEvent(
     val lunarDay: Int? = null,
     val lunarLeap: Boolean = false,
     val isAnniversary: Boolean = false,
+    /** 기념일 종류: dating | wedding | birthday | other (isAnniversary 일 때만) */
+    val annKind: String? = null,
+    /** 시작일부터 날을 센다(100일·200일…). null 이면 사귄 날만 센다 */
+    val countDays: Boolean? = null,
+    /** 생일이면 누구 생일인지(멤버 userId) */
+    val annFor: String? = null,
     val memo: String = "",
     val checklist: List<ChecklistItem> = emptyList(),
     val sourceUid: String? = null,
@@ -110,6 +116,8 @@ data class MemberPrefs(
     /** 둘의 쉬는 날: 데이트 제안에 쓰는 사는 곳, 주간 알림(서버 setOffPattern 이 저장, savePrefs 는 건드리지 않음) */
     val dateRegion: String? = null,
     val weeklyNudge: Boolean = true,
+    /** AI 도우미에 동의한 때(ISO). 없으면 꺼짐 */
+    val aiConsent: String? = null,
     /** 달력에서 찍은 날(서버 setMarks 가 저장). 날짜 칸 빗금으로 보인다. */
     val marks: Marks? = null,
 )
@@ -157,6 +165,7 @@ data class Occurrence(val event: CalEvent, val date: String, val endDate: String
 }
 
 object Labels {
+    val ANN_KIND = linkedMapOf("dating" to "사귄 날", "wedding" to "결혼기념일", "birthday" to "생일", "other" to "기타")
     val REPEAT = linkedMapOf(
         "none" to "안 함", "daily" to "매일", "weekly" to "매주",
         "monthly" to "매월", "yearly" to "매년", "lunar_yearly" to "음력 매년",

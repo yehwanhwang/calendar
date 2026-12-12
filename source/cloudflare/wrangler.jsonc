@@ -17,7 +17,7 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Directory", "Couple"] }],
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "calendar-photos" }],
-  "triggers": { "crons": ["0 18 * * *", "0 11 * * 4"] },
+  "triggers": { "crons": ["0 18 * * *", "0 11 * * 4", "0 0 * * *"] },
   "vars": {
     // 공개 값(웹 config.js 에도 있는 값)
     "KAKAO_REST_KEY": "3dca290e0e34042661571dc38722abde",

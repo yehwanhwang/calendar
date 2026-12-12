@@ -421,7 +421,7 @@ function AnniversaryTicker({ items }: { items: AnniversaryInfo[] }) {
 
   const cur = items[s.cur % count];
   const prev = s.n > 0 && s.prev >= 0 ? items[s.prev % count] : null;
-  const text = (a: AnniversaryInfo) => `${a.event.title}${a.years > 0 ? ` ${a.years}주년` : ''}`;
+  const text = (a: AnniversaryInfo) => a.label;
 
   return (
     <button

@@ -220,7 +220,7 @@ fun CalendarScreen() {
             anniversaries.firstOrNull()?.let { a ->
                 Row(
                     Modifier.weight(1f, fill = false).clip(RoundedCornerShape(999.dp)).border(1.dp, p.line, RoundedCornerShape(999.dp))
-                        .clickable { Nav.push(Screen.Event(a.event.id, a.date)) }.padding(horizontal = 10.dp, vertical = 5.dp),
+                        .clickable(onClickLabel = "기념일 아이디어") { Nav.push(Screen.AnniversaryDetail(a.event.id, a.date)) }.padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
