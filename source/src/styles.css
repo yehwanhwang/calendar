@@ -1787,6 +1787,32 @@ textarea {
   cursor: pointer;
 }
 
+/* 타임트리 원본 가져오기: 라벨마다 누구 일정인지 */
+.row.tt-label {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.tt-label-text {
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.tt-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 8px;
+}
+
+.tt-count {
+  color: var(--label2);
+  white-space: nowrap;
+}
+
 .pad-x {
   padding: 0 16px;
 }

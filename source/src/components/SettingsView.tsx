@@ -3,6 +3,9 @@ import { back, go, useStore } from '../store';
 import { isDemo } from '../lib/config';
 import { enablePush, isIOS, isStandalone, pushState, type PushResult } from '../lib/push';
 import type { ImportBundle } from '../lib/repo';
+import { buildTimeTreeImport, parseTimeTree, planTimeTree, type TimeTreePlan, type TtWho } from '../lib/timetree';
+import { ApiError } from '../lib/sheetRepo';
+import { todayKST } from '../lib/dates';
 import type { Category } from '../lib/types';
 import { resetDemo, switchDemoUser } from '../lib/localRepo';
 import { APK_URL, appInfo, isNativeApp } from '../lib/native';
@@ -28,6 +31,10 @@ export function SettingsView() {
   const [bundle, setBundle] = useState<ImportBundle | null>(null);
   const [importCat, setImportCat] = useState<string>('');
   const [importing, setImporting] = useState(false);
+  /** 타임트리 원본(.json)을 골랐을 때: 옮길 계획, 라벨별 누구 일정인지, 내 출근을 날짜 찍기로 할지 */
+  const [tt, setTt] = useState<TimeTreePlan | null>(null);
+  const [ttOwners, setTtOwners] = useState<Record<number, TtWho>>({});
+  const [ttStamps, setTtStamps] = useState(true);
   const [editing, setEditing] = useState<Category | null>(null);
   const native = isNativeApp();
   /** 초대 코드·짝 해제·계정 삭제는 여러 커플 서버에서만 보인다 */
@@ -49,12 +56,61 @@ export function SettingsView() {
 
   const pickFile = async (file: File | undefined) => {
     if (!file) return;
+    const text = await file.text();
+    setBundle(null);
+    setTt(null);
+    // 타임트리 원본(.json): 카테고리·출근·기념일을 우리 기능에 맞춰 옮긴다
+    if (/\.json$/i.test(file.name) || text.trimStart().startsWith('{')) {
+      try {
+        if (!me) return;
+        const plan = planTimeTree(parseTimeTree(text), { userId: me.userId, name: me.name }, partner ? { userId: partner.userId, name: partner.name } : null);
+        setTt(plan);
+        setTtOwners(Object.fromEntries(plan.labels.map((l) => [l.id, l.who])));
+        setTtStamps(true);
+      } catch {
+        showToast('타임트리 원본 파일을 읽지 못했어요.');
+      }
+      return;
+    }
     try {
       const { parseIcs } = await import('../lib/ics');
-      setBundle(parseIcs(await file.text()));
+      setBundle(parseIcs(text));
       setImportCat(defaultCategoryId() ?? '');
     } catch {
       showToast('.ics 파일을 읽지 못했어요.');
+    }
+  };
+
+  const runTimeTreeImport = async () => {
+    if (!tt || !me) return;
+    setImporting(true);
+    try {
+      const catOf = (who: TtWho) => {
+        const owner = who === 'both' ? 'both' : who === 'me' ? me.role : partner?.role;
+        return categories.find((c) => c.kind === 'event' && c.owner === owner)?.id ?? null;
+      };
+      const today = todayKST();
+      let plan = buildTimeTreeImport(tt, { owners: ttOwners, categoryOf: catOf, useStamps: ttStamps, today });
+      let stamped = 0;
+      if (plan.stampDates.length) {
+        try {
+          await repo.ai('setMarks', { add: plan.stampDates });
+          stamped = plan.stampDates.length;
+        } catch (e) {
+          // 날짜 찍기가 아직 없는 서버면 출근도 일정으로 넣는다
+          const unknown = (e instanceof ApiError && e.code === 'unknown_function') || (e as Error).message === 'unknown_function';
+          if (!unknown) throw e;
+          plan = buildTimeTreeImport(tt, { owners: ttOwners, categoryOf: catOf, useStamps: false, today });
+        }
+      }
+      const r = await repo.importBundle({ events: plan.events, comments: [] });
+      await reload();
+      setTt(null);
+      showToast(`일정 ${r.events}개${stamped ? `, 출근 ${stamped}일(날짜 찍기)` : ''}를 가져왔어요${r.skipped ? ` (이미 있는 ${r.skipped}개는 건너뜀)` : ''}.`);
+    } catch (e) {
+      showToast((e as Error).message);
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -210,9 +266,46 @@ export function SettingsView() {
         <p className="group-label">타임트리에서 가져오기</p>
         <div className="group">
           <label className="row blue file-row">
-            <Icon name="calendar" size={18} /> .ics 파일 고르기
-            <input type="file" accept=".ics,text/calendar" className="sr-only" onChange={(e) => pickFile(e.target.files?.[0])} />
+            <Icon name="calendar" size={18} /> 파일 고르기 (.ics · .json)
+            <input type="file" accept=".ics,.json,text/calendar,application/json" className="sr-only" onChange={(e) => pickFile(e.target.files?.[0])} />
           </label>
+          {tt && (
+            <>
+              <div className="row">
+                <span className="k">
+                  일정 {tt.items.length - (ttStamps ? tt.items.filter((p) => p.stamp).length : 0)}개{tt.anniversaries ? ` · 기념일 ${tt.anniversaries}개` : ''}
+                </span>
+              </div>
+              {tt.stampDates.length > 0 && (
+                <label className="row">
+                  <span className="k">내 출근 {tt.stampDates.length}일은 날짜 찍기로</span>
+                  <input type="checkbox" checked={ttStamps} onChange={(e) => setTtStamps(e.target.checked)} aria-label="내 출근은 날짜 찍기로" />
+                </label>
+              )}
+              {tt.labels.map((l) => (
+                <div className="row tt-label" key={l.id}>
+                  <span className="tt-label-text">
+                    <span className="tt-swatch" style={{ background: l.color }} aria-hidden="true" />
+                    {l.name ? `${l.name} · ` : ''}
+                    {l.samples.join(', ')} <span className="tt-count">{l.count}개</span>
+                  </span>
+                  <Segmented<TtWho>
+                    label="누구 일정인지"
+                    value={ttOwners[l.id] ?? 'both'}
+                    onChange={(v) => setTtOwners((o) => ({ ...o, [l.id]: v }))}
+                    options={[
+                      { value: 'both', label: '함께' },
+                      { value: 'me', label: '나' },
+                      { value: 'partner', label: partner?.name?.trim() || '짝', disabled: !partner },
+                    ]}
+                  />
+                </div>
+              ))}
+              <button type="button" className="row blue" disabled={importing} onClick={runTimeTreeImport}>
+                {importing ? '가져오는 중…' : '가져오기'}
+              </button>
+            </>
+          )}
           {bundle && (
             <>
               <div className="row">
@@ -236,7 +329,7 @@ export function SettingsView() {
             </>
           )}
         </div>
-        <p className="group-foot">PC에서 timetree-exporter로 뽑은 .ics 파일을 고르면 지난 일정과 댓글을 한 번에 옮겨요. 같은 파일을 다시 골라도 겹쳐 들어가지 않아요.</p>
+        <p className="group-foot">PC에서 timetree-exporter로 뽑은 .ics 파일을 고르면 지난 일정과 댓글을 한 번에 옮겨요. 타임트리 원본(.json)을 고르면 색 라벨은 함께·나·짝 카테고리로, 내 출근은 날짜 찍기로, 생일과 결혼기념일은 기념일로 옮겨요. 같은 파일을 다시 골라도 겹쳐 들어가지 않아요.</p>
 
         {isDemo && (
           <>
