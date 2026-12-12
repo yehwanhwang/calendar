@@ -60,6 +60,7 @@ import com.vizney.calendar.data.Repo
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -86,13 +87,13 @@ fun WelcomeScreen(busy: Boolean, onKakao: () -> Unit) {
         BigButton(if (busy) "로그인하는 중…" else "카카오로 시작하기", modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = onKakao)
         Spacer(Modifier.height(12.dp))
         Text(
-            "카카오에서는 닉네임만 받아요. 시작하면 이용약관과 개인정보처리방침에 동의하는 것으로 봐요.",
+            "카카오에서는 닉네임만 받아요." + if (Brand.LEGAL_PAGES_LIVE) " 시작하면 이용약관과 개인정보처리방침에 동의하는 것으로 봐요." else "",
             style = T.small, color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
         )
-        Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (Brand.LEGAL_PAGES_LIVE) Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             LinkText("이용약관") { openUrl(context, Brand.TERMS_URL) }
             LinkText("개인정보처리방침") { openUrl(context, Brand.PRIVACY_URL) }
-        }
+        } else Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -134,11 +135,21 @@ fun CoupleStartScreen(a: AuthState.NeedCouple) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val ended by Repo.ended.collectAsState()
+    val multi by Repo.multi.collectAsState()
+    // 예전 서버(캘린더 하나)에 이미 두 사람이 있으면 더 들어갈 수 없다
+    val closed = !multi && a.taken.size >= 2
     var step by remember { mutableStateOf(Start.Choose) }
     var name by remember { mutableStateOf(a.name) }
     var code by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     BackHandler(enabled = step == Start.Join) { step = Start.Choose }
+    // 짝이 그사이 예전 캘린더를 되돌렸는지 등을 앱을 다시 열지 않아도 알 수 있게 가끔 묻는다
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(10_000)
+            if (!busy) try { Repo.refreshCouple() } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+        }
+    }
 
     fun act(block: suspend () -> Unit) {
         if (busy) return
@@ -162,7 +173,11 @@ fun CoupleStartScreen(a: AuthState.NeedCouple) {
         TopBar(if (step == Start.Join) ({ step = Start.Choose }) else null)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 28.dp)) {
             ended?.let { EndedCard(it, busy) { block -> act(block) } }
-            if (step == Start.Choose) {
+            if (closed) {
+                Text("아직 준비하고 있어요", style = T.title)
+                Spacer(Modifier.height(8.dp))
+                Text("지금은 먼저 쓰고 있는 두 사람만 쓸 수 있어요. 다른 커플도 곧 쓸 수 있게 준비하고 있어요.", style = T.body, color = p.muted)
+            } else if (step == Start.Choose) {
                 Text("어떻게 시작할까요?", style = T.title)
                 Spacer(Modifier.height(8.dp))
                 Text("캘린더 하나를 두 사람이 함께 써요. 한 사람이 만들고, 다른 사람은 초대 코드로 들어와요.", style = T.body, color = p.muted)
@@ -326,19 +341,30 @@ fun InviteScreen(onDone: () -> Unit) {
         }
     }
     // 코드가 아직 없으면(앱을 다시 열었을 때 등) 받아 온다
-    LaunchedEffect(partner == null) { if (partner == null && code == null) fetch() }
+    // 짝이 지금 들어와 있는지: 서버가 알려 주면 그 값, 모르면 짝 줄이 있는지로 본다.
+    // (되돌린 캘린더에는 아직 돌아오지 않은 짝의 줄이 남아 있다)
+    val full by Repo.full.collectAsState()
+    val waiting = !(full ?: (partner != null))
+    LaunchedEffect(waiting) { if (waiting && code == null) fetch() }
+    // 짝이 들어오면 바로 알 수 있게, 기다리는 동안은 자주 물어본다
+    LaunchedEffect(waiting) {
+        while (waiting) {
+            delay(4_000)
+            try { Repo.refreshCouple() } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+        }
+    }
 
     Column(Modifier.fillMaxSize().background(p.bg).statusBarsPadding().navigationBarsPadding()) {
         TopBar(onDone)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 28.dp)) {
-            if (partner != null) {
-                Text("${s?.partnerName ?: partner.name}님과 연결됐어요", style = T.title)
+            if (!waiting) {
+                Text("${s?.partnerCall ?: "짝"}과 연결됐어요", style = T.title)
                 Spacer(Modifier.height(8.dp))
                 Text("이제 두 사람이 같은 달력을 써요. 한 사람이 바꾸면 다른 사람 폰에 알려 줘요.", style = T.body, color = p.muted)
             } else {
                 Text("짝을 초대해요", style = T.title)
                 Spacer(Modifier.height(8.dp))
-                Text("아래 코드를 짝에게 보내 주세요. 짝이 앱을 설치하고 카카오로 로그인한 뒤 '초대 코드로 들어가기'에 넣으면 같은 캘린더를 써요.", style = T.body, color = p.muted)
+                Text("짝에게 초대를 보내 주세요. 짝이 받은 주소를 열거나, 카카오로 로그인한 뒤 '초대 코드로 들어가기'에 아래 코드를 넣으면 같은 캘린더를 써요.", style = T.body, color = p.muted)
                 Spacer(Modifier.height(32.dp))
                 Box(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).border(1.5.dp, p.ink, RoundedCornerShape(18.dp))
@@ -364,9 +390,9 @@ fun InviteScreen(onDone: () -> Unit) {
             }
         }
         Column(Modifier.padding(horizontal = 28.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (partner == null) {
-                BigButton("초대 코드 보내기", modifier = Modifier.fillMaxWidth(), enabled = code != null) {
-                    code?.let { shareText(context, "초대 코드 보내기", Brand.inviteMessage(it, s?.me?.name.orEmpty())) }
+            if (waiting) {
+                BigButton("초대 보내기", modifier = Modifier.fillMaxWidth(), enabled = code != null) {
+                    code?.let { shareText(context, "초대 보내기", Brand.inviteMessage(it, s?.me?.name.orEmpty())) }
                 }
                 BigButton("나중에 할게요", filled = false, modifier = Modifier.fillMaxWidth(), onClick = onDone)
             } else {

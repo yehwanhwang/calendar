@@ -571,7 +571,7 @@ private fun CategoryFilter(s: Snapshot) {
     val p = LocalPalette.current
     Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
         Text("내 달력에 보일 카테고리", style = T.sans(17.sp, FontWeight.Bold))
-        Text("가려도 ${s.partnerName}님 달력에는 그대로 보여요.", style = T.small, color = p.muted)
+        Text("가려도 ${s.partnerCall} 달력에는 그대로 보여요.", style = T.small, color = p.muted)
         Spacer(Modifier.height(12.dp))
         for (c in s.sortedCategories.filter { !it.isTodo }) {
             val on = c.id !in s.hidden

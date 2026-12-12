@@ -37,6 +37,21 @@ class CoupleTest {
         assertEquals("나", s.nameOf("me"))
     }
 
+    @Test fun partnerIsCalledByNameOrJjak() {
+        assertEquals("하늘님", snap(Member("me", "a", "지우"), Member("you", "b", " 하늘 ")).partnerCall)
+        assertEquals("짝", snap(Member("me", "a", "지우")).partnerCall)
+        assertEquals("짝", Brand.partnerCall("  "))
+    }
+
+    @Test fun inviteMessageCarriesLinkAndCode() {
+        assertEquals("https://calendar.vizney.com/?invite=K7P2QX", Brand.inviteLink("K7P2QX"))
+        val msg = Brand.inviteMessage("K7P2QX", "지우")
+        assertEquals(true, msg.startsWith("지우님이 "))
+        assertEquals(true, msg.contains("https://calendar.vizney.com/?invite=K7P2QX"))
+        assertEquals(true, msg.endsWith("초대 코드: K7P2QX"))
+        assertEquals(true, Brand.inviteMessage("K7P2QX", " ").startsWith("짝이 "))
+    }
+
     @Test fun inviteInputIsCleaned() {
         assertEquals("K7P2QX", Brand.normalizeInvite(" k7p-2qx "))
         // 헷갈리는 0·O·1·I 는 코드에 없다

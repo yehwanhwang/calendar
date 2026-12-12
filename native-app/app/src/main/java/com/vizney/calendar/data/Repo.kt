@@ -36,6 +36,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -75,6 +76,8 @@ data class Snapshot(
     fun nameOf(id: String?): String = members[id]?.name?.ifBlank { null } ?: if (id != null && id == userId) "나" else "상대"
     /** 상대 이름(아직 안 들어왔으면 '짝') */
     val partnerName: String get() = partner?.name?.ifBlank { null } ?: "짝"
+    /** 문장 안에서 부를 때: '하늘님', 아직 없으면 '짝' */
+    val partnerCall: String get() = com.vizney.calendar.Brand.partnerCall(partner?.name)
     /** 내 자리와 상대 자리(서버의 role 값). 상대가 아직 없으면 남은 자리. */
     val myRole: String? get() = me?.role
     val partnerRole: String? get() = partner?.role ?: myRole?.let { ROLE_PAIR[it] }
@@ -161,6 +164,14 @@ object Repo {
     val ended: StateFlow<Ended?> = _ended
     private val _justCreated = MutableStateFlow(false)
     val justCreated: StateFlow<Boolean> = _justCreated
+    /** 서버가 초대 코드·짝 해제·계정 삭제를 아는지(여러 커플 서버). 예전 서버면 그 메뉴를 숨긴다. */
+    private val _multi = MutableStateFlow(false)
+    val multi: StateFlow<Boolean> = _multi
+    /** 지금 두 사람이 다 들어와 있는지(서버 me.couple.full). 모르면 null: 그때는 짝 줄이 있는지로 본다. */
+    private val _full = MutableStateFlow<Boolean?>(null)
+    val full: StateFlow<Boolean?> = _full
+    /** 들어가기·나가기가 끝날 때마다 올린다. 그 전에 보낸 me 의 늦은 답은 버린다. */
+    private var epoch = 0
     fun inviteShown() { _justCreated.value = false }
 
     var session: Session? = null
@@ -171,6 +182,7 @@ object Repo {
         prefs = context.getSharedPreferences("couple", Context.MODE_PRIVATE)
         cacheFile = File(context.filesDir, "cache.json")
         session = prefs.getString("session", null)?.let { runCatching { json.decodeFromString(Session.serializer(), it) }.getOrNull() }
+        _multi.value = prefs.getBoolean("multi", false)
         Photos.init(context)
         scope.launch { start() }
     }
@@ -188,12 +200,34 @@ object Repo {
         checkMe(firstTime = true)
     }
 
+    private fun noteMulti() {
+        if (_multi.value) return
+        _multi.value = true
+        prefs.edit().putBoolean("multi", true).apply()
+    }
+
+    /**
+     * 짝이 들어왔는지·되돌렸는지 바로 알 수 있게 다시 묻는다(초대 화면·시작 화면이 기다리는 동안 부른다).
+     * 캘린더 안이면 바뀐 것을 받고, 여러 커플 서버면 지금 둘 다 있는지도 묻는다.
+     */
+    suspend fun refreshCouple() {
+        if (session == null) return
+        when (_auth.value) {
+            AuthState.Ready -> { pull(); if (_multi.value) checkMe() }
+            is AuthState.NeedCouple -> checkMe()
+            else -> Unit
+        }
+    }
+
     private suspend fun checkMe(firstTime: Boolean = false) {
         try {
+            val at = epoch
             val (member, taken) = try {
                 val me = rpc("me").jsonObject
+                if (at != epoch) return // 그사이 들어가거나 나갔다: 옛 답
                 val m = me["member"]?.takeIf { it is JsonObject }?.let { json.decodeFromJsonElement(Member.serializer(), it) }
                 // 새 서버: couple = {inviteCode, inviteExpiresAt, full, …}, ended = 짝 해제 뒤 30일. 예전 서버에는 없다.
+                if (me.containsKey("couple") || me.containsKey("ended")) noteMulti()
                 readCouple(me["couple"])
                 _ended.value = (me["ended"] as? JsonObject)?.let { runCatching { json.decodeFromJsonElement(Ended.serializer(), it) }.getOrNull() }
                 m to (me["taken"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
@@ -207,8 +241,8 @@ object Repo {
             if (member == null) {
                 // 짝 해제 등으로 캘린더가 없어졌으면 옛 사본도 지운다(다른 커플에 들어가도 섞이지 않게)
                 cacheFile.delete()
-                _data.value = null
                 _auth.value = AuthState.NeedCouple(session?.name.orEmpty(), taken)
+                _data.value = null
                 return
             }
             if (_auth.value != AuthState.Ready) {
@@ -262,6 +296,7 @@ object Repo {
             if (e.code != "unknown_function") throw e
             return@async legacyJoin(name)
         }
+        noteMulti()
         readCouple(d["couple"])
         enter(json.decodeFromJsonElement(Member.serializer(), d["member"]!!), created = true)
     }.await()
@@ -274,6 +309,7 @@ object Repo {
             if (e.code != "unknown_function") throw e
             return@async legacyJoin(name)
         }
+        noteMulti()
         readCouple(d["couple"])
         enter(json.decodeFromJsonElement(Member.serializer(), d["member"]!!), created = false)
     }.await()
@@ -286,18 +322,30 @@ object Repo {
     }.await()
 
     private fun readCouple(c: JsonElement?) {
+        if (c is JsonNull) {
+            // 캘린더가 없다(짝 해제 뒤 등)
+            _invite.value = null
+            _inviteExpires.value = null
+            _full.value = null
+            return
+        }
         val o = c as? JsonObject ?: return
         _invite.value = o["inviteCode"]?.jsonPrimitive?.contentOrNull
         _inviteExpires.value = o["inviteExpiresAt"]?.jsonPrimitive?.contentOrNull
+        // newInviteCode 의 답에는 full 이 없다: 그때는 그대로 둔다
+        o["full"]?.jsonPrimitive?.contentOrNull?.let { _full.value = it == "true" }
     }
 
     /** 짝 해제: 두 사람 모두 바로 이 캘린더에서 나가고, 30일 동안 내보내기·되돌리기를 할 수 있다 */
     suspend fun leaveCouple() = scope.async {
         rpc("leaveCouple")
+        epoch++
+        // 서버에 다시 묻지 못해도(인터넷 끊김) 바로 시작 화면으로 나간다
         cacheFile.delete()
+        _auth.value = AuthState.NeedCouple(session?.name.orEmpty(), emptyList())
         _data.value = null
-        _invite.value = null
-        checkMe(firstTime = true)
+        readCouple(JsonNull)
+        checkMe() // 내보내기·되돌리기 안내(ended)를 받아 온다
     }.await()
 
     /** 30일 안에 되돌리기: 먼저 부른 사람은 옛 캘린더로 돌아가 초대 코드를 받고, 짝이 먼저 되돌렸으면 바로 다시 함께 */
@@ -307,6 +355,7 @@ object Repo {
         val joined = d["joined"]?.jsonPrimitive?.contentOrNull == "true"
         _ended.value = null
         cacheFile.delete()
+        epoch++
         checkMe(firstTime = true)
         _justCreated.value = !joined
     }.await()
@@ -324,10 +373,11 @@ object Repo {
         val taken = (_auth.value as? AuthState.NeedCouple)?.taken.orEmpty()
         val role = listOf("husband", "wife").firstOrNull { it !in taken } ?: throw ApiError("couple_full")
         val m = json.decodeFromJsonElement(Member.serializer(), rpc("join", buildJsonObject { put("role", role); put("name", name) }))
-        enter(m, created = taken.isEmpty())
+        enter(m, created = false) // 예전 서버에는 초대 코드가 없어 초대 화면을 띄우지 않는다
     }
 
     private suspend fun enter(m: Member, created: Boolean) {
+        epoch++
         _data.value = Snapshot(m.userId, members = mapOf(m.userId to m))
         _justCreated.value = created
         _auth.value = AuthState.Ready
@@ -348,7 +398,9 @@ object Repo {
         _invite.value = null
         _inviteExpires.value = null
         _ended.value = null
+        _full.value = null
         _justCreated.value = false
+        epoch++
         _auth.value = AuthState.LoggedOut
     }
 
@@ -429,6 +481,8 @@ object Repo {
 
     private fun merge(res: JsonObject, full: Boolean) {
         val rev = res["rev"]?.jsonPrimitive?.longOrNull ?: 0
+        // 짝이 들어오거나 나갔을 수 있다: 지금 둘 다 있는지(me.couple.full)를 다시 묻는다
+        if (!full && _multi.value && (rows(res, "members", Member.serializer()).isNotEmpty() || gone(res, "members").isNotEmpty())) scope.launch { checkMe() }
         edit { s ->
             s.copy(
                 rev = maxOf(s.rev, rev),
