@@ -8,7 +8,7 @@ import { WEEKDAYS, addDays, addMonths, daysInMonth, formatDay, formatTime, parts
 import type { CalEvent, Occurrence } from '../lib/types';
 import { REPEAT_LABEL } from '../lib/types';
 import { formatLunar } from '../lib/lunar';
-import { markDays } from '../lib/marks';
+import { dayStickers, stickersOf } from '../lib/marks';
 import { isDemo } from '../lib/config';
 import { Icon, IconBtn, SettingsButton } from './ui';
 import { CategoryFilterSheet } from './CategoryViews';
@@ -47,11 +47,16 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
   }, []);
   const today = todayKST();
 
-  // 날짜 스티커(이모지, 출근 💼 등): 칸 맨 아래에. 내 것과 짝 것이 같은 날이면 나란히. 붙이는 것은 앱에서 한다
-  const mine = useMemo(() => markDays(me?.prefs.marks), [me?.prefs.marks]);
-  const theirs = useMemo(() => markDays(partner?.prefs.marks), [partner?.prefs.marks]);
-  const markLabel = (date: string) =>
-    [mine[date] ? `나 ${mine[date]}` : '', theirs[date] ? `${partner?.name || '짝'} ${theirs[date]}` : ''].filter(Boolean).join(' · ');
+  // 달력 표시: 밑줄 친 날(출근 등)은 날짜 숫자 밑줄, 스티커(이모지)는 칸 맨 아래. 표시하는 것은 앱에서 한다
+  const myMarks = me?.prefs.marks;
+  const theirMarks = partner?.prefs.marks;
+  const mineWork = useMemo(() => new Set(myMarks?.dates ?? []), [myMarks]);
+  const theirWork = useMemo(() => new Set(theirMarks?.dates ?? []), [theirMarks]);
+  const mine = useMemo(() => stickersOf(myMarks), [myMarks]);
+  const theirs = useMemo(() => stickersOf(theirMarks), [theirMarks]);
+  const workLabel = (date: string) =>
+    [mineWork.has(date) ? `나 ${myMarks?.name || '출근'}` : '', theirWork.has(date) ? `${partner?.name || '짝'} ${theirMarks?.name || '출근'}` : ''].filter(Boolean).join(' · ');
+  const markLabel = (date: string) => [workLabel(date), dayStickers(mine, theirs, date).join(' ')].filter(Boolean).join(' ');
 
   const first = ymd(cursor.y, cursor.m, 1);
   const last = ymd(cursor.y, cursor.m, daysInMonth(cursor.y, cursor.m));
@@ -99,7 +104,7 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
     () =>
       Array.from({ length: weeks }, (_, w) => {
         const ws = addDays(gridStart, w * 7);
-        const sticker = Array.from({ length: 7 }, (_, c) => addDays(ws, c)).some((d) => d >= first && d <= last && (mine[d] || theirs[d]));
+        const sticker = Array.from({ length: 7 }, (_, c) => addDays(ws, c)).some((d) => d >= first && d <= last && dayStickers(mine, theirs, d).length > 0);
         return layoutWeek(occs, ws, Math.max(sticker ? lanes - 1 : lanes, 1), first, last);
       }),
     [occs, weeks, gridStart, lanes, first, last, mine, theirs],
@@ -203,9 +208,10 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
                 const lists = todoByDate.get(date) ?? [];
                 const items = lists.flatMap((e) => e.checklist);
                 const left = items.filter((x) => !x.done).length;
-                const stickers = [mine[date], theirs[date]].filter(Boolean);
+                const stickers = dayStickers(mine, theirs, date);
                 const cls = [
                   stickers.length ? 'has-sticker' : '',
+                  mineWork.has(date) ? 'work-me' : theirWork.has(date) ? 'work-partner' : '',
                   'day',
                   date === cursor.selected ? 'selected' : '',
                   date === today ? 'today' : '',
@@ -233,7 +239,7 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
                   >
                     <span className="num">{parts(date).d}</span>
                     {lanes > 0 && stickers.length > 0 && (
-                      <span className={`day-sticker ${stickers.length > 1 ? 'two' : ''}`} aria-hidden="true">
+                      <span className={`day-sticker n${stickers.length}`} aria-hidden="true">
                         {stickers.map((e, i) => (
                           <i key={i}>{e}</i>
                         ))}
@@ -247,7 +253,7 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
                     {lanes === 0
                       ? (count > 0 || stickers.length > 0) && (
                           <span className="dots" aria-hidden="true">
-                            {stickers.map((e, i) => (
+                            {stickers.slice(0, 2).map((e, i) => (
                               <b key={i}>{e}</b>
                             ))}
                             {list.slice(0, stickers.length ? 2 : 3).map((o) => (
@@ -319,7 +325,7 @@ function DaySheet({
   date: string;
   withYear: boolean;
   hol?: string[];
-  /** 그날 스티커 한 마디: '나 💼 · 하늘 🏃' */
+  /** 그날 표시 한 마디: '나 출근 🍞 ❤️' */
   mark?: string;
   occs: Occurrence[];
   todos: CalEvent[];

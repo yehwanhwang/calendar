@@ -118,28 +118,26 @@ data class MemberPrefs(
     val weeklyNudge: Boolean = true,
     /** AI 도우미에 동의한 때(ISO). 없으면 꺼짐 */
     val aiConsent: String? = null,
-    /** 달력 날짜 스티커(서버 setMarks 가 저장). 날짜 칸 맨 아래에 보인다. */
+    /** 달력 표시: 밑줄 친 날과 날짜 스티커(서버 setMarks 가 저장) */
     val marks: Marks? = null,
 )
 
 /**
- * 달력 날짜 스티커: 날짜마다 이모지 하나(사람마다). days = 날짜 → 이모지.
- * 💼(emoji) 를 붙인 날은 출근으로 보고 쉬는 날 찾기에 쓴다. 옛 모양은 dates 만 있어서 그 날짜를 💼 로 읽는다.
+ * 달력에 해 두는 표시 두 가지(서버 setMarks 가 저장).
+ * dates = 밑줄 친 날(출근일처럼 요일이 그때그때 다른 일, 쉬는 날 찾기에 '일하는 날'로 씀),
+ * days = 날짜 스티커(이모지, 하루 STICKER_MAX 개까지. 보이기만 함).
  */
 @Serializable
 data class Marks(
     val name: String = "출근",
     val work: Boolean = true,
-    val emoji: String = WORK_EMOJI,
-    val days: Map<String, String>? = null,
     val dates: List<String> = emptyList(),
+    val days: Map<String, List<String>> = emptyMap(),
 ) {
-    val dayMap: Map<String, String> get() = days ?: dates.associateWith { emoji }
-
     companion object {
-        const val WORK_EMOJI = "💼"
-        /** 붙이기 화면에 먼저 보이는 스티커 */
-        val PRESETS = listOf("💼", "🍞", "🏃", "🧘", "🏠", "📚", "✈️", "❤️")
+        const val STICKER_MAX = 3
+        /** 표시하기 화면에 먼저 보이는 스티커 */
+        val PRESETS = listOf("🍞", "🏃", "🧘", "❤️", "🏠", "📚", "✈️")
     }
 }
 

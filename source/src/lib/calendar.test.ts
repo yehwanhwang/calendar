@@ -144,11 +144,14 @@ describe('month bars', () => {
   });
 });
 
-describe('날짜 이모지(markDays)', () => {
-  it('새 모양은 days, 옛 모양은 dates 를 💼 로 읽는다', async () => {
-    const { markDays } = await import('./marks');
-    expect(markDays({ emoji: '💼', days: { '2026-12-15': '🏃' }, dates: [] })).toEqual({ '2026-12-15': '🏃' });
-    expect(markDays({ name: '출근', work: true, dates: ['2026-12-15'] })).toEqual({ '2026-12-15': '💼' });
-    expect(markDays(undefined)).toEqual({});
+describe('날짜 스티커(stickersOf·dayStickers)', () => {
+  it('내 것 먼저, 겹치는 것은 한 번만, 셋까지', async () => {
+    const { stickersOf, dayStickers } = await import('./marks');
+    const mine = stickersOf({ dates: ['2026-12-15'], days: { '2026-12-15': ['🍞', '❤️'], '2026-12-16': [] } });
+    const theirs = stickersOf({ days: { '2026-12-15': ['🍞', '🏃', '📚'] } });
+    expect(mine).toEqual({ '2026-12-15': ['🍞', '❤️'] });
+    expect(dayStickers(mine, theirs, '2026-12-15')).toEqual(['🍞', '❤️', '🏃']);
+    expect(dayStickers(mine, theirs, '2026-12-16')).toEqual([]);
+    expect(stickersOf(undefined)).toEqual({});
   });
 });

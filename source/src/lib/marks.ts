@@ -2,12 +2,20 @@ import type { MemberPrefs } from './types';
 
 type Marks = NonNullable<MemberPrefs['marks']>;
 
-export const WORK_EMOJI = '💼';
+/** 하루에 붙일 수 있는 스티커 수(서버 STICKER_MAX 와 같다) */
+export const STICKER_MAX = 3;
 
-/** 날짜 → 이모지. 옛 모양(dates 만)은 일하는 날 이모지(기본 💼)로 찍은 것으로 읽는다 */
-export function markDays(m: Marks | undefined | null): Record<string, string> {
-  if (!m) return {};
-  if (m.days) return m.days;
-  const e = m.emoji || WORK_EMOJI;
-  return Object.fromEntries((m.dates ?? []).map((d) => [d, e]));
+/** 날짜 → 그날 스티커(이모지) 목록 */
+export function stickersOf(m: Marks | undefined | null): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [d, v] of Object.entries(m?.days ?? {})) {
+    const list = (Array.isArray(v) ? v : [v]).filter((e) => typeof e === 'string' && e);
+    if (list.length) out[d] = list;
+  }
+  return out;
+}
+
+/** 그날 칸에 보일 스티커: 내 것 먼저, 겹치는 것은 한 번만, 셋까지 */
+export function dayStickers(mine: Record<string, string[]>, theirs: Record<string, string[]>, date: string): string[] {
+  return [...new Set([...(mine[date] ?? []), ...(theirs[date] ?? [])])].slice(0, STICKER_MAX);
 }

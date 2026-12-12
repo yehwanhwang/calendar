@@ -5,18 +5,19 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 날짜 이모지: 새 모양(days)과 옛 모양(dates 만)을 모두 읽는다 */
+/** 달력 표시: 밑줄 친 날(dates)과 날짜 스티커(days). 옛 모양(dates 만)도 읽는다 */
 class MarksTest {
     private val json = Json { ignoreUnknownKeys = true }
 
-    @Test fun readsPerDateEmoji() {
-        val m = json.decodeFromString(Marks.serializer(), """{"name":"출근","work":true,"emoji":"💼","days":{"2026-12-15":"💼","2026-12-16":"🏃"},"dates":["2026-12-15"]}""")
-        assertEquals(mapOf("2026-12-15" to "💼", "2026-12-16" to "🏃"), m.dayMap)
+    @Test fun readsUnderlinesAndStickers() {
+        val m = json.decodeFromString(Marks.serializer(), """{"name":"출근","work":true,"dates":["2026-12-15"],"days":{"2026-12-15":["🍞"],"2026-12-16":["🏃","❤️"]}}""")
+        assertEquals(listOf("2026-12-15"), m.dates)
+        assertEquals(mapOf("2026-12-15" to listOf("🍞"), "2026-12-16" to listOf("🏃", "❤️")), m.days)
     }
 
-    @Test fun oldDatesBecomeWorkEmoji() {
+    @Test fun oldShapeHasNoStickers() {
         val m = json.decodeFromString(Marks.serializer(), """{"name":"출근","work":true,"dates":["2026-12-15","2026-12-17"]}""")
-        assertEquals("💼", m.emoji)
-        assertEquals(mapOf("2026-12-15" to "💼", "2026-12-17" to "💼"), m.dayMap)
+        assertEquals(listOf("2026-12-15", "2026-12-17"), m.dates)
+        assertEquals(emptyMap<String, List<String>>(), m.days)
     }
 }

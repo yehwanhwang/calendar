@@ -3668,7 +3668,34 @@ a.row:active,
   color: var(--label2);
 }
 
-/* 날짜 스티커(이모지): 칸 맨 아래 가운데, 내 것과 짝 것이 같은 날이면 나란히 조금 작게. 앱과 같은 자리 */
+/* 밑줄 친 날(출근 등): 날짜 숫자 바로 아래 짧은 줄. 내 것은 검정, 짝 것만 있으면 옅게. 오늘은 원 안에 흰 줄 */
+.day.work-me .num,
+.day.work-partner .num {
+  position: relative;
+}
+.day.work-me .num::after,
+.day.work-partner .num::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 13px;
+  height: 2px;
+  margin-left: -6.5px;
+  border-radius: 1px;
+  background: var(--label);
+}
+.day.work-partner .num::after {
+  background: var(--label3);
+}
+.day.today.work-me .num::after,
+.day.today.work-partner .num::after {
+  bottom: 3px;
+  width: 10px;
+  margin-left: -5px;
+  background: var(--bg);
+}
+/* 날짜 스티커(이모지): 칸 맨 아래 가운데, 여럿이면 나란히 조금 작게. 앱과 같은 자리 */
 .day .day-sticker {
   position: absolute;
   left: 0;
@@ -3681,8 +3708,11 @@ a.row:active,
   line-height: 20px;
   pointer-events: none;
 }
-.day .day-sticker.two {
+.day .day-sticker.n2 {
   font-size: 14px;
+}
+.day .day-sticker.n3 {
+  font-size: 12px;
 }
 .day .day-sticker i {
   font-style: normal;

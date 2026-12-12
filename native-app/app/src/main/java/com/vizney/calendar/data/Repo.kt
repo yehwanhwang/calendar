@@ -630,24 +630,32 @@ object Repo {
     }
 
     /**
-     * 날짜 스티커 바꾸기(서버 setMarks). 화면을 먼저 바꾸고 뒤에서 보낸다. 실패하면 서버 내용으로 되돌린다.
-     * set = 날짜 → 이모지(null 이면 뗌).
+     * 달력 표시 바꾸기(서버 setMarks). 화면을 먼저 바꾸고 뒤에서 보낸다. 실패하면 서버 내용으로 되돌린다.
+     * add·remove = 밑줄 넣을 날·뺄 날, set = 날짜 → 그날 스티커 전체(빈 목록이면 뗌).
      */
-    fun setMarks(set: Map<String, String?>) {
+    fun setMarks(add: List<String> = emptyList(), remove: List<String> = emptyList(), set: Map<String, List<String>> = emptyMap()) {
         val uid = myId ?: return
-        if (set.isEmpty()) return
+        if (add.isEmpty() && remove.isEmpty() && set.isEmpty()) return
         edit { s ->
             val me = s.members[uid] ?: return@edit s
             val old = me.prefs.marks ?: Marks()
-            val days = old.dayMap.toMutableMap()
-            for ((d, e) in set) if (e.isNullOrEmpty()) days.remove(d) else days[d] = e
-            val marks = old.copy(days = days.toSortedMap(), dates = days.filterValues { it == old.emoji }.keys.sorted())
+            val dates = (old.dates + add).toSortedSet().apply { removeAll(remove.toSet()) }.toList()
+            val days = old.days.toMutableMap()
+            for ((d, l) in set) if (l.isEmpty()) days.remove(d) else days[d] = l
+            val marks = old.copy(dates = dates, days = days.toSortedMap())
             s.copy(members = s.members + (uid to me.copy(prefs = me.prefs.copy(marks = marks))))
         }
         scope.launch {
             runCatching {
-                callFn("setMarks", buildJsonObject { put("set", buildJsonObject { for ((d, e) in set) put(d, if (e.isNullOrEmpty()) JsonNull else JsonPrimitive(e)) }) })
-            }.onFailure { emitError("스티커를 저장하지 못했어요. 잠시 뒤 다시 해 주세요.") }
+                callFn(
+                    "setMarks",
+                    buildJsonObject {
+                        if (add.isNotEmpty()) put("add", JsonArray(add.map { JsonPrimitive(it) }))
+                        if (remove.isNotEmpty()) put("remove", JsonArray(remove.map { JsonPrimitive(it) }))
+                        if (set.isNotEmpty()) put("set", buildJsonObject { for ((d, l) in set) put(d, JsonArray(l.map { JsonPrimitive(it) })) })
+                    },
+                )
+            }.onFailure { emitError("표시를 저장하지 못했어요. 잠시 뒤 다시 해 주세요.") }
             pull()
         }
     }

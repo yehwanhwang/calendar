@@ -34,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
-import com.vizney.calendar.domain.Marks
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -335,9 +334,9 @@ fun SettingsScreen() {
             SettingRow(Ic.plus, "카테고리 추가") { Nav.push(Screen.CategoryEdit()) }
             Divider()
             SettingRow(Ic.heart, "둘 다 쉬는 날", "일정을 보고 둘 다 쉬는 날을 찾아 데이트를 제안해요") { Nav.push(Screen.FreeTime) }
-            SettingRow(Ic.check, "날짜 스티커 붙이기", "달력에서 날짜를 길게 눌러도 돼요 · ${Marks.WORK_EMOJI} 는 출근으로 계산해요") {
+            SettingRow(Ic.check, "달력에 표시하기", "날짜를 길게 눌러도 돼요 · 출근은 밑줄, 스티커는 자유롭게") {
                 Nav.stack.clear(); Nav.tab = Tab.Calendar
-                Nav.startMarking(me?.prefs?.marks?.dayMap.orEmpty(), null)
+                Nav.startMarking(me?.prefs?.marks?.dates.orEmpty(), me?.prefs?.marks?.days.orEmpty(), null)
             }
             SettingRow(Ic.heartLine, "기념일", "2주 전에 둘에게 맞는 일정 제안, 당일엔 축하") { Nav.push(Screen.Anniversaries) }
             Divider()
