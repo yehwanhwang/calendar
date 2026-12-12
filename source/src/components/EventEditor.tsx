@@ -6,6 +6,8 @@ import { WEEKDAYS, addDays, diffDays, formatDay, newId, nowTimeKST, pad, todayKS
 import { lunarToSolar, solarToLunar, withLunar } from '../lib/lunar';
 import { Dot, Icon, Switch } from './ui';
 import { useBackClose } from '../lib/backstack';
+import { CaptureSheet } from './CaptureSheet';
+import type { EventDraft } from '../lib/ai';
 
 /** 칸 어디를 눌러도 날짜·시간 고르는 창이 뜨게 (지원하는 브라우저에서) */
 function openPicker(e: { currentTarget: HTMLInputElement }) {
@@ -109,6 +111,28 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
   const [error, setError] = useState('');
   const [titleFocus, setTitleFocus] = useState(false);
   const [initial] = useState(() => JSON.stringify(draft));
+  // 자동 입력: 문자·캡처를 AI 로 읽어 채운다 (새 일정에서만). /new?capture=1 이면 바로 연다
+  const [capOpen, setCapOpen] = useState(() => isNew && !copied && query.get('capture') === '1');
+  const [aiNote, setAiNote] = useState('');
+  const fillFromDraft = (d: EventDraft, note: string) => {
+    setCapOpen(false);
+    setError('');
+    setDraft((old) =>
+      withLunar({
+        ...old,
+        title: d.title,
+        startDate: d.startDate,
+        endDate: d.endDate,
+        startTime: d.startTime,
+        endTime: d.startTime ? d.endTime ?? plusHour(d.startTime) : null,
+        categoryId: d.categoryId && categories.some((c) => c.id === d.categoryId) ? d.categoryId : old.categoryId,
+        memo: d.memo,
+        checklist: d.checklist.map((text) => ({ id: newId(), text, done: false, doneBy: null })),
+      }),
+    );
+    if (d.startTime) setLastTimes({ start: d.startTime, end: d.endTime ?? plusHour(d.startTime) });
+    setAiNote(note ? `자동으로 채웠어요. ${note}` : '자동으로 채웠어요. 확인하고 저장해 주세요.');
+  };
   const memoRef = useAutoGrow(draft.memo);
   // 고른 카테고리가 옆으로 가려져 있으면 보이게 밀어 둔다
   const chipsRef = useRef<HTMLDivElement>(null);
@@ -343,20 +367,29 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
           <p className="ed-title todo">{cat.name}</p>
         ) : (
           <div className="ed-title-wrap">
-            <input
-              className="ed-title title-input"
-              placeholder="제목"
-              aria-label="제목"
-              value={draft.title}
-              autoFocus={isNew && !draft.title}
-              enterKeyHint="done"
-              onFocus={() => setTitleFocus(true)}
-              onBlur={() => window.setTimeout(() => setTitleFocus(false), 150)}
-              onChange={(e) => set({ title: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) e.currentTarget.blur();
-              }}
-            />
+            <div className="ed-title-line">
+              <input
+                className="ed-title title-input"
+                placeholder="제목"
+                aria-label="제목"
+                value={draft.title}
+                autoFocus={isNew && !draft.title}
+                enterKeyHint="done"
+                onFocus={() => setTitleFocus(true)}
+                onBlur={() => window.setTimeout(() => setTitleFocus(false), 150)}
+                onChange={(e) => set({ title: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) e.currentTarget.blur();
+                }}
+              />
+              {/* 자동 입력: 새 일정이고 아직 제목을 안 썼을 때만 제목 줄 오른쪽에 */}
+              {isNew && !copied && !draft.title && (
+                <button type="button" className="ed-auto" aria-label="자동 입력" title="자동 입력" onMouseDown={(e) => e.preventDefault()} onClick={() => setCapOpen(true)}>
+                  <Icon name="sparkle" size={20} />
+                </button>
+              )}
+            </div>
+            {aiNote && <p className="ed-auto-note">{aiNote}</p>}
             {titleFocus && suggestions.length > 0 && (
               <div className="suggest" role="listbox" aria-label="지난 일정 제목">
                 {suggestions.map((s) => (
@@ -553,6 +586,8 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
           </button>
         )}
       </div>
+
+      {capOpen && <CaptureSheet onPick={fillFromDraft} onClose={() => setCapOpen(false)} />}
 
       {/* 아래 막대: 엄지가 닿는 곳에 취소·저장 (삼성 캘린더처럼) */}
       <div className="ed-bar">

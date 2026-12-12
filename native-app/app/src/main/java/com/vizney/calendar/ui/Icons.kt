@@ -43,6 +43,13 @@ object Ic {
     val bell = line("bell", 1.8f, "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16z", "M10 20.5a2 2 0 0 0 4 0")
     val memo = line("memo", 1.8f, rrect(5f, 3.5f, 14f, 17f, 2.5f), "M9 8.5h6M9 12h6M9 15.5h4")
     val plus = line("plus", 2.4f, "M12 5v14M5 12h14")
+    /** 자동 입력(AI 가 채워 주는 것) */
+    val sparkle = line(
+        "sparkle", 1.8f,
+        "M10 4.5l1.6 4.4 4.4 1.6-4.4 1.6L10 16.5l-1.6-4.4L4 10.5l4.4-1.6z",
+        "M17.5 14l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z",
+    )
+    val clipboard = line("clipboard", 1.8f, rrect(5.5f, 5f, 13f, 15.5f, 2.5f), "M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1", "M9 11h6M9 15h4")
     val back = line("back", 2f, "M15 5l-7 7 7 7")
     val close = line("close", 2f, "M6 6l12 12M18 6L6 18")
     val check = line("check", 3f, "M4 12l5 5L20 6")

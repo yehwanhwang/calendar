@@ -1,6 +1,7 @@
 package com.vizney.calendar
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,6 +11,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.vizney.calendar.data.Repo
 import com.vizney.calendar.ui.AppRoot
+import com.vizney.calendar.ui.CaptureInput
 import com.vizney.calendar.ui.Nav
 import com.vizney.calendar.ui.theme.CalendarTheme
 import kotlinx.coroutines.delay
@@ -37,10 +39,27 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
-    /** 알림을 눌러 열렸으면 그 일정으로 */
+    /** 알림을 눌러 열렸으면 그 일정으로, 다른 앱에서 공유로 보냈으면 캡처·문자로 일정 넣기로 */
     private fun handle(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE) {
+            shared(intent)?.let { Nav.openCapture(it) }
+            setIntent(Intent(this, MainActivity::class.java)) // 돌아왔을 때 다시 열리지 않게
+            return
+        }
         val url = intent?.getStringExtra("url") ?: return
         intent.removeExtra("url")
         Nav.openUrl(url)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun shared(intent: Intent): CaptureInput? {
+        val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
+            .filter { it.isNotBlank() }.distinct().joinToString("\n").take(8000)
+        val uris: List<Uri> = when (intent.action) {
+            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+            else -> listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        }.filter { (intent.type ?: "").startsWith("image/") || contentResolver.getType(it)?.startsWith("image/") == true }.take(4)
+        if (text.isBlank() && uris.isEmpty()) return null
+        return CaptureInput(text, uris)
     }
 }

@@ -1,5 +1,5 @@
 // 클라우드플레어 서버 설정. 주소: https://calendar-api.yehwan-hwang.workers.dev
-// 비밀 값(KAKAO_CLIENT_SECRET, KAKAO_ADMIN_KEY, FCM_SERVICE_ACCOUNT, MIGRATE_KEY)은
+// 비밀 값(KAKAO_CLIENT_SECRET, KAKAO_ADMIN_KEY, FCM_SERVICE_ACCOUNT, MIGRATE_KEY, ANTHROPIC_API_KEY)은
 // 여기에 쓰지 않고 클라우드플레어 대시보드 → Workers → calendar-api → 설정 → 변수 및 비밀에 넣는다.
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
