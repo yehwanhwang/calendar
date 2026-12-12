@@ -1,0 +1,27 @@
+// 클라우드플레어 서버 설정. 주소: https://calendar-api.yehwan-hwang.workers.dev
+// 비밀 값(KAKAO_CLIENT_SECRET, KAKAO_ADMIN_KEY, FCM_SERVICE_ACCOUNT, MIGRATE_KEY)은
+// 여기에 쓰지 않고 클라우드플레어 대시보드 → Workers → calendar-api → 설정 → 변수 및 비밀에 넣는다.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "calendar-api",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "keep_vars": true,
+  "observability": { "enabled": true },
+  "durable_objects": {
+    "bindings": [
+      { "name": "DIRECTORY", "class_name": "Directory" },
+      { "name": "COUPLE", "class_name": "Couple" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Directory", "Couple"] }],
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "calendar-photos" }],
+  "triggers": { "crons": ["0 18 * * *"] },
+  "vars": {
+    // 공개 값(웹 config.js 에도 있는 값)
+    "KAKAO_REST_KEY": "3dca290e0e34042661571dc38722abde",
+    "KAKAO_APP_ID": "1683142",
+    "SITE_URL": "https://calendar.vizney.com/"
+  }
+}

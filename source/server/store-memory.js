@@ -24,6 +24,12 @@ export function memoryStore(db = { rev: 0, tables: {} }) {
       t(name).set(id, { id, rev: nextRev(), deleted: true, data: null });
     },
     rev: () => db.rev,
+    setRev(n) {
+      db.rev = n;
+    },
+    clear() {
+      for (const name of Object.keys(db.tables)) for (const id of [...t(name).keys()]) this.remove(name, id);
+    },
     flush() {
       if (writeRev != null) db.rev = writeRev;
       writeRev = null;
