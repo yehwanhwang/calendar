@@ -54,6 +54,15 @@ describe('기념일 규칙', () => {
     expect(isDayCountTitle('일정 100개')).toBe(false);
   });
 
+  it('두 사람 생일이 같은 날이면 알림은 하나로', () => {
+    const b1 = { ...base, id: 'b1', title: '예환 생일', annKind: 'birthday', startDate: '1987-08-23', endDate: '1987-08-23' };
+    const b2 = { ...b1, id: 'b2', title: '혜선 생일', startDate: '1988-08-23', endDate: '1988-08-23' };
+    const due = dueReminders([b1, b2], '2027-08-09');
+    expect(due).toHaveLength(1);
+    expect(reminderText(due[0]).title).toBe('둘의 생일까지 2주 남았어요');
+    expect(reminderText(dueReminders([b1, b2], '2027-08-23')[0]).body).toBe('두 분 생일 축하해요! 함께 즐거운 하루 보내요.');
+  });
+
   it('생일은 주년을 붙이지 않는다', () => {
     const bd = { ...base, id: 'b', title: '예빵 생일', annKind: 'birthday', startDate: '1990-05-01', endDate: '1990-05-01' };
     const [a] = upcomingAnniversaries([bd], '2026-12-12');

@@ -1,7 +1,7 @@
 // 기념일 챙기기: 2주 전 일정 제안 + 당일 축하 알림(매일 아침 cron), 회차마다 '둘이 평소 하는 일'에 맞춘 일정 제안(Claude).
 // 설정을 묻지 않는다: 쉬는 요일·자주 하는 일·날 세기(100일) 여부는 지난 일정에서 읽는다. 선물은 제안하지 않는다(달력이니 일정만).
 // 기념일은 따로 표를 두지 않고 기념일 일정(isAnniversary)을 그대로 쓴다. 규칙은 src/lib/anniversary.ts(웹과 같이 씀).
-import { dueReminders, reminderText, upcomingAnniversaries, isDayCountTitle } from '../../src/lib/anniversary.ts';
+import { dueReminders, mergeSameDayBirthdays, reminderText, upcomingAnniversaries, isDayCountTitle } from '../../src/lib/anniversary.ts';
 import { ANN_KIND_LABEL } from '../../src/lib/types.ts';
 import { addDays, diffDays, parts, weekday, WEEKDAYS } from '../../src/lib/dates.ts';
 import { aiEnvFor, aiJson, requireAiConsent } from '../ai.js';
@@ -196,7 +196,7 @@ export function ideasPrompt({ item, viewerIsFor, offDays, region, pattern, avoid
   const scrub = (t) => ns.reduce((acc, n) => acc.split(n).join(''), t).replace(/\s+/g, ' ').trim();
   const kind = ANN_KIND_LABEL[item.kind];
   const what = item.days ? `${kind} ${item.days}일` : item.kind === 'birthday' ? '생일' : item.years > 0 ? `${kind} ${item.years}주년` : kind;
-  const whom = item.kind === 'birthday' ? (viewerIsFor === true ? '내 생일' : '연인의 생일') : '둘의 기념일';
+  const whom = item.together ? '두 사람 생일이 같은 날이라 둘의 생일' : item.kind === 'birthday' ? (viewerIsFor === true ? '내 생일' : '연인의 생일') : '둘의 기념일';
   const lines = [
     `기념일: ${what} (${whom})`,
     `날짜: ${dayText(item.date)}, ${season(parts(item.date).m)}, 오늘부터 ${item.dday}일 뒤`,
@@ -223,9 +223,11 @@ export default (ctx) => {
     const e = data('events', ctx.id(eventId));
     if (!e || !e.isAnniversary) fail('not_found');
     const d = ctx.date(date, 'date');
-    const item = upcomingAnniversaries(allEvents(), today(), 400).find((x) => x.event.id === e.id && x.date === d);
-    if (!item) fail('bad_input:date');
-    return item;
+    const list = upcomingAnniversaries(allEvents(), today(), 400);
+    const raw = list.find((x) => x.event.id === e.id && x.date === d);
+    if (!raw) fail('bad_input:date');
+    // 같은 날 생일 둘은 한 회차로 보고 제안도 하나를 같이 본다
+    return mergeSameDayBirthdays(list).find((x) => x.date === d && (x.event.id === e.id || (x.together && raw.kind === 'birthday'))) ?? raw;
   }
 
   const cacheId = (item) => item.key.replace(':', '_');

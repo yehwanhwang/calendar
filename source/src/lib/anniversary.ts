@@ -16,6 +16,8 @@ export interface AnniversaryInfo {
   label: string;
   /** 회차를 가리키는 키 (아이디어 캐시·알림 중복 막기) */
   key: string;
+  /** 두 사람 생일이 같은 날이라 하나로 합친 회차 */
+  together?: boolean;
 }
 
 /** 알림: 2주 전(일정 제안)과 당일(축하) 두 번만 */
@@ -124,7 +126,20 @@ export function upcomingAnniversaries(events: CalEvent[], today: string, withinD
 
 /** 오늘 알려야 할 기념일: 2주 전과 당일 */
 export function dueReminders(events: CalEvent[], today: string): AnniversaryInfo[] {
-  return upcomingAnniversaries(events, today, Math.max(...REMIND)).filter((a) => REMIND.includes(a.dday));
+  return mergeSameDayBirthdays(upcomingAnniversaries(events, today, Math.max(...REMIND)).filter((a) => REMIND.includes(a.dday)));
+}
+
+/** 같은 날 생일 둘은 하나로: '둘의 생일' (알림이 두 번 오지 않게) */
+export function mergeSameDayBirthdays(list: AnniversaryInfo[]): AnniversaryInfo[] {
+  const out: AnniversaryInfo[] = [];
+  for (const a of list) {
+    const twin = a.kind === 'birthday' ? out.find((x) => x.kind === 'birthday' && x.date === a.date) : undefined;
+    if (twin) {
+      twin.together = true;
+      twin.label = '둘의 생일';
+    } else out.push({ ...a });
+  }
+  return out;
 }
 
 const dayText = (d: string) => {
@@ -135,7 +150,7 @@ const dayText = (d: string) => {
 /** 알림 문구. 2주 전에는 일정 제안 하나를, 당일에는 가벼운 축하만 */
 export function reminderText(a: AnniversaryInfo, plan?: { date?: string; title?: string } | null): { title: string; body: string } {
   if (a.dday === 0) {
-    const body = a.kind === 'birthday' ? '생일 축하해요! 오늘 하루 즐겁게 보내요.' : '축하해요! 둘이 좋은 하루 보내요.';
+    const body = a.together ? '두 분 생일 축하해요! 함께 즐거운 하루 보내요.' : a.kind === 'birthday' ? '생일 축하해요! 오늘 하루 즐겁게 보내요.' : '축하해요! 둘이 좋은 하루 보내요.';
     return { title: `오늘은 ${a.label}이에요`, body };
   }
   const head = `${a.label}까지 ${a.dday === 14 ? '2주' : `${a.dday}일`} 남았어요`;
