@@ -20,7 +20,7 @@ import kotlinx.serialization.json.put
 
 /** AI 도우미 동의 문구: 서버 server/ai.js 의 AI_CONSENT_TEXT, 웹 src/lib/ai.ts 와 같은 문장 */
 const val AI_CONSENT_TEXT =
-    "AI 도우미를 켜면, 요청한 내용(붙여 넣은 문자·캡처 사진·일정 요약)이 답을 만들기 위해 Anthropic 의 Claude 로 보내져요. 보낸 내용은 답을 만드는 데만 쓰이고 학습에 쓰이지 않아요. 설정에서 언제든 끌 수 있어요."
+    "AI 도우미를 켜면, 요청한 내용(붙여 넣은 문자·캡처 사진·일정 요약)이 답을 만들기 위해 Anthropic의 Claude로 보내져요. 보낸 내용은 답을 만드는 데만 쓰이고 학습에 쓰이지 않아요. 설정에서 언제든 끌 수 있어요."
 
 /** 서버에 AI 도우미 켜기·끄기를 알린다 (member.prefs.aiConsent) */
 suspend fun setAiConsent(on: Boolean) {
