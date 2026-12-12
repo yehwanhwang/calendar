@@ -62,6 +62,42 @@ export function cleanOffPattern(p) {
   };
 }
 
+// 달력에서 날짜를 찍어 두는 표시(member.prefs.marks). 프리랜서처럼 일하는 요일이 그때그때 다른 사람용.
+//   { name: '출근', work: true, dates: ['YYYY-MM-DD'] }
+//   work 면 찍은 날 = 일하는 날. 패턴이 없으면 '찍은 날이 하나라도 있는 달'에서 안 찍은 날을 쉬는 날로 본다.
+export const MARK_MAX = 400;
+
+/** 표시 바꾸기: 이름·일하는 날 여부·날짜 넣고 빼기. 1년 넘게 지난 날짜는 버린다. */
+export function applyMarks(prev, p, today) {
+  const base = prev ?? { name: '출근', work: true, dates: [] };
+  const add = dateList(p.add, 'add');
+  const remove = new Set(dateList(p.remove, 'remove'));
+  const oldest = addDays(today, -366);
+  const dates = [...new Set([...(base.dates ?? []), ...add])].filter((d) => !remove.has(d) && d >= oldest).sort();
+  if (dates.length > MARK_MAX) fail('bad_input:too_many');
+  let name = base.name ?? '출근';
+  if (p.name !== undefined) {
+    name = typeof p.name === 'string' ? p.name.trim().slice(0, 8) : '';
+    if (!name) fail('bad_input:name');
+  }
+  const work = p.work === undefined ? base.work !== false : p.work !== false;
+  return { name, work, dates };
+}
+
+/** 쉬는 날 계산에 쓸 패턴: offPattern 에 '일하는 날로 찍은 날'을 얹는다 */
+export function withMarks(pattern, marks) {
+  if (!marks?.work || !marks.dates?.length) return pattern ?? null;
+  const workDates = marks.dates;
+  const workMonths = [...new Set(workDates.map((d) => d.slice(0, 7)))];
+  if (!pattern) return { weekdays: [], cycle: null, holidays: true, extraOff: [], extraWork: [], workDates, workMonths, markedOnly: true, source: 'marks' };
+  // 일정에서 짐작한 '출근 없는 날 쉼' 패턴이면 찍은 날을 합친다
+  if (pattern.markedOnly) {
+    const all = [...new Set([...(pattern.workDates ?? []), ...workDates])].sort();
+    return { ...pattern, workDates: all, workMonths: [...new Set([...(pattern.workMonths ?? []), ...workMonths])] };
+  }
+  return { ...pattern, workDates, workMonths, markedOnly: false };
+}
+
 /** 패턴만으로 본 그날: true(쉼) / false(일함) / null(패턴 없음) */
 export function isOffDay(pattern, date, holidays = {}) {
   if (!pattern) return null;
