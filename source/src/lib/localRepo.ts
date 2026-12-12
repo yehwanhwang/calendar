@@ -521,12 +521,33 @@ export const localRepo: Repo = {
     await new Promise((r) => setTimeout(r, 400));
     if (fn === 'setAiConsent' || fn === 'aiStatus') return { ready: true, consent: true } as T;
     if (fn === 'parseEventDraft') {
+      // 미리보기: 간단한 규칙으로 흉내만 낸다(실제 서버는 Claude 가 읽는다)
       const text = String(p.text ?? '').trim();
-      const first = text.split('\n')[0]?.slice(0, 20) || '캡처에서 찾은 일정';
-      const date = addDays(todayKST(), 7);
+      const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+      const brand = /\[([^\]]+)\]/.exec(text)?.[1];
+      const title = brand ? `${brand} ${/예약/.test(text) ? '예약' : ''}`.trim() : lines[0]?.slice(0, 20) || '캡처에서 찾은 일정';
+      const md = /(\d{1,2})월\s*(\d{1,2})일/.exec(text);
+      const today = todayKST();
+      let date = addDays(today, 7);
+      if (md) {
+        const y = Number(today.slice(0, 4));
+        const d = `${y}-${md[1].padStart(2, '0')}-${md[2].padStart(2, '0')}`;
+        date = d >= today ? d : `${y + 1}${d.slice(4)}`;
+      }
+      const tm = /(오전|오후)?\s*(\d{1,2})(?::(\d{2})|시)/.exec(text.replace(/\d{1,2}월\s*\d{1,2}일/g, ''));
+      let start: string | null = null;
+      if (tm) {
+        let h = Number(tm[2]);
+        if (tm[1] === '오후' && h < 12) h += 12;
+        start = `${String(h).padStart(2, '0')}:${tm[3] ?? '00'}`;
+      }
+      const end = start ? `${String(Math.min(23, Number(start.slice(0, 2)) + 2)).padStart(2, '0')}:${start.slice(3)}` : null;
+      const place = lines.find((l) => /(구|로|길|역)\s*\d*/.test(l) && !/월\s*\d/.test(l)) ?? '';
+      const people = /(\d+)\s*명/.exec(text)?.[0];
+      const memo = [place && `장소: ${place}`, people && `인원: ${people}`].filter(Boolean).join('\n');
       return {
-        note: '미리보기라 실제로 읽지 않고 예시를 채웠어요.',
-        events: [{ title: first, startDate: date, endDate: date, startTime: '19:00', endTime: '21:00', location: '강남역', categoryId: null, memo: '장소: 강남역', checklist: [] }],
+        note: '미리보기라 간단히 흉내만 냈어요.',
+        events: [{ title, startDate: date, endDate: date, startTime: start, endTime: end, location: place, categoryId: null, memo, checklist: [] }],
       } as T;
     }
     throw new Error('unknown_function');
