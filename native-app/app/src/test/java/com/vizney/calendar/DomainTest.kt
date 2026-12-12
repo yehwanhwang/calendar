@@ -1,0 +1,78 @@
+package com.vizney.calendar
+
+import com.vizney.calendar.domain.Anniversaries
+import com.vizney.calendar.domain.CalEvent
+import com.vizney.calendar.domain.Holidays
+import com.vizney.calendar.domain.Layout
+import com.vizney.calendar.domain.Lunar
+import com.vizney.calendar.domain.LunarDate
+import com.vizney.calendar.domain.Recurrence
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class DomainTest {
+    @Test fun lunarMatchesWebLibrary() {
+        assertEquals(LunarDate(2026, 1, 1, false), Lunar.solarToLunar("2026-02-17"))
+        assertEquals(LunarDate(2026, 11, 3, false), Lunar.solarToLunar("2026-12-11"))
+        assertEquals(LunarDate(2023, 3, 1, false), Lunar.solarToLunar("2023-04-20"))
+        assertEquals("2026-09-25", Lunar.lunarToSolar(2026, 8, 15))
+        assertEquals("2025-07-25", Lunar.lunarToSolar(2025, 6, 1, true))
+        assertEquals("2020-06-01", Lunar.lunarToSolar(2020, 4, 10, true))
+        assertEquals("2027-02-07", Lunar.lunarToSolar(2027, 1, 1))
+        assertNull(Lunar.solarToLunar("1800-01-01"))
+    }
+
+    @Test fun holidays() {
+        assertEquals("추석", Holidays.name("2026-09-25"))
+        assertEquals(true, Holidays.isHoliday("2026-12-25"))
+    }
+
+    private fun ev(id: String, start: String, end: String = start, repeat: String = "none", days: List<Int> = emptyList(), time: String? = null) =
+        CalEvent(id = id, title = id, startDate = start, endDate = end, repeat = repeat, repeatDays = days, startTime = time)
+
+    @Test fun weeklyRepeat() {
+        val e = ev("gym", "2026-12-01", repeat = "weekly", days = listOf(2, 4)) // 화·목
+        val dates = Recurrence.expand(e, "2026-12-01", "2026-12-14").map { it.date }
+        assertEquals(listOf("2026-12-01", "2026-12-03", "2026-12-08", "2026-12-10"), dates)
+    }
+
+    @Test fun monthlySkipsMissingDays() {
+        val e = ev("pay", "2026-01-31", repeat = "monthly")
+        val dates = Recurrence.expand(e, "2026-01-01", "2026-05-31").map { it.date }
+        assertEquals(listOf("2026-01-31", "2026-03-31", "2026-05-31"), dates)
+    }
+
+    @Test fun multiDayOverlapsRange() {
+        val e = ev("trip", "2026-12-24", "2026-12-26", repeat = "yearly")
+        val o = Recurrence.expand(e, "2027-12-25", "2027-12-25")
+        assertEquals(listOf("2027-12-24"), o.map { it.date })
+    }
+
+    @Test fun lunarYearly() {
+        val e = ev("birthday", "2020-10-01", repeat = "lunar_yearly").let(Lunar::withLunar) // 음력 8월 15일
+        assertEquals(8, e.lunarMonth)
+        assertEquals(listOf("2026-09-25"), Recurrence.expand(e, "2026-01-01", "2026-12-31").map { it.date })
+    }
+
+    @Test fun weekLayoutPutsMultiDayFirst() {
+        val occs = Recurrence.expandAll(
+            listOf(ev("a", "2026-12-08"), ev("trip", "2026-12-07", "2026-12-09"), ev("b", "2026-12-08", time = "10:00")),
+            "2026-12-06", "2026-12-12",
+        )
+        val l = Layout.week(occs, "2026-12-06", 2)
+        val trip = l.bars.first { it.occ.event.id == "trip" }
+        assertEquals(0, trip.lane)
+        assertEquals(1, trip.col)
+        assertEquals(3, trip.span)
+        assertEquals(1, l.more[2]) // 8일은 줄이 모자라 하나가 넘친다
+    }
+
+    @Test fun anniversary() {
+        val e = ev("met", "2025-12-28", repeat = "yearly").copy(isAnniversary = true)
+        val a = Anniversaries.upcoming(listOf(e), "2026-12-11").single()
+        assertEquals(17L, a.dday)
+        assertEquals(1, a.years)
+        assertEquals("D-17", a.ddayLabel)
+    }
+}

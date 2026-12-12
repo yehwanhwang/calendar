@@ -87,3 +87,20 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 서버: `uploadPhoto`(base64 두 벌 → 드라이브 파일 id `{f, t}`) → `saveDiary`. `photos`(id 최대 12개, 일기에 붙은 사진만)로 base64 를 받아 Cache Storage `couple-photos-v1` 에 넣어 둔다. 지우거나 뺀 사진은 드라이브 휴지통으로.
 - 드라이브 접근은 `gas-entry.js` 의 `drivePhotos`(Drive REST v3 + `ScriptApp.getOAuthToken()`, 권한 `drive.file`). 폴더 id 는 스크립트 속성 `PHOTO_FOLDER`(setup 이 만든다). 테스트는 `server/test/fake-gas.js` 의 `fakeDrive`, dev-server 는 메모리.
 - 원드라이브는 개인 계정 앱 등록이 막혀(Azure 계정 필요) 쓰지 않기로 했다.
+
+## 네이티브 앱 (native-app/, 2026-12-11~, PR 6)
+
+- Kotlin + Jetpack Compose 로 새로 만든 앱. 디자인은 '흑백 에디토리얼'(시안 https://claude.ai/artifact/U5szZfeTEnb5ef5mctgBxc). 서버·데이터는 그대로 쓴다.
+- 패키지 `com.vizney.calendar`·서명 키가 기존 앱과 같아 깔린 앱 위에 업데이트된다. 카카오 키 해시도 같다.
+- `.github/workflows/native-app.yml`: `native-app/**` 가 바뀌면 어느 브랜치든 단위 테스트 → APK·AAB → prerelease `native-N` 에 `calendar-native.apk`/`.aab`. 빌드 기록은 `ci-logs-native` 브랜치.
+- 이 작업 환경에서는 안드로이드 SDK 를 받을 수 없어(dl.google.com 막힘) 빌드는 CI 로만 확인한다.
+- 공휴일·음력 자료: `cd source && node ../native-app/tools/gen-data.mjs`.
+- 달력: 아래 하루 일정은 접힌 한 줄 시트. 날짜는 처음 누르면 고르기만(시트가 펼쳐져 있고 빈 날이면 시트를 접음), 고른 빈 날을 다시 누르면 일정 만들기, 고른 일정 있는 날을 다시 누르면 시트 펼치기·접기. 위로 끌어도 펼친다. 공휴일 이름은 흔히 쓰는 이름(크리스마스·신정·삼일절)으로 `gen-data.mjs` 에서 바꾼다. 일정은 옅은 카테고리색 바탕 막대. 일정 복사는 달력에서 여러 날 골라 한 번에.
+- 할 일(앱): 카테고리로 보이지 않는다(일정 만들기·설정·카테고리 보기에서 숨김). 날짜 시트를 펼쳐 '할 일 추가'로만 넣는다. 각자 자기 목록(그 날 `createdBy` 가 나인 할 일 일정)에 넣고 체크·지운다(왼쪽으로 밀기). 기본은 내 것만 보이고, 카테고리 보기 시트의 '상대 할 일도 보기'를 켜면 상대 것도 읽기 전용으로 보인다. 이 설정은 서버를 안 바꾸려고 `prefs.hidden` 에 `~partner-todos` 문자열로 둔다. 완료한 할 일은 아래로. 할 일 카테고리가 없으면 앱이 숨은 카테고리를 만든다.
+- 프로필 사진: 고르면 자르기 화면(`ui/AvatarCropper.kt`, 검은 바탕·동그라미, 끌어 옮기기·두 손가락 확대 최대 6배·두 번 누르면 처음대로)에서 영역을 정한다. 계산은 `domain/AvatarCrop.kt`(단위 테스트 `AvatarCropTest`). 고른 정사각형을 640px·200px 로 `uploadPhoto` 로 올린 `{f, t}` 를 서버 `saveAvatar` 로 members 에 `avatar` 로 붙인다(바꾸거나 빼면 옛 파일은 휴지통). `photos` 는 일기 사진과 프로필 사진만 꺼내 준다. 웹은 아직 이름 첫 글자만.
+
+## 플레이 스토어 (2026-12-12~, 내부 테스트 트랙)
+
+- 목적: 둘이 플레이 스토어로 자동 업데이트 받기. 공개 출시는 하지 않는다(내부 테스트 트랙, 테스터 = 두 사람 구글 계정).
+- 앱 서명은 구글이 만든 키(Play 앱 서명), 올리는 키(업로드 키)는 지금 `release.keystore`. 그래서 스토어 앱과 GitHub 의 APK 는 서명이 달라 서로 위에 업데이트되지 않는다. 카카오 콘솔에는 Play 앱 서명 키의 키 해시도 등록해야 한다(SHA-1 → base64).
+- `native-app.yml`: native-app·main 브랜치에서 비밀 값 `PLAY_SERVICE_ACCOUNT_JSON` 이 있으면 AAB 를 `internal` 트랙에 올린다(`r0adkll/upload-google-play`). 첫 AAB 는 플레이 콘솔에 직접 올려야 한다.
