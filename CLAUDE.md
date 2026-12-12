@@ -36,6 +36,18 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 이 작업 환경에서 GitHub API 중 Actions·Pages·Secrets 는 막혀 있다. 빌드 결과는 `commits/{sha}/check-runs`, Releases API, `ci-logs` 브랜치로 본다.
 - 앱 빌드가 Maven 429 로 실패할 때가 있어 워크플로가 세 번까지 다시 한다.
 
+## 새 서버 (클라우드플레어, 여러 커플) — 2026-12-12 결정, 옮기는 중
+
+- 다른 커플도 가입해 쓰게 서버를 클라우드플레어로 옮긴다. 옮기기가 끝나면 아래 '서버 (구글 시트 + Apps Script)' 는 지운다.
+- `source/server/directory.js`: 로그인·세션·사용자·커플 목록·초대 코드(디렉터리 Durable Object 하나). `couple.js`: 커플 하나의 규칙(커플마다 Durable Object 하나, SQLite). `service.js`: 요청 나누기. `features/`: 덧붙인 기능(파일 하나 + `features/index.js` 한 줄).
+- `source/cloudflare/`: 일꾼(`worker.js`, 이름 `calendar-api`), 사진은 R2 버킷 `calendar-photos` 의 `c/{커플 id}/{파일 id}`, cron 은 `CRONS`.
+- 요청 형식은 옛 서버와 같다(`POST {fn, p, token}`). 역할은 `a`(만든 사람)/`b`(들어온 사람), 카테고리 owner 는 `both|a|b`.
+- 서버 약속: 프로젝트 파일 `multi-couple/api.md`, 기능 붙이기: `multi-couple/extending.md`.
+- 배포: `.github/workflows/server.yml` 이 main·multi-couple 에서 테스트 후 `wrangler deploy`(비밀 값 `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`). 기록은 `ci-logs-server` 브랜치의 `deploy.log`(배포 주소 포함).
+- 일꾼 비밀 값(대시보드 → Workers → calendar-api → 설정 → 변수 및 비밀): `KAKAO_CLIENT_SECRET`, `KAKAO_ADMIN_KEY`(계정 삭제 때 카카오 연결 끊기), `FCM_SERVICE_ACCOUNT`, `MIGRATE_KEY`(옮기기용). 공개 값은 `wrangler.jsonc` 의 `vars`.
+- 옮기기: 옛 Apps Script 에 스크립트 속성 `NEW_SERVER_URL`, `MIGRATE_KEY` 를 넣고 `migrateToCloudflare` 실행(옛 서버는 읽기 전용이 되고, 데이터·세션·알림 주소·사진을 같은 id 로 옮긴다. 사진이 많으면 여러 번 실행).
+- 확인: `cd source && npx vitest run server`, `cd source/cloudflare && npx wrangler dev --port 8799`(로컬, 카카오 로그인 대신 `/admin/import` 로 세션을 만든다).
+
 ## 서버 (구글 시트 + Apps Script)
 
 - `source/server/core.js` 가 규칙의 원본. `npm run build` 가 `source/apps-script/Code.gs` 를 만든다.

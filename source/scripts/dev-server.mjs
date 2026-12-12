@@ -1,15 +1,20 @@
-// 내 컴퓨터에서 돌려 보기: 화면(dist)과 서버 규칙(server/core.js, 메모리 저장)을 한 주소에서.
+// 내 컴퓨터에서 돌려 보기: 화면(dist)과 서버 규칙(메모리 저장)을 한 주소에서.
+// 기본은 새 서버(여러 커플: server/directory.js + couple.js). --legacy 면 옛 서버(server/core.js, 한 부부).
 // 카카오 대신 테스트 사용자를 고르는 화면이 뜬다. 끄면 데이터도 사라진다.
-//   node scripts/dev-server.mjs [포트] [화면 폴더]
+//   node scripts/dev-server.mjs [포트] [화면 폴더] [--legacy] [--slow]
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createApp } from '../server/core.js';
 import { memoryStore } from '../server/store-memory.js';
+import { memoryService } from '../server/memory-service.js';
 
-const port = Number(process.argv[2] || 8787);
-const root = path.resolve(process.argv[3] || 'dist');
+const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const port2 = Number(args[0] || 8787);
+const root = path.resolve(args[1] || 'dist');
+const legacy = process.argv.includes('--legacy');
+const port = port2;
 const site = `http://localhost:${port}/`;
 const db = { rev: 0, tables: {} };
 const props = { KAKAO_REST_KEY: 'DEV', SITE_URL: site };
@@ -51,6 +56,22 @@ const env = () => ({
   log: (m) => console.log('[server]', m),
 });
 
+// 새 서버: 사진·알림은 메모리, 알림은 /__pushes 에 쌓는다
+const fresh = memoryService({
+  fetch: (r) => {
+    if (r.url.startsWith('https://fcm.googleapis.com/') || r.url.startsWith('https://fcm') || /^https:\/\/(?!kauth|kapi)/.test(r.url)) {
+      pushes.push(r);
+      return { code: 201, text: '{}' };
+    }
+    if (r.url === 'https://kapi.kakao.com/v1/user/unlink') return { code: 200, text: '{}' };
+    return fakeFetch(r);
+  },
+  props,
+  fcmAccess: async () => ({ accessToken: 'dev-fcm', projectId: 'dev-project' }),
+  log: (m) => console.log('[server]', m),
+});
+const handle = async (body) => (legacy ? createApp(env()).handle(body) : fresh.call(body));
+
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
 const slow = process.argv.includes('--slow');
 
@@ -61,8 +82,14 @@ http
       let body = '';
       req.setEncoding('utf8');
       req.on('data', (c) => (body += c));
-      req.on('end', () => {
-        const out = JSON.stringify(createApp(env()).handle(JSON.parse(body)));
+      req.on('end', async () => {
+        let parsed = null;
+        try {
+          parsed = JSON.parse(body);
+        } catch {
+          /* 아래 */
+        }
+        const out = JSON.stringify(parsed ? await handle(parsed) : { ok: false, error: 'bad_request' });
         setTimeout(() => {
           res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
           res.end(out);

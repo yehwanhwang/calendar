@@ -113,8 +113,13 @@ export class Directory extends DurableObject {
   sweep() {
     return this.dir.sweep();
   }
-  importLegacy(legacy) {
-    return this.dir.importLegacy(legacy);
+  async importLegacy(legacy) {
+    try {
+      return { ok: true, data: await this.dir.importLegacy(legacy) };
+    } catch (e) {
+      if (e && e.code) return { ok: false, error: e.code };
+      throw e;
+    }
   }
   vapidKeys() {
     return this.dir.vapidKeys();
@@ -216,7 +221,7 @@ export default {
       if (!migrateAllowed(request, env)) return reply({ ok: false, error: 'forbidden' }, 403);
       const dir = directoryStub(env);
       try {
-        if (url.pathname === '/admin/import') return reply({ ok: true, data: await dir.importLegacy(body) });
+        if (url.pathname === '/admin/import') return reply(await dir.importLegacy(body));
         if (url.pathname === '/admin/photos') {
           // 옛 드라이브 사진을 같은 id 로 넣는다: { photos: { id: base64 } }
           const coupleId = await dir.legacyCoupleId();

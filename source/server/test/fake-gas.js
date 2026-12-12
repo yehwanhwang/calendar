@@ -96,6 +96,7 @@ export function fakeGas({ fetch } = {}) {
         getProperty: (k) => (props.has(k) ? props.get(k) : null),
         setProperty: (k, v) => props.set(k, String(v)),
         setProperties: (o) => Object.entries(o).forEach(([k, v]) => props.set(k, String(v))),
+        deleteProperty: (k) => props.delete(k),
       }),
     },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
