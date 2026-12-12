@@ -143,3 +143,15 @@ describe('month bars', () => {
     expect(bars[0]).toMatchObject({ col: 2, span: 2, contLeft: true, contRight: false });
   });
 });
+
+describe('날짜 스티커(stickersOf·dayStickers)', () => {
+  it('내 것 먼저, 겹치는 것은 한 번만, 셋까지', async () => {
+    const { stickersOf, dayStickers } = await import('./marks');
+    const mine = stickersOf({ dates: ['2026-12-15'], days: { '2026-12-15': ['🍞', '❤️'], '2026-12-16': [] } });
+    const theirs = stickersOf({ days: { '2026-12-15': ['🍞', '🏃', '📚'] } });
+    expect(mine).toEqual({ '2026-12-15': ['🍞', '❤️'] });
+    expect(dayStickers(mine, theirs, '2026-12-15')).toEqual(['🍞', '❤️', '🏃']);
+    expect(dayStickers(mine, theirs, '2026-12-16')).toEqual([]);
+    expect(stickersOf(undefined)).toEqual({});
+  });
+});

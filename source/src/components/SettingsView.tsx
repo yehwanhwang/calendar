@@ -106,10 +106,11 @@ export function SettingsView() {
       let stamped = 0;
       try {
         if (plan.stampDates.length) {
+          // 내 출근 날은 달력 밑줄로
           await repo.ai('setMarks', { add: plan.stampDates });
           stamped = plan.stampDates.length;
         } else if (plan.unstampDates.length) {
-          // 출근을 일정으로 넣기로 했으면, 전에 찍어 둔 날은 지운다(빗금과 일정이 겹치지 않게)
+          // 출근을 일정으로 넣기로 했으면, 전에 밑줄 쳐 둔 날은 지운다(밑줄과 일정이 겹치지 않게)
           await repo.ai('setMarks', { remove: plan.unstampDates });
         }
       } catch (e) {
@@ -301,10 +302,10 @@ export function SettingsView() {
               {tt.stampDates.length > 0 && (
                 <label className="row">
                   <span className="k">
-                    내 출근 {tt.stampDates.length}일은 달력에 빗금으로
+                    내 출근 {tt.stampDates.length}일은 달력에 밑줄로
                     <small className="tt-note">끄면 {ttWorkCat ? `'${ttWorkCat}' 카테고리 ` : ''}일정으로 넣어요</small>
                   </span>
-                  <input type="checkbox" checked={ttStamps} onChange={(e) => setTtStamps(e.target.checked)} aria-label="내 출근은 달력에 빗금으로" />
+                  <input type="checkbox" checked={ttStamps} onChange={(e) => setTtStamps(e.target.checked)} aria-label="내 출근은 달력에 밑줄로" />
                 </label>
               )}
               {tt.routes.map((r) => (
@@ -384,7 +385,7 @@ export function SettingsView() {
             </>
           )}
         </div>
-        <p className="group-foot">PC에서 timetree-exporter로 뽑은 .ics 파일을 고르면 지난 일정과 댓글을 한 번에 옮겨요. 타임트리 원본(.json)을 고르면 색 라벨은 함께·나·짝 카테고리로, 운동·출근처럼 달력에 있는 카테고리 이름에 맞는 일정은 그 카테고리로, 내 출근은 달력 빗금으로, 생일과 결혼기념일은 기념일로 옮겨요. 같은 파일을 다시 고르면 겹쳐 들어가지 않고, 전에 넣은 일정이 지금 고른 대로 고쳐져요(직접 고친 일정은 그대로 둬요).</p>
+        <p className="group-foot">PC에서 timetree-exporter로 뽑은 .ics 파일을 고르면 지난 일정과 댓글을 한 번에 옮겨요. 타임트리 원본(.json)을 고르면 색 라벨은 함께·나·짝 카테고리로, 운동·출근처럼 달력에 있는 카테고리 이름에 맞는 일정은 그 카테고리로, 내 출근은 날짜 밑줄로, 생일과 결혼기념일은 기념일로 옮겨요. 같은 파일을 다시 고르면 겹쳐 들어가지 않고, 전에 넣은 일정이 지금 고른 대로 고쳐져요(직접 고친 일정은 그대로 둬요).</p>
 
         {isDemo && (
           <>

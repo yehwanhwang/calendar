@@ -3,6 +3,7 @@ package com.vizney.calendar.ui
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.vizney.calendar.domain.Dates
@@ -57,24 +58,62 @@ object Nav {
         jumpTo = fromDate
     }
 
-    /** 날짜 찍기 중(출근일 등): 고른 날들. 시작할 때 내가 이미 찍은 날로 채운다 */
+    /**
+     * 달력에 표시하는 중: 밑줄 친 날(markWork)과 날짜 스티커(markDays). 시작할 때 내가 이미 해 둔 것으로 채운다.
+     * brush = 지금 고른 것: null 이면 밑줄, 아니면 그 스티커(마지막에 쓴 것이 남는다)
+     */
     var marking by mutableStateOf(false)
-    val markPicks = mutableStateListOf<String>()
-    val markStart = mutableListOf<String>()
+    val markWork = mutableStateListOf<String>()
+    val markDays = mutableStateMapOf<String, List<String>>()
+    private var startWork: Set<String> = emptySet()
+    private var startDays: Map<String, List<String>> = emptyMap()
+    var brush by mutableStateOf<String?>(null)
 
-    fun startMarking(existing: List<String>, date: String?) {
+    /** date 가 있으면 그날에도 고른 것을 넣는다(이미 있으면 그대로 둔다) */
+    fun startMarking(work: List<String>, days: Map<String, List<String>>, date: String?) {
         endCopy()
-        markStart.clear(); markStart.addAll(existing)
-        markPicks.clear(); markPicks.addAll(existing)
-        if (date != null) { if (date in markPicks) markPicks.remove(date) else markPicks.add(date) }
+        startWork = work.toSet(); startDays = days.toMap()
+        markWork.clear(); markWork.addAll(work)
+        markDays.clear(); markDays.putAll(days)
+        if (date != null && !hasMark(date)) toggleMark(date)
         sheetOpen = false
         marking = true
     }
 
+    private fun hasMark(date: String): Boolean = brush?.let { it in markDays[date].orEmpty() } ?: (date in markWork)
+
+    /** 표시 중 날짜 누르기: 고른 것이 있으면 빼고 없으면 넣는다. 스티커가 꽉 찬 날이면 false */
+    fun toggleMark(date: String): Boolean {
+        val b = brush
+        if (b == null) {
+            if (date in markWork) markWork.remove(date) else markWork.add(date)
+            return true
+        }
+        val list = markDays[date].orEmpty()
+        if (b in list) {
+            if (list.size == 1) markDays.remove(date) else markDays[date] = list - b
+            return true
+        }
+        if (list.size >= com.vizney.calendar.domain.Marks.STICKER_MAX) return false
+        markDays[date] = list + b
+        return true
+    }
+
+    /** 시작 때와 달라진 밑줄: 넣을 날, 뺄 날 */
+    fun workChanges(): Pair<List<String>, List<String>> = markWork.filter { it !in startWork } to startWork.filter { it !in markWork }
+
+    /** 시작 때와 달라진 스티커: 날짜 → 그날 스티커 전체(다 뗐으면 빈 목록) */
+    fun dayChanges(): Map<String, List<String>> {
+        val out = LinkedHashMap<String, List<String>>()
+        for ((d, l) in markDays) if (startDays[d] != l) out[d] = l
+        for (d in startDays.keys) if (d !in markDays) out[d] = emptyList()
+        return out
+    }
+
     fun endMarking() {
         marking = false
-        markPicks.clear()
-        markStart.clear()
+        markWork.clear(); markDays.clear()
+        startWork = emptySet(); startDays = emptyMap()
     }
 
     fun endCopy() {

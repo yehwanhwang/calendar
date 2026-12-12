@@ -180,17 +180,8 @@ object Repo {
         private set
     val myId: String? get() = session?.userId
 
-    /** 짝이 찍은 날도 빗금으로 볼지. 이 폰에만 둔다. */
-    private val _showPartnerMarks = MutableStateFlow(true)
-    val showPartnerMarks: StateFlow<Boolean> = _showPartnerMarks
-    fun setShowPartnerMarks(v: Boolean) {
-        _showPartnerMarks.value = v
-        prefs.edit().putBoolean("partnerMarks", v).apply()
-    }
-
     fun init(context: Context) {
         prefs = context.getSharedPreferences("couple", Context.MODE_PRIVATE)
-        _showPartnerMarks.value = prefs.getBoolean("partnerMarks", true)
         cacheFile = File(context.filesDir, "cache.json")
         session = prefs.getString("session", null)?.let { runCatching { json.decodeFromString(Session.serializer(), it) }.getOrNull() }
         _multi.value = prefs.getBoolean("multi", false)
@@ -639,16 +630,19 @@ object Repo {
     }
 
     /**
-     * 달력에서 찍은 날 바꾸기(서버 setMarks). 화면을 먼저 바꾸고 뒤에서 보낸다. 실패하면 서버 내용으로 되돌린다.
-     * add·remove 는 날짜 목록, name·work 는 바꿀 때만.
+     * 달력 표시 바꾸기(서버 setMarks). 화면을 먼저 바꾸고 뒤에서 보낸다. 실패하면 서버 내용으로 되돌린다.
+     * add·remove = 밑줄 넣을 날·뺄 날, set = 날짜 → 그날 스티커 전체(빈 목록이면 뗌).
      */
-    fun setMarks(add: List<String> = emptyList(), remove: List<String> = emptyList(), name: String? = null, work: Boolean? = null) {
+    fun setMarks(add: List<String> = emptyList(), remove: List<String> = emptyList(), set: Map<String, List<String>> = emptyMap()) {
         val uid = myId ?: return
+        if (add.isEmpty() && remove.isEmpty() && set.isEmpty()) return
         edit { s ->
             val me = s.members[uid] ?: return@edit s
             val old = me.prefs.marks ?: Marks()
             val dates = (old.dates + add).toSortedSet().apply { removeAll(remove.toSet()) }.toList()
-            val marks = old.copy(name = name ?: old.name, work = work ?: old.work, dates = dates)
+            val days = old.days.toMutableMap()
+            for ((d, l) in set) if (l.isEmpty()) days.remove(d) else days[d] = l
+            val marks = old.copy(dates = dates, days = days.toSortedMap())
             s.copy(members = s.members + (uid to me.copy(prefs = me.prefs.copy(marks = marks))))
         }
         scope.launch {
@@ -658,11 +652,10 @@ object Repo {
                     buildJsonObject {
                         if (add.isNotEmpty()) put("add", JsonArray(add.map { JsonPrimitive(it) }))
                         if (remove.isNotEmpty()) put("remove", JsonArray(remove.map { JsonPrimitive(it) }))
-                        if (name != null) put("name", name)
-                        if (work != null) put("work", work)
+                        if (set.isNotEmpty()) put("set", buildJsonObject { for ((d, l) in set) put(d, JsonArray(l.map { JsonPrimitive(it) })) })
                     },
                 )
-            }.onFailure { emitError("찍은 날을 저장하지 못했어요. 잠시 뒤 다시 해 주세요.") }
+            }.onFailure { emitError("표시를 저장하지 못했어요. 잠시 뒤 다시 해 주세요.") }
             pull()
         }
     }

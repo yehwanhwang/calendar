@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -237,7 +238,6 @@ fun SettingsScreen() {
     val together = full ?: (s.partner != null)
     LaunchedEffect(Unit) { try { Repo.refreshCouple() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { } }
     var confirmLogout by remember { mutableStateOf(false) }
-    var marksDialog by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
@@ -334,7 +334,10 @@ fun SettingsScreen() {
             SettingRow(Ic.plus, "카테고리 추가") { Nav.push(Screen.CategoryEdit()) }
             Divider()
             SettingRow(Ic.heart, "둘 다 쉬는 날", "일정을 보고 둘 다 쉬는 날을 찾아 데이트를 제안해요") { Nav.push(Screen.FreeTime) }
-            SettingRow(Ic.check, "날짜 찍기", "${me?.prefs?.marks?.name ?: "출근"} · 달력에서 날짜를 길게 누르면 찍어요") { marksDialog = true }
+            SettingRow(Ic.check, "달력에 표시하기", "날짜를 길게 눌러도 돼요 · 출근은 밑줄, 스티커는 자유롭게") {
+                Nav.stack.clear(); Nav.tab = Tab.Calendar
+                Nav.startMarking(me?.prefs?.marks?.dates.orEmpty(), me?.prefs?.marks?.days.orEmpty(), null)
+            }
             SettingRow(Ic.heartLine, "기념일", "2주 전에 둘에게 맞는 일정 제안, 당일엔 축하") { Nav.push(Screen.Anniversaries) }
             Divider()
             SettingRow(Ic.bell, "앱 알림", "${s.partnerCall}이 일정을 바꾸거나 댓글을 달면 알려 줘요") {
@@ -376,7 +379,6 @@ fun SettingsScreen() {
             },
         )
     }
-    if (marksDialog) MarksDialog(s.me?.prefs?.marks, onDismiss = { marksDialog = false })
     if (confirmLogout) {
         AlertDialog(
             onDismissRequest = { confirmLogout = false }, containerColor = p.bg,
@@ -554,60 +556,4 @@ fun SearchScreen() {
             }
         }
     }
-}
-
-/** 날짜 찍기 설정: 이름, 일하는 날인지, 짝이 찍은 날도 볼지, 바로 찍기 시작 */
-@Composable
-private fun MarksDialog(marks: com.vizney.calendar.domain.Marks?, onDismiss: () -> Unit) {
-    val p = LocalPalette.current
-    var name by remember { mutableStateOf(marks?.name ?: "출근") }
-    var work by remember { mutableStateOf(marks?.work ?: true) }
-    val showPartner by Repo.showPartnerMarks.collectAsState()
-    fun save() {
-        val n = name.trim().take(8)
-        if (n.isNotEmpty() && (n != (marks?.name ?: "출근") || work != (marks?.work ?: true))) Repo.setMarks(name = n, work = work)
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss, containerColor = p.bg,
-        title = { Text("날짜 찍기", style = T.sans(18.sp, FontWeight.Bold)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("달력에서 날짜를 길게 누르면 찍기가 시작돼요. 찍은 날은 빗금으로 보여요(나 ╱, 짝 ╲, 둘 다 격자).", style = T.body, color = p.muted)
-                Spacer(Modifier.height(4.dp))
-                Text("이름", style = T.label, color = p.muted)
-                BasicTextField(
-                    name, { name = it.take(8) },
-                    textStyle = T.sans(18.sp, FontWeight.Bold).copy(color = p.ink), cursorBrush = SolidColor(p.ink), singleLine = true,
-                    modifier = Modifier.fillMaxWidth().border(1.dp, p.line, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
-                    decorationBox = { inner -> Box { if (name.isEmpty()) Text("예: 출근, 근무, 학원", style = T.sans(18.sp, FontWeight.Bold), color = p.faint); inner() } },
-                )
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Checkbox) { work = !work },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    CheckBox(work, size = 20.dp)
-                    Column {
-                        Text("일하는 날이에요", style = T.body)
-                        Text("찍은 달에서 안 찍은 날을 쉬는 날로 계산해요", style = T.small, color = p.muted)
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Checkbox) { Repo.setShowPartnerMarks(!showPartner) },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    CheckBox(showPartner, size = 20.dp)
-                    Text("짝이 찍은 날도 보기", style = T.body)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton({
-                save()
-                onDismiss()
-                Nav.stack.clear(); Nav.tab = Tab.Calendar
-                Nav.startMarking(marks?.dates.orEmpty(), null)
-            }) { Text("지금 찍기", style = T.label, color = p.ink) }
-        },
-        dismissButton = { TextButton({ save(); onDismiss() }) { Text("저장", style = T.label, color = p.muted) } },
-    )
 }

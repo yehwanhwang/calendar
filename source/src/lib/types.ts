@@ -134,8 +134,8 @@ export interface MemberPrefs {
   area?: string;
   /** 기념일 아이디어용: 선물 예산 */
   giftBudget?: string;
-  /** 날짜 찍기: 달력에 빗금으로 보이는 날(출근일 등). 앱에서 찍고, 타임트리 가져오기가 채운다 */
-  marks?: { name?: string; work?: boolean; dates?: string[] };
+  /** 달력 표시: dates = 밑줄 친 날(출근일 등), days = 날짜 스티커(이모지, 하루 3개까지). 앱에서 하고, 타임트리 가져오기가 밑줄을 채운다 */
+  marks?: { name?: string; work?: boolean; dates?: string[]; days?: Record<string, string[]> };
 }
 
 export interface Member {
