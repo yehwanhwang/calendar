@@ -85,7 +85,8 @@ export default (ctx) => {
     return saved;
   }
 
-  const publicPattern = (p) => (p ? { weekdays: p.weekdays ?? [], cycle: p.cycle ?? null, holidays: p.holidays !== false, source: p.source ?? 'set' } : null);
+  const publicPattern = (p) =>
+    p ? { weekdays: p.weekdays ?? [], cycle: p.cycle ?? null, holidays: p.holidays !== false, markedOnly: p.markedOnly === true, source: p.source ?? 'set' } : null;
   const publicProfile = (p) => (p ? { likes: p.likes ?? [], ideas: p.ideas ?? [], summary: p.summary ?? '', source: p.source, updatedAt: p.updatedAt } : null);
 
   return {

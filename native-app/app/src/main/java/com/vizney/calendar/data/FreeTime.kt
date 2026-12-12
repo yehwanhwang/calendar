@@ -19,6 +19,8 @@ data class OffPattern(
     val holidays: Boolean = true,
     val extraOff: List<String> = emptyList(),
     val extraWork: List<String> = emptyList(),
+    /** 출근 일정을 날짜마다 적는 사람: 출근 일정이 있는 달은 출근 없는 날이 쉬는 날(서버가 채움) */
+    val markedOnly: Boolean = false,
     /** 어디서 왔는지(서버가 채움): set 고친 값 · ai AI 가 일정을 보고 · events 일정 짐작 */
     val source: String = "set",
 )
