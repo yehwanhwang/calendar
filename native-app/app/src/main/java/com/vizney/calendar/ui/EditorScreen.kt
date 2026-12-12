@@ -115,7 +115,7 @@ fun EditorScreen(screen: Screen.Editor) {
     var picker by remember { mutableStateOf<String?>(null) } // startDate | endDate | startTime | endTime
     var confirmDelete by remember { mutableStateOf(false) }
     val isNew = original == null
-    // 캡처·문자로 채우기: 공유로 받았으면 바로 연다
+    // 자동 입력(문자·캡처를 AI 로 읽어 채우기): 공유로 받았으면 바로 연다
     var capOpen by remember(screen) { mutableStateOf(isNew && screen.capture != null) }
     var aiNote by remember(screen) { mutableStateOf("") }
     val titles = remember(s.events) { s.events.values.map { it.title }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } }
@@ -148,19 +148,29 @@ fun EditorScreen(screen: Screen.Editor) {
             }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
-            if (isNew && screen.copyOf == null) {
-                Pill("캡처·문자로 채우기", modifier = Modifier.padding(top = 4.dp)) { capOpen = true }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicTextField(
+                    e.title, { e = e.copy(title = it.take(200)) },
+                    textStyle = T.sans(28.sp, FontWeight.ExtraBold, (-0.02).em).copy(color = p.ink),
+                    cursorBrush = SolidColor(p.ink),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    modifier = Modifier.weight(1f).padding(vertical = 10.dp).onFocusChanged { titleFocused = it.isFocused },
+                    decorationBox = { inner -> Box { if (e.title.isEmpty()) Text("제목", style = T.sans(28.sp, FontWeight.ExtraBold), color = p.faint); inner() } },
+                )
+                // 자동 입력: 새 일정이고 아직 제목을 안 썼을 때만 제목 줄 오른쪽에
+                if (isNew && screen.copyOf == null && e.title.isEmpty()) {
+                    Row(
+                        Modifier.height(34.dp).clip(RoundedCornerShape(999.dp)).background(p.soft)
+                            .clickable(role = Role.Button) { capOpen = true }.padding(start = 10.dp, end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(Ic.sparkle, null, tint = p.ink, modifier = Modifier.size(16.dp))
+                        Text("자동 입력", style = T.label, color = p.ink)
+                    }
+                }
             }
-            if (aiNote.isNotEmpty()) Text(aiNote, style = T.small, color = p.muted, modifier = Modifier.padding(top = 8.dp))
-            BasicTextField(
-                e.title, { e = e.copy(title = it.take(200)) },
-                textStyle = T.sans(28.sp, FontWeight.ExtraBold, (-0.02).em).copy(color = p.ink),
-                cursorBrush = SolidColor(p.ink),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).onFocusChanged { titleFocused = it.isFocused },
-                decorationBox = { inner -> Box { if (e.title.isEmpty()) Text("제목", style = T.sans(28.sp, FontWeight.ExtraBold), color = p.faint); inner() } },
-            )
+            if (aiNote.isNotEmpty()) Text(aiNote, style = T.small, color = p.muted, modifier = Modifier.padding(bottom = 8.dp))
             if (suggestions.isNotEmpty()) {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     for (t in suggestions) Chip(t, false) { e = e.copy(title = t) }
@@ -285,7 +295,7 @@ fun EditorScreen(screen: Screen.Editor) {
             onPick = { d, note ->
                 capOpen = false
                 e = e.fillFrom(d) { id -> s.categories[id]?.isTodo == false }
-                aiNote = if (note.isNotBlank()) "AI 가 채웠어요. $note" else "AI 가 채웠어요. 맞는지 확인하고 저장해 주세요."
+                aiNote = if (note.isNotBlank()) "자동으로 채웠어요. $note" else "자동으로 채웠어요. 확인하고 저장해 주세요."
             },
             onClose = { capOpen = false },
         )
