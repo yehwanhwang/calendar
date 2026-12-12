@@ -12,7 +12,7 @@ object Push {
 
     fun createChannel(context: Context) {
         val ch = NotificationChannel(CHANNEL, "일정·댓글", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "상대가 일정을 바꾸거나 댓글을 달면 알려 줘요."
+            description = "짝이 일정을 바꾸거나 댓글을 달면 알려 줘요."
             enableVibration(true)
         }
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
