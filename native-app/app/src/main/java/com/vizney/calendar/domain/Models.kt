@@ -118,6 +118,16 @@ data class MemberPrefs(
     val weeklyNudge: Boolean = true,
     /** AI 도우미에 동의한 때(ISO). 없으면 꺼짐 */
     val aiConsent: String? = null,
+    /** 달력에서 찍은 날(서버 setMarks 가 저장). 날짜 칸 빗금으로 보인다. */
+    val marks: Marks? = null,
+)
+
+/** 달력에서 찍어 두는 날: 이름(기본 '출근'), 일하는 날인지(쉬는 날 찾기에 씀), 날짜들 */
+@Serializable
+data class Marks(
+    val name: String = "출근",
+    val work: Boolean = true,
+    val dates: List<String> = emptyList(),
 )
 
 @Serializable

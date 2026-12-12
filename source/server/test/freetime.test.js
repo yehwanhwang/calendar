@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import crypto from 'node:crypto';
 import { memoryService } from '../memory-service.js';
 import {
+  applyMarks,
   askRange,
   cleanAiAnswer,
   cleanOffPattern,
@@ -19,6 +20,7 @@ import {
   isOffDay,
   plainAnswer,
   weeklyNudge,
+  withMarks,
 } from '../freetime.js';
 
 const addD = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
@@ -383,5 +385,51 @@ describe('둘의 쉬는 날 서버 함수', () => {
     await s.call('setOffPattern', b, { pattern: { weekdays: [1] }, weekly: false });
     expect(await app.internal.weeklyDateSuggest()).toEqual({ sent: 1 });
     expect(await app.internal.weeklyDateSuggest()).toEqual({ sent: 0 });
+  });
+});
+
+describe('달력에서 찍은 날(프리랜서 출근일)', () => {
+  it('applyMarks: 넣고 빼기·중복·1년 지난 날짜 정리·이름 검사', () => {
+    let m = applyMarks(null, { add: ['2026-12-15', '2026-12-17', '2026-12-15'] }, '2026-12-12');
+    expect(m).toEqual({ name: '출근', work: true, dates: ['2026-12-15', '2026-12-17'] });
+    m = applyMarks({ ...m, dates: ['2025-11-01', ...m.dates] }, { remove: ['2026-12-17'], add: ['2026-12-18'], name: ' 학원 ', work: false }, '2026-12-12');
+    expect(m).toEqual({ name: '학원', work: false, dates: ['2026-12-15', '2026-12-18'] });
+    expect(() => applyMarks(m, { name: '  ' }, '2026-12-12')).toThrow('bad_input:name');
+    expect(() => applyMarks(m, { add: ['12/15'] }, '2026-12-12')).toThrow('bad_input:add');
+  });
+
+  it('withMarks: 패턴 없이 찍기만 하면 찍은 달의 안 찍은 날이 쉬는 날, 다른 달은 모름', () => {
+    const p = withMarks(null, { name: '출근', work: true, dates: ['2026-12-15', '2026-12-17'] });
+    expect(isOffDay(p, '2026-12-15')).toBe(false);
+    expect(isOffDay(p, '2026-12-16')).toBe(true);
+    expect(isOffDay(p, '2027-01-05')).toBe(null);
+    // 일하는 날이 아닌 표시(학원 등)는 계산에 안 쓴다
+    expect(withMarks(null, { name: '학원', work: false, dates: ['2026-12-15'] })).toBe(null);
+    // 요일 패턴이 있으면 찍은 날만 일하는 날로 덮는다(월요일 휴무인데 월요일 출근)
+    expect(isOffDay(withMarks(MON, { work: true, dates: ['2026-12-14'] }), '2026-12-14')).toBe(false);
+    expect(isOffDay(withMarks(MON, { work: true, dates: ['2026-12-14'] }), '2026-12-21')).toBe(true);
+    // 일정에서 짐작한 '출근 없는 날 쉼'에는 찍은 날을 합친다
+    const guessed = { weekdays: [], cycle: null, holidays: true, extraOff: [], extraWork: [], workDates: ['2026-12-15'], workMonths: ['2026-12'], markedOnly: true, source: 'events' };
+    const merged = withMarks(guessed, { work: true, dates: ['2026-12-18', '2027-01-04'] });
+    expect(merged).toMatchObject({ markedOnly: true, source: 'events', workDates: ['2026-12-15', '2026-12-18', '2027-01-04'], workMonths: ['2026-12', '2027-01'] });
+    expect(isOffDay(merged, '2027-01-05')).toBe(true);
+  });
+
+  it('setMarks → freeDays: 프리랜서(찍은 날만 출근)와 월요일 휴무 짝', async () => {
+    const s = setup();
+    const { a, b } = await couple(s);
+    await s.call('setOffPattern', b, { pattern: { weekdays: [1] } });
+    const saved = await s.call('setMarks', a, { add: ['2026-12-14', '2026-12-16', '2026-12-17'] });
+    expect(saved.data.prefs.marks).toEqual({ name: '출근', work: true, dates: ['2026-12-14', '2026-12-16', '2026-12-17'] });
+    // 다른 설정 저장이 표시를 지우지 않는다
+    await s.call('savePrefs', a, { prefs: { hidden: [] } });
+    const r = (await s.call('freeDays', a, { from: '2026-12-01', to: '2026-12-31' })).data;
+    // 짝이 쉬는 월요일 중 14일은 a 가 출근이라 빠지고, 성탄절은 둘 다 쉼
+    expect(r.days.map((d) => d.date)).toEqual(['2026-12-07', '2026-12-21', '2026-12-25', '2026-12-28']);
+    expect(r.days[0].reasons.a).toBe('일 없는 날');
+    await s.call('setMarks', a, { remove: ['2026-12-14'] });
+    const r2 = (await s.call('freeDays', a, { from: '2026-12-14', to: '2026-12-14' })).data;
+    expect(r2.days.map((d) => d.date)).toEqual(['2026-12-14']);
+    expect((await s.call('setMarks', a, { name: '' })).error).toBe('bad_input:name');
   });
 });
