@@ -3,7 +3,7 @@ const root = process.argv[2] || new URL('../dist', import.meta.url).pathname;
 const { page, base, wait, text, clickText, errors, close } = await open({ root, port: 4198 });
 const check = (name, ok, extra = '') => console.log((ok ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : ''));
 const go = async (hash) => { await page.goto(base + '#' + hash, { waitUntil: 'networkidle0' }); await wait(250); };
-const demo = () => page.evaluate(() => JSON.parse(localStorage.getItem('couple-calendar-demo-v4')));
+const demo = () => page.evaluate(() => JSON.parse(localStorage.getItem('couple-calendar-demo-v5')));
 
 await go('/');
 await page.evaluate(() => localStorage.clear());
@@ -13,7 +13,7 @@ await wait();
 // 탭 4개와 오른쪽 위 설정
 const tabs = await page.$$eval('.tabbar button', (b) => b.map((x) => x.innerText.replace(/\d+/g, '').trim()));
 check('아래 탭: 일정·일기·알림·메모', tabs.join(',') === '일정,일기,알림,메모', tabs.join(','));
-check('알림 배지 3 (안 본 아내 기록)', (await page.$eval('.tabbar .badge-num', (e) => e.textContent)) === '3');
+check('알림 배지 3 (안 본 하늘 기록)', (await page.$eval('.tabbar .badge-num', (e) => e.textContent)) === '3');
 await page.click('[aria-label="설정"]');
 await wait();
 check('톱니바퀴 → 설정', page.url().endsWith('#/settings') && (await text()).includes('카테고리 추가'));
@@ -21,11 +21,11 @@ check('톱니바퀴 → 설정', page.url().endsWith('#/settings') && (await tex
 // 새 일정: 카테고리 고르기 → 추가 → 그 날짜의 달력으로
 await go('/new?date=2026-12-10');
 await page.type('.title-input', '테스트 저녁');
-await clickText('.chip', '아내');
+await clickText('.chip', '하늘');
 await clickText('.ed-bar button', '저장');
 await wait(500);
 check('추가 후 달력으로, 그 날짜 선택', !page.url().includes('/new') && (await page.$eval('.grip-date', (e) => e.textContent)).includes('12월 10일'));
-check('그날 목록에 보임', (await page.$$eval('.ev-row', (r) => r.map((x) => x.textContent))).some((t) => t.includes('테스트 저녁') && t.includes('아내')));
+check('그날 목록에 보임', (await page.$$eval('.ev-row', (r) => r.map((x) => x.textContent))).some((t) => t.includes('테스트 저녁') && t.includes('하늘')));
 
 // 일정 방: 엔터로 보내기, Shift+엔터는 줄바꿈
 await clickText('.ev-row', '테스트 저녁');
@@ -129,10 +129,10 @@ await page.click('.dialog .destructive');
 await wait(600);
 check('지운 뒤 달력으로', /#\/(\?.*)?$/.test(page.url()) && !(await text()).includes('음력 테스트'), page.url());
 
-// 알림 탭: 내 기록은 '내가', 아내 기록은 새 알림
+// 알림 탭: 내 기록은 '내가', 하늘 기록은 새 알림
 await go('/activity');
 const act = await text();
-check('알림: 최신순 기록', act.includes('내가 댓글을 남겼어요') && act.includes('내가 일정을 바꿨어요') && act.includes('아내님이 메모를 고쳤어요'));
+check('알림: 최신순 기록', act.includes('내가 댓글을 남겼어요') && act.includes('내가 일정을 바꿨어요') && act.includes('하늘님이 메모를 고쳤어요'));
 check('알림: 새 알림 표시', (await page.$$('.act-row.unread')).length === 3);
 await wait(300);
 check('알림 탭을 보면 배지가 사라짐', (await page.$('.tabbar .badge-num')) === null);
@@ -165,9 +165,9 @@ await clickText('.sheet button.row', '운동');
 await clickText('.sheet .tint-btn', '완료');
 check('운동 가리면 헬스 막대 사라짐', !(await page.$$eval('.bar', (b) => b.map((x) => x.textContent))).includes('헬스'));
 
-// 아내로 보기: 할 일 적기
+// 하늘로 보기: 할 일 적기
 await go('/settings');
-await clickText('.segmented button', '아내로 보기');
+await clickText('.segmented button', '하늘로 보기');
 await go('/?d=2026-12-18');
 await page.type('.todo-add input', '우체국 가기');
 await page.keyboard.press('Enter');
@@ -192,12 +192,12 @@ await clickText('.ed-bar button', '저장');
 await wait(500);
 check('같은 날 목록에 이어 붙임', (await page.$$eval('.todo-item .txt', (e) => e.map((x) => x.textContent))).join(',') === '우체국 가기,꽃 사기,케이크 찾기');
 
-// 남편은 할 일을 볼 수만
+// 지우는 할 일을 볼 수만
 await go('/settings');
-await clickText('.segmented button', '남편으로 보기');
+await clickText('.segmented button', '지우로 보기');
 await go('/?d=2026-12-18');
-check('남편은 할 일 추가 칸 없음', (await page.$('.todo-add')) === null && (await page.$$('.todo-item')).length === 3);
-check('남편 카테고리 고르기에 할 일 없음', await (async () => { await go('/new?date=2026-12-19'); return !(await page.$$eval('.chip', (r) => r.map((x) => x.textContent))).some((t) => t.includes('할 일')); })());
+check('지우는 할 일 추가 칸 없음', (await page.$('.todo-add')) === null && (await page.$$('.todo-item')).length === 3);
+check('지우 카테고리 고르기에 할 일 없음', await (async () => { await go('/new?date=2026-12-19'); return !(await page.$$eval('.chip', (r) => r.map((x) => x.textContent))).some((t) => t.includes('할 일')); })());
 
 // 검색
 await go('/search');
@@ -216,7 +216,7 @@ check('카테고리 추가', (await page.$$eval('.settings button.row', (r) => r
 
 // 사진 일기: 피드, 하트, 댓글, 새 일기(사진 고르기 → 줄여서 올리기), 크게 보기
 await go('/settings');
-await clickText('.segmented button', '남편으로 보기');
+await clickText('.segmented button', '지우로 보기');
 await go('/diary');
 await wait(600);
 check('일기 피드: 예시 2편', (await page.$$('.post')).length === 2);
@@ -229,8 +229,8 @@ check('하트 취소', (await hearts())[0] === 'false');
 await page.type('.post .post-reply input', '또 가요');
 await page.keyboard.press('Enter');
 await wait();
-check('댓글 달기: 이름 + 내용, 시간', (await page.$$eval('.post:first-of-type .post-thread li', (l) => l.map((x) => x.textContent))).some((t) => t.includes('남편 또 가요') && t.includes('방금')));
-check('본문 앞에 쓴 사람', (await page.$eval('.post .post-body', (e) => e.textContent)).startsWith('아내 퇴근길에'));
+check('댓글 달기: 이름 + 내용, 시간', (await page.$$eval('.post:first-of-type .post-thread li', (l) => l.map((x) => x.textContent))).some((t) => t.includes('지우 또 가요') && t.includes('방금')));
+check('본문 앞에 쓴 사람', (await page.$eval('.post .post-body', (e) => e.textContent)).startsWith('하늘 퇴근길에'));
 await page.click('.post .heart');
 await wait();
 check('하트 누르면 빨강', (await page.$eval('.post .heart', (e) => getComputedStyle(e).color)) === 'rgb(255, 59, 48)');
@@ -253,7 +253,7 @@ await page.type('.sheet textarea', '한강 피크닉');
 await clickText('.sheet .tint-btn', '올리기');
 await wait(1200);
 check('새 일기 올라감', (await page.$('.sheet')) === null && (await text()).includes('한강 피크닉'));
-const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('couple-calendar-demo-v4')).diary.find((d) => d.body === '한강 피크닉'));
+const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('couple-calendar-demo-v5')).diary.find((d) => d.body === '한강 피크닉'));
 check('사진 크기: 긴 변 2560', saved && saved.photos[0].w === 2560 && saved.photos[0].h === 1920, JSON.stringify(saved?.photos.map((p) => [p.w, p.h])));
 
 // 일정 복사: 일정 화면 '복사' → 내용이 채워진 새 일정 → 날짜 바꿔 저장 → 원본은 그대로

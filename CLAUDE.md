@@ -1,11 +1,20 @@
-# 부부 캘린더 — 작업 안내 (Claude 용)
+# 커플 캘린더 — 작업 안내 (Claude 용)
 
-둘(남편·아내)만 쓰는 캘린더. 두 폰 모두 안드로이드라 **안드로이드 앱**으로 쓰고, 웹(calendar.vizney.com)으로도 열린다.
+커플 누구나 둘이 함께 쓰는 캘린더(처음엔 부부 둘만 쓰던 것을 2026-12-12 부터 다른 커플도 쓰게 넓히는 중). 두 폰 모두 안드로이드라 **안드로이드 앱**으로 쓰고, 웹(calendar.vizney.com)으로도 열린다.
 1단계(일정·일정 방 대화·할 일·알림·메모)는 끝났다. 앨범 대신 **사진 일기**(일기 탭)가 들어갔다(사진은 구글 드라이브). 일정 방 사진 자동 모음, 3단계 AI(사진 거르기·일정 제안)는 아직이다.
 
 - 답은 항상 한국어로. 코드·명령·파일 이름은 원문 그대로.
 - 사용자가 할 일(카카오·파이어베이스·Apps Script·GitHub 설정)은 번호를 붙여 짧게, 가장 직관적인 방법 하나로 안내한다.
 - 화면만 고친 것은 웹 배포로 끝나고 앱을 다시 받을 필요가 없다. 안드로이드 쪽(`android-app/`)을 고쳤을 때만 새 APK 를 받아야 한다. 이 차이를 사용자에게 꼭 구분해서 알린다.
+
+## 커플 누구나 (2026-12-12~)
+
+- 화면에 남편·아내를 쓰지 않는다. 서버의 자리 값 `role`(새 서버 `a`=만든 사람/`b`=들어온 사람, 예전 `husband`/`wife`)은 화면에 안 보이고 이름으로만 보인다. 카테고리 '누구 일정'은 `ownerLabel()`(함께/나/짝 이름), 짝을 부를 때는 `partnerCall()`(이름+님, 아직 없으면 '짝'). 사람 동그라미는 흑백(나 검정, 상대 테두리).
+- 서비스 이름은 한 곳: 웹 `source/src/lib/brand.ts` 의 `BRAND_NAME`(index.html·manifest·sw.js 의 `%BRAND_NAME%` 은 vite.config.ts 가 빌드 때 채움), 앱 `native-app/app/build.gradle.kts` 의 `brandName`(앱 이름·`Brand.kt`). 지금은 임시 이름 '커플 캘린더'. 이름이 정해지면 둘 다 바꾼다.
+- 처음 화면: 소개 세 줄 + 카카오로 시작 → '어떻게 시작할까요?'(새 캘린더 만들기 / 초대 코드로 들어가기) → 짝 초대(`/#/invite`, 코드 복사·보내기). 초대 링크는 `calendar.vizney.com/?invite=코드`(카카오톡 안 화면에서 크롬으로 넘어가도 남도록 `#` 뒤가 아니라 `?` 뒤. `pendingInvite()` 가 이 기기에 하루 적어 둔다).
+- 서버 약속은 프로젝트 파일 `multi-couple/api.md`(createCouple·joinCouple·newInviteCode·leaveCouple·restoreCouple·exportData·deleteAccount). 화면은 `me` 답에 `couple`·`ended` 가 있으면 여러 커플 서버로 보고(`coupleInfo().multi`) 짝 초대·짝 연결 해제·계정 삭제를 보인다. 예전 서버(Apps Script)에서는 그 메뉴를 숨기고 `join` 으로 남은 자리에 들어가며, 두 자리가 다 찼으면 '아직 준비하고 있어요'를 보인다.
+- 아직 꺼 둔 것(`brand.ts`·`Brand.kt` 의 상수): `LEGAL_PAGES_LIVE`(이용약관·개인정보처리방침 페이지를 사이트에 올리면 true → 동의 문구·링크가 보임), `STORE_LIVE`(플레이 스토어에 공개하면 true → '앱 받기'·초대 문구가 스토어 주소로).
+- 미리보기 예시 두 사람은 지우(a)·하늘(b), 저장 키 `couple-calendar-demo-v5`.
 
 ## 저장소 구조
 
@@ -27,7 +36,7 @@ npm run build                  # tsc + vite → dist/, 그리고 apps-script/Cod
 npx vitest run                 # 단위·서버 테스트
 npm run serve                  # dist + 가짜 서버(/api, 가짜 카카오 /fake-kakao) 8787 포트
 node tools/flow.mjs            # 예시 데이터 화면 흐름 (puppeteer, /usr/bin/google-chrome)
-node tools/e2e-sheet.mjs       # 두 폰(남편·아내)으로 실제 규칙 확인
+node tools/e2e-sheet.mjs       # 두 폰(지우·하늘)으로 실제 규칙 확인: 캘린더 만들기 → 초대 코드로 들어가기
 node tools/native-sim.mjs      # 앱 흉내(가짜 window.Capacitor): 카카오톡 로그인, 앱 알림, 알림 눌러 열기
 bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 등은 그대로) → 커밋하고 main 에 올리면 배포
 ```
@@ -35,6 +44,18 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 커밋 author: `yehwanhwang <yehwanhwang@users.noreply.github.com>`.
 - 이 작업 환경에서 GitHub API 중 Actions·Pages·Secrets 는 막혀 있다. 빌드 결과는 `commits/{sha}/check-runs`, Releases API, `ci-logs` 브랜치로 본다.
 - 앱 빌드가 Maven 429 로 실패할 때가 있어 워크플로가 세 번까지 다시 한다.
+
+## 새 서버 (클라우드플레어, 여러 커플) — 2026-12-12 결정, 옮기는 중
+
+- 다른 커플도 가입해 쓰게 서버를 클라우드플레어로 옮긴다. 옮기기가 끝나면 아래 '서버 (구글 시트 + Apps Script)' 는 지운다.
+- `source/server/directory.js`: 로그인·세션·사용자·커플 목록·초대 코드(디렉터리 Durable Object 하나). `couple.js`: 커플 하나의 규칙(커플마다 Durable Object 하나, SQLite). `service.js`: 요청 나누기. `features/`: 덧붙인 기능(파일 하나 + `features/index.js` 한 줄).
+- `source/cloudflare/`: 일꾼(`worker.js`, 이름 `calendar-api`), 사진은 R2 버킷 `calendar-photos` 의 `c/{커플 id}/{파일 id}`, cron 은 `CRONS`.
+- 요청 형식은 옛 서버와 같다(`POST {fn, p, token}`). 역할은 `a`(만든 사람)/`b`(들어온 사람), 카테고리 owner 는 `both|a|b`.
+- 서버 약속: 프로젝트 파일 `multi-couple/api.md`, 기능 붙이기: `multi-couple/extending.md`.
+- 배포: `.github/workflows/server.yml` 이 main·multi-couple 에서 테스트 후 `wrangler deploy`(비밀 값 `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`). 기록은 `ci-logs-server` 브랜치의 `deploy.log`(배포 주소 포함).
+- 일꾼 비밀 값(대시보드 → Workers → calendar-api → 설정 → 변수 및 비밀): `KAKAO_CLIENT_SECRET`, `KAKAO_ADMIN_KEY`(계정 삭제 때 카카오 연결 끊기), `FCM_SERVICE_ACCOUNT`, `MIGRATE_KEY`(옮기기용). 공개 값은 `wrangler.jsonc` 의 `vars`.
+- 옮기기: 옛 Apps Script 에 스크립트 속성 `NEW_SERVER_URL`, `MIGRATE_KEY` 를 넣고 `migrateToCloudflare` 실행(옛 서버는 읽기 전용이 되고, 데이터·세션·알림 주소·사진을 같은 id 로 옮긴다. 사진이 많으면 여러 번 실행).
+- 확인: `cd source && npx vitest run server`, `cd source/cloudflare && npx wrangler dev --port 8799`(로컬, 카카오 로그인 대신 `/admin/import` 로 세션을 만든다).
 
 ## 서버 (구글 시트 + Apps Script)
 

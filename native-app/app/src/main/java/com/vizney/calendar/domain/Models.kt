@@ -9,7 +9,7 @@ data class Category(
     val id: String,
     val name: String = "",
     val color: String = "gray",
-    /** husband | wife | both */
+    /** both | a | b (예전 서버 husband | wife): 서버의 자리 값, 화면에는 이름으로 */
     val owner: String = "both",
     /** event | todo (날짜별 체크리스트) */
     val kind: String = "event",
@@ -115,7 +115,7 @@ data class MemberPrefs(
 @Serializable
 data class Member(
     val userId: String,
-    /** husband | wife */
+    /** a(만든 사람) | b(들어온 사람). 예전 서버는 husband | wife */
     val role: String,
     val name: String = "",
     val prefs: MemberPrefs = MemberPrefs(),
@@ -147,7 +147,6 @@ data class Occurrence(val event: CalEvent, val date: String, val endDate: String
 }
 
 object Labels {
-    val WHO = mapOf("husband" to "남편", "wife" to "아내", "both" to "함께")
     val REPEAT = linkedMapOf(
         "none" to "안 함", "daily" to "매일", "weekly" to "매주",
         "monthly" to "매월", "yearly" to "매년", "lunar_yearly" to "음력 매년",

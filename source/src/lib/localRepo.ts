@@ -1,13 +1,13 @@
 // 미리보기용 저장소: 예시 데이터로 시작하고, 이 기기의 브라우저에만 저장한다.
 import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, Memo, Role } from './types';
-import { DEFAULT_CATEGORIES } from './types';
 import type { AuthUser, ImportBundle, Repo, Table } from './repo';
 import { addDays, newId, todayKST, weekday } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
 
-const KEY = 'couple-calendar-demo-v4';
-const HUSBAND = 'demo-husband';
-const WIFE = 'demo-wife';
+const KEY = 'couple-calendar-demo-v5';
+// 예시 두 사람: 지우(만든 사람, 자리 a)·하늘(들어온 사람, 자리 b)
+const PERSON_A = 'demo-a';
+const PERSON_B = 'demo-b';
 
 interface DemoData {
   me: string;
@@ -26,8 +26,8 @@ function stamp(): string {
 
 const CAT = {
   both: 'cat-both',
-  husband: 'cat-husband',
-  wife: 'cat-wife',
+  a: 'cat-a',
+  b: 'cat-b',
   todo: 'cat-todo',
   workout: 'cat-workout',
   work: 'cat-work',
@@ -50,8 +50,8 @@ function baseEvent(p: Partial<CalEvent> & Pick<CalEvent, 'title' | 'startDate'>)
     memo: '',
     checklist: [],
     sourceUid: null,
-    createdBy: HUSBAND,
-    updatedBy: HUSBAND,
+    createdBy: PERSON_A,
+    updatedBy: PERSON_A,
     createdAt: now,
     updatedAt: now,
     ...p,
@@ -63,23 +63,26 @@ function todoList(date: string, items: Array<[string, boolean]>): CalEvent {
     title: '할 일',
     categoryId: CAT.todo,
     startDate: date,
-    createdBy: WIFE,
-    updatedBy: WIFE,
-    checklist: items.map(([text, done]) => ({ id: newId(), text, done, doneBy: done ? WIFE : null })),
+    createdBy: PERSON_B,
+    updatedBy: PERSON_B,
+    checklist: items.map(([text, done]) => ({ id: newId(), text, done, doneBy: done ? PERSON_B : null })),
   });
 }
 
 /** 오늘을 기준으로 한 예시 데이터 — 언제 열어도 이번 달에 볼거리가 있게 */
 export function seed(today = todayKST()): DemoData {
   const d = (n: number) => addDays(today, n);
-  const ids = [CAT.both, CAT.husband, CAT.wife, CAT.todo];
-  const categories: Category[] = DEFAULT_CATEGORIES.map((c, i) => ({ ...c, id: ids[i] }));
-  categories.push(
-    { id: CAT.workout, name: '운동', color: 'green', owner: 'husband', kind: 'event', notify: false, sort: 4 },
-    { id: CAT.work, name: '출근', color: 'gray', owner: 'wife', kind: 'event', notify: false, sort: 5 },
-  );
+  // 서버가 처음 만드는 카테고리와 같은 모양: 함께 · 두 사람 이름 · 할 일
+  const categories: Category[] = [
+    { id: CAT.both, name: '함께', color: 'purple', owner: 'both', kind: 'event', notify: true, sort: 0 },
+    { id: CAT.a, name: '지우', color: 'blue', owner: 'a', kind: 'event', notify: true, sort: 1 },
+    { id: CAT.b, name: '하늘', color: 'pink', owner: 'b', kind: 'event', notify: true, sort: 2 },
+    { id: CAT.todo, name: '할 일', color: 'orange', owner: 'b', kind: 'todo', notify: false, sort: 3 },
+    { id: CAT.workout, name: '운동', color: 'green', owner: 'a', kind: 'event', notify: false, sort: 4 },
+    { id: CAT.work, name: '출근', color: 'gray', owner: 'b', kind: 'event', notify: false, sort: 5 },
+  ];
 
-  const brunch = baseEvent({ title: '성수동 브런치', startDate: d(2), startTime: '11:00', endTime: '13:00', memo: '11시 예약, 2명', createdBy: WIFE, updatedBy: WIFE });
+  const brunch = baseEvent({ title: '성수동 브런치', startDate: d(2), startTime: '11:00', endTime: '13:00', memo: '11시 예약, 2명', createdBy: PERSON_B, updatedBy: PERSON_B });
   const walk = baseEvent({ title: '망원동 산책', startDate: d(-3), startTime: '14:00', endTime: '17:00' });
   const trip = baseEvent({
     title: '제주 여행',
@@ -89,7 +92,7 @@ export function seed(today = todayKST()): DemoData {
     checklist: [
       { id: newId(), text: '신분증', done: false, doneBy: null },
       { id: newId(), text: '충전기', done: false, doneBy: null },
-      { id: newId(), text: '우산', done: true, doneBy: HUSBAND },
+      { id: newId(), text: '우산', done: true, doneBy: PERSON_A },
     ],
   });
   let tue = d(0);
@@ -109,8 +112,8 @@ export function seed(today = todayKST()): DemoData {
 
   const met = baseEvent({ title: '처음 만난 날', startDate: addDays(d(17), -365), repeat: 'yearly', isAnniversary: true });
   const firstTrip = baseEvent({ title: '첫 여행 간 날', startDate: addDays(d(60), -365), repeat: 'yearly', isAnniversary: true });
-  const dinner = baseEvent({ title: '팀 회식', categoryId: CAT.husband, startDate: d(0), startTime: '19:00', endTime: '21:30' });
-  const friends = baseEvent({ title: '친구 모임', categoryId: CAT.wife, startDate: d(5), startTime: '18:30', endTime: '21:00', createdBy: WIFE, updatedBy: WIFE });
+  const dinner = baseEvent({ title: '팀 회식', categoryId: CAT.a, startDate: d(0), startTime: '19:00', endTime: '21:30' });
+  const friends = baseEvent({ title: '친구 모임', categoryId: CAT.b, startDate: d(5), startTime: '18:30', endTime: '21:00', createdBy: PERSON_B, updatedBy: PERSON_B });
   const gym = baseEvent({ title: '헬스', categoryId: CAT.workout, startDate: d(-30), startTime: '07:00', endTime: '08:00', repeat: 'weekly', repeatDays: [1, 3, 5] });
   const work = baseEvent({
     title: '출근',
@@ -120,15 +123,15 @@ export function seed(today = todayKST()): DemoData {
     endTime: '18:00',
     repeat: 'weekly',
     repeatDays: [1, 2, 3, 4, 5],
-    createdBy: WIFE,
-    updatedBy: WIFE,
+    createdBy: PERSON_B,
+    updatedBy: PERSON_B,
   });
 
   // 지난 일정 몇 개 — 앨범 탭에 쌓이는 모습을 보여 준다
   const past = [
-    baseEvent({ title: '한강 피크닉', startDate: d(-12), startTime: '13:00', endTime: '17:00', createdBy: WIFE, updatedBy: WIFE }),
-    baseEvent({ title: '회사 워크숍', categoryId: CAT.husband, startDate: d(-8), endDate: d(-7) }),
-    baseEvent({ title: '동창 모임', categoryId: CAT.wife, startDate: d(-16), startTime: '19:00', endTime: '22:00', createdBy: WIFE, updatedBy: WIFE }),
+    baseEvent({ title: '한강 피크닉', startDate: d(-12), startTime: '13:00', endTime: '17:00', createdBy: PERSON_B, updatedBy: PERSON_B }),
+    baseEvent({ title: '회사 워크숍', categoryId: CAT.a, startDate: d(-8), endDate: d(-7) }),
+    baseEvent({ title: '동창 모임', categoryId: CAT.b, startDate: d(-16), startTime: '19:00', endTime: '22:00', createdBy: PERSON_B, updatedBy: PERSON_B }),
     baseEvent({ title: '전시회 데이트', startDate: d(-20), startTime: '15:00', endTime: '18:00' }),
     baseEvent({ title: '가평 캠핑', startDate: d(-45), endDate: d(-44), memo: '장작은 캠핑장에서 구매' }),
   ];
@@ -150,14 +153,14 @@ export function seed(today = todayKST()): DemoData {
     reactions,
   });
   const comments = [
-    c(brunch.id, WIFE, '11시에 성수역 3번 출구에서 봐요', 180),
-    c(brunch.id, HUSBAND, '좋아요, 예약해 둘게요', 150, [{ userId: WIFE, emoji: '❤️' }]),
-    c(walk.id, HUSBAND, '다음엔 한강까지 걸어가요', 3000),
-    c(trip.id, WIFE, '렌터카는 내가 예약할게요', 600, [{ userId: HUSBAND, emoji: '👍' }]),
+    c(brunch.id, PERSON_B, '11시에 성수역 3번 출구에서 봐요', 180),
+    c(brunch.id, PERSON_A, '좋아요, 예약해 둘게요', 150, [{ userId: PERSON_B, emoji: '❤️' }]),
+    c(walk.id, PERSON_A, '다음엔 한강까지 걸어가요', 3000),
+    c(trip.id, PERSON_B, '렌터카는 내가 예약할게요', 600, [{ userId: PERSON_A, emoji: '👍' }]),
   ];
   const memos: Memo[] = [
-    { id: newId(), title: '가고 싶은 곳', body: '양양 서피비치\n강릉 커피거리', createdBy: WIFE, createdAt: ago(4000), updatedAt: ago(30) },
-    { id: newId(), title: '사고 싶은 것', body: '로봇청소기 필터', createdBy: HUSBAND, createdAt: ago(5000), updatedAt: ago(5000) },
+    { id: newId(), title: '가고 싶은 곳', body: '양양 서피비치\n강릉 커피거리', createdBy: PERSON_B, createdAt: ago(4000), updatedAt: ago(30) },
+    { id: newId(), title: '사고 싶은 것', body: '로봇청소기 필터', createdBy: PERSON_A, createdAt: ago(5000), updatedAt: ago(5000) },
   ];
   const a = (kind: Activity['kind'], actorId: string, minutesAgo: number, target: CalEvent | Memo, detail = ''): Activity => ({
     id: newId(),
@@ -177,36 +180,36 @@ export function seed(today = todayKST()): DemoData {
       date: d(-1),
       body: '퇴근길에 첫눈 🌨️ 붕어빵 사 들고 걸어왔어요',
       photos: [ph(1, 1920, 2400), ph(2), ph(3, 1920, 2400)],
-      likes: [HUSBAND],
-      comments: [{ id: newId(), authorId: HUSBAND, body: '다음엔 같이 걸어요', createdAt: ago(300) }],
-      createdBy: WIFE,
+      likes: [PERSON_A],
+      comments: [{ id: newId(), authorId: PERSON_A, body: '다음엔 같이 걸어요', createdAt: ago(300) }],
+      createdBy: PERSON_B,
       createdAt: ago(400),
       updatedAt: ago(400),
     },
-    { id: newId(), date: d(-45), body: '가평 캠핑 🔥 장작 타는 소리 최고', photos: [ph(4), ph(5, 2400, 2400)], likes: [WIFE], comments: [], createdBy: HUSBAND, createdAt: ago(45 * 1440), updatedAt: ago(45 * 1440) },
+    { id: newId(), date: d(-45), body: '가평 캠핑 🔥 장작 타는 소리 최고', photos: [ph(4), ph(5, 2400, 2400)], likes: [PERSON_B], comments: [], createdBy: PERSON_A, createdAt: ago(45 * 1440), updatedAt: ago(45 * 1440) },
   ];
-  // 남편은 2시간 40분 전에 알림 탭을 봤다 — 그 뒤 아내가 한 일 3개가 새 알림으로 보인다
+  // 지우는 2시간 40분 전에 알림 탭을 봤다 — 그 뒤 하늘이 한 일 3개가 새 알림으로 보인다
   const activity: Activity[] = [
-    a('memo_updated', WIFE, 30, memos[0]),
-    a('event_created', WIFE, 90, friends),
-    a('reaction', WIFE, 140, brunch, '❤️ 좋아요, 예약해 둘게요'),
-    a('comment', HUSBAND, 150, brunch, '좋아요, 예약해 둘게요'),
-    a('comment', WIFE, 180, brunch, '11시에 성수역 3번 출구에서 봐요'),
-    a('event_created', WIFE, 200, brunch),
-    { id: newId(), kind: 'diary_created', actorId: WIFE, eventId: null, memoId: null, diaryId: diary[0].id, title: diary[0].body, detail: '', eventDate: diary[0].date, createdAt: ago(400) },
-    a('reaction', HUSBAND, 590, trip, '👍 렌터카는 내가 예약할게요'),
-    a('comment', WIFE, 600, trip, '렌터카는 내가 예약할게요'),
-    a('event_created', HUSBAND, 60 * 26, dinner),
-    a('checklist', HUSBAND, 60 * 30, trip, '1/3 완료'),
-    a('event_updated', HUSBAND, 60 * 50, trip),
+    a('memo_updated', PERSON_B, 30, memos[0]),
+    a('event_created', PERSON_B, 90, friends),
+    a('reaction', PERSON_B, 140, brunch, '❤️ 좋아요, 예약해 둘게요'),
+    a('comment', PERSON_A, 150, brunch, '좋아요, 예약해 둘게요'),
+    a('comment', PERSON_B, 180, brunch, '11시에 성수역 3번 출구에서 봐요'),
+    a('event_created', PERSON_B, 200, brunch),
+    { id: newId(), kind: 'diary_created', actorId: PERSON_B, eventId: null, memoId: null, diaryId: diary[0].id, title: diary[0].body, detail: '', eventDate: diary[0].date, createdAt: ago(400) },
+    a('reaction', PERSON_A, 590, trip, '👍 렌터카는 내가 예약할게요'),
+    a('comment', PERSON_B, 600, trip, '렌터카는 내가 예약할게요'),
+    a('event_created', PERSON_A, 60 * 26, dinner),
+    a('checklist', PERSON_A, 60 * 30, trip, '1/3 완료'),
+    a('event_updated', PERSON_A, 60 * 50, trip),
   ];
 
   return {
-    me: HUSBAND,
+    me: PERSON_A,
     members: [
       // 미리보기에서는 '출근'을 가려 둔 상태로 시작 — 카테고리 버튼에서 켜 볼 수 있다
-      { userId: HUSBAND, role: 'husband', name: '남편', prefs: { hidden: [CAT.work], seenAt: ago(160) } },
-      { userId: WIFE, role: 'wife', name: '아내', prefs: {} },
+      { userId: PERSON_A, role: 'a', name: '지우', prefs: { hidden: [CAT.work], seenAt: ago(160) } },
+      { userId: PERSON_B, role: 'b', name: '하늘', prefs: {} },
     ],
     categories,
     events: [brunch, walk, trip, recycle, grandma, met, firstTrip, dinner, friends, gym, work, ...past, ...todos],
@@ -251,7 +254,7 @@ export function resetDemo() {
 
 export function switchDemoUser(role: Role) {
   const data = load();
-  data.me = role === 'husband' ? HUSBAND : WIFE;
+  data.me = role === 'b' ? PERSON_B : PERSON_A;
   persist();
 }
 
@@ -348,10 +351,27 @@ export const localRepo: Repo = {
   async listMembers() {
     return load().members.map((m) => ({ ...m, prefs: { ...m.prefs } }));
   },
-  async takenRoles() {
-    return load().members.map((m) => m.role);
+  // 미리보기에는 커플 만들기·초대가 없다(예시 두 사람이 이미 들어와 있다)
+  coupleInfo() {
+    return { inviteCode: null, inviteExpiresAt: null, ended: null, full: null, multi: false, closed: false };
   },
-  async join() {},
+  async createCouple() {},
+  async joinCouple() {},
+  async newInviteCode() {
+    return { inviteCode: 'K7P2QX', inviteExpiresAt: null, ended: null, full: null, multi: false, closed: false };
+  },
+  async leaveCouple() {
+    resetDemo();
+  },
+  async restoreCouple() {
+    return true;
+  },
+  async exportData() {
+    return load();
+  },
+  async deleteAccount() {
+    resetDemo();
+  },
   async savePrefs(prefs) {
     const data = load();
     const m = data.members.find((x) => x.userId === data.me);

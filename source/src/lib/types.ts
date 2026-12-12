@@ -1,5 +1,7 @@
-export type Who = 'husband' | 'wife' | 'both';
-export type Role = 'husband' | 'wife';
+/** 서버 안의 자리 값: a(만든 사람) | b(들어온 사람). 예전 서버는 husband | wife. 화면에는 이름으로만 보인다. */
+export type Role = string;
+/** 카테고리가 누구 일정인지: both 또는 한 사람의 자리 값 */
+export type Who = 'both' | Role;
 export type Repeat = 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'lunar_yearly';
 export type CategoryKind = 'event' | 'todo';
 
@@ -126,7 +128,6 @@ export interface Member {
   prefs: MemberPrefs;
 }
 
-export const WHO_LABEL: Record<Who, string> = { husband: '남편', wife: '아내', both: '함께' };
 export const REPEAT_LABEL: Record<Repeat, string> = {
   none: '안 함',
   daily: '매일',
@@ -137,13 +138,42 @@ export const REPEAT_LABEL: Record<Repeat, string> = {
 };
 export const REACTIONS = ['❤️', '👍', '😂', '😮', '😢'];
 
-/** 처음 들어올 때 만들어 두는 카테고리 */
-export const DEFAULT_CATEGORIES: Array<Omit<Category, 'id'>> = [
-  { name: '함께', color: 'purple', owner: 'both', kind: 'event', notify: true, sort: 0 },
-  { name: '남편', color: 'blue', owner: 'husband', kind: 'event', notify: true, sort: 1 },
-  { name: '아내', color: 'pink', owner: 'wife', kind: 'event', notify: true, sort: 2 },
-  { name: '할 일', color: 'orange', owner: 'wife', kind: 'todo', notify: false, sort: 3 },
-];
+/** 서버의 두 자리 값 짝 */
+export const ROLE_PAIR: Record<string, string> = { a: 'b', b: 'a', husband: 'wife', wife: 'husband' };
+
+/** 카테고리 '누구 일정' 표시: 함께 / 나 / 상대 이름 */
+export function ownerLabel(owner: Who | null | undefined, me: Member | null, partner: Member | null): string {
+  if (!owner) return '';
+  if (owner === 'both') return '함께';
+  if (me && owner === me.role) return '나';
+  return partner?.name?.trim() || '짝';
+}
+
+/** 짝 해제 뒤 30일 동안 서버가 알려 주는 것 */
+export interface CoupleEnded {
+  coupleId: string;
+  endedAt: string;
+  purgeAt: string;
+  byMe: boolean;
+  /** 아직 되돌릴 수 있는지 */
+  restorable?: boolean;
+  /** 짝이 먼저 되돌려 기다리고 있는지(누르면 바로 다시 함께) */
+  partnerRestored?: boolean;
+}
+
+/** 지금 커플 상태 */
+export interface CoupleInfo {
+  /** 짝에게 보낼 초대 코드(짝이 다 찼거나 모르면 null) */
+  inviteCode: string | null;
+  inviteExpiresAt: string | null;
+  ended: CoupleEnded | null;
+  /** 지금 두 사람이 다 들어와 있는지. 예전 서버이거나 아직 못 물어봤으면 null(그때는 짝 줄이 있는지로 본다) */
+  full: boolean | null;
+  /** 서버가 초대 코드·짝 해제·계정 삭제를 아는지(여러 커플 서버). 예전 서버면 false 라 그 메뉴를 숨긴다. */
+  multi: boolean;
+  /** 예전 서버(캘린더 하나)에 이미 두 사람이 있어 더 들어갈 수 없는지 */
+  closed: boolean;
+}
 
 /** 알림 탭에 쌓이는 변경 기록 */
 export type ActivityKind =

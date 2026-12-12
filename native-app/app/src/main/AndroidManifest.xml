@@ -67,5 +67,15 @@
         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_calendar" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_color" android:resource="@color/ink" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="updates" />
+        <!-- 짝 해제 뒤 내려받은 데이터(JSON)를 공유 창으로 넘길 때 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

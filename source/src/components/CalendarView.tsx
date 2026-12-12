@@ -511,7 +511,7 @@ function EventRow({ o, day }: { o: Occurrence; day: string }) {
   );
 }
 
-/** 아내의 그날 할 일: 미리 알림 앱처럼 동그라미를 눌러 체크하고, 바로 아래 줄에 이어서 적는다 */
+/** 그날 할 일: 미리 알림 앱처럼 동그라미를 눌러 체크하고, 바로 아래 줄에 이어서 적는다 */
 function TodoCard({ date, lists }: { date: string; lists: CalEvent[] }) {
   const { todoCategory, canWriteTodo, saveEvent, addTodo, showToast, user, partner } = useStore();
   const [text, setText] = useState('');

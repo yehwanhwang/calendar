@@ -205,7 +205,7 @@ describe('Apps Script 서버 (Code.gs 를 그대로 돌림)', () => {
     const up = g.call({ fn: 'uploadPhoto', token: a, p: { full, thumb: jpeg(500), date: '2026-12-09' } });
     expect(up.ok).toBe(true);
     const files = [...g.drive.files.values()].filter((f) => f.meta.mimeType !== 'application/vnd.google-apps.folder');
-    expect(files.map((f) => f.meta.name)).toEqual([expect.stringMatching(/^2026-12-09_husband_\w+\.jpg$/), expect.stringMatching(/_s\.jpg$/)]);
+    expect(files.map((f) => f.meta.name)).toEqual([expect.stringMatching(/^2026-12-09_husband_[\w-]+\.jpg$/), expect.stringMatching(/_s\.jpg$/)]);
     expect(files[0].meta.parents).toEqual([g.props.get('PHOTO_FOLDER')]);
     expect(g.call({ fn: 'uploadPhoto', token: a, p: { full: 'aGVsbG8=', thumb: 'aGVsbG8=' } }).error).toBe('bad_input:photo');
     // 일기에 붙기 전 사진은 꺼낼 수 없다

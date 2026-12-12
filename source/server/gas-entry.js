@@ -204,6 +204,9 @@ function env() {
 
 const json = (obj) => ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 
+/** 새 서버로 옮긴 뒤에는 읽기만 된다(옮긴 뒤 들어온 저장이 사라지지 않게) */
+const READ_ONLY_OK = ['login', 'loginKakaoToken', 'logout', 'me', 'sync', 'photos'];
+
 export function doPost(e) {
   let body;
   try {
@@ -211,7 +214,82 @@ export function doPost(e) {
   } catch {
     return json({ ok: false, error: 'bad_request' });
   }
+  if (props().getProperty('MOVED_TO') && !READ_ONLY_OK.includes(body && body.fn)) return json({ ok: false, error: 'server_moved' });
   return json(createApp(env()).handle(body));
+}
+
+// ---- 새 서버(클라우드플레어)로 옮기기 ----
+// 스크립트 속성 NEW_SERVER_URL(새 서버 주소)과 MIGRATE_KEY(새 서버 비밀 값과 같은 값)를 넣고 migrateToCloudflare 를 실행한다.
+// 처음 실행: 이 서버를 읽기 전용으로 바꾸고 데이터를 옮긴다. 사진이 많으면 몇 번 더 실행하라고 알려 준다(다시 실행해도 안전).
+function moveRequest(path, body) {
+  const p = props();
+  const base = String(p.getProperty('NEW_SERVER_URL') || '').replace(/\/+$/, '');
+  const key = p.getProperty('MIGRATE_KEY');
+  if (!/^https:\/\//.test(base) || !key) throw new Error('스크립트 속성 NEW_SERVER_URL, MIGRATE_KEY 를 먼저 넣어 주세요.');
+  const r = UrlFetchApp.fetch(base + path, {
+    method: 'post',
+    contentType: 'text/plain;charset=utf-8',
+    headers: { 'X-Migrate-Key': key },
+    payload: JSON.stringify(body),
+    muteHttpExceptions: true,
+  });
+  let out = null;
+  try {
+    out = JSON.parse(r.getContentText());
+  } catch {
+    /* 아래 */
+  }
+  if (r.getResponseCode() !== 200 || !out || !out.ok) throw new Error(`새 서버 ${path} 실패 ${r.getResponseCode()} ${r.getContentText().slice(0, 200)}`);
+  return out.data;
+}
+
+export function migrateToCloudflare() {
+  const started = Date.now();
+  const p = props();
+  const store = sheetStore(SpreadsheetApp.getActiveSpreadsheet());
+  const lines = [];
+  if (!p.getProperty('MIGRATED_DATA')) {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(30000);
+    try {
+      p.setProperty('MOVED_TO', p.getProperty('NEW_SERVER_URL') || 'cloudflare');
+      const tables = {};
+      for (const t of TABLES) {
+        if (t === 'sessions') continue;
+        tables[t] = store.rows(t).filter((r) => !r.deleted && r.data).map((r) => ({ id: r.id, data: r.data }));
+      }
+      const sessions = store.rows('sessions').filter((r) => !r.deleted && r.data && Date.parse(r.data.expiresAt) > Date.now()).map((r) => ({ id: r.id, data: r.data }));
+      const vapid = { publicKey: p.getProperty('VAPID_PUBLIC_KEY'), privateKey: p.getProperty('VAPID_PRIVATE_KEY') };
+      const res = moveRequest('/admin/import', { rev: store.rev(), tables, sessions, vapid });
+      p.setProperty('MIGRATED_DATA', res.coupleId);
+      lines.push(`데이터를 옮겼어요: 일정 ${tables.events.length}개, 일기 ${tables.diary.length}개, 세션 ${sessions.length}개`);
+    } catch (e) {
+      p.deleteProperty('MOVED_TO');
+      throw e;
+    } finally {
+      lock.releaseLock();
+    }
+  }
+  // 사진: 일기와 프로필에 붙은 것
+  const ids = [];
+  for (const r of store.rows('diary')) if (!r.deleted && r.data) for (const x of r.data.photos || []) ids.push(x.f, x.t);
+  for (const r of store.rows('members')) if (!r.deleted && r.data && r.data.avatar) ids.push(r.data.avatar.f, r.data.avatar.t);
+  const todo = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    const have = new Set(moveRequest('/admin/photos/have', { ids: chunk }).have);
+    for (const id of chunk) if (!have.has(id)) todo.push(id);
+  }
+  let moved = 0;
+  while (todo.length && Date.now() - started < 4.5 * 60000) {
+    const batch = todo.splice(0, 4);
+    const photos = drivePhotos.read(batch);
+    moveRequest('/admin/photos', { photos });
+    moved += Object.keys(photos).length;
+  }
+  lines.push(todo.length ? `사진 ${moved}장 옮김, ${todo.length}장 남음 → migrateToCloudflare 를 한 번 더 실행해 주세요.` : `사진까지 다 옮겼어요(${ids.length}장). 끝!`);
+  console.log(lines.join('\n'));
+  return lines.join('\n');
 }
 
 export function doGet() {
@@ -239,7 +317,7 @@ export function setup() {
 }
 
 export function onOpen() {
-  SpreadsheetApp.getUi().createMenu('부부 캘린더').addItem('점검', 'check').addToUi();
+  SpreadsheetApp.getUi().createMenu('부부 캘린더').addItem('점검', 'check').addItem('새 서버로 옮기기', 'migrateToCloudflare').addToUi();
 }
 
 function fcmOk(json) {

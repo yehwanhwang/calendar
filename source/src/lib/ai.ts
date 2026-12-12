@@ -5,7 +5,7 @@ export const AI_CONSENT_TEXT =
   'AI 도우미를 켜면, 요청한 내용(붙여 넣은 문자·캡처 사진·일정 요약)이 답을 만들기 위해 Anthropic 의 Claude 로 보내져요. 보낸 내용은 답을 만드는 데만 쓰이고 학습에 쓰이지 않아요. 설정에서 언제든 끌 수 있어요.';
 
 export const AI_ERRORS: Record<string, string> = {
-  ai_not_configured: 'AI 도우미가 아직 준비되지 않았어요(서버에 키를 넣어야 해요).',
+  ai_not_configured: 'AI 도우미를 아직 쓸 수 없어요. 잠시 뒤에 다시 해 주세요.',
   ai_consent_required: 'AI 도우미를 먼저 켜 주세요.',
   ai_limit: '오늘 AI 도우미를 많이 써서 내일 다시 쓸 수 있어요.',
   ai_busy: 'AI 도우미가 바빠요. 잠시 뒤에 다시 해 주세요.',

@@ -1,6 +1,6 @@
 {
-  "name": "부부 캘린더",
-  "short_name": "부부 캘린더",
+  "name": "커플 캘린더",
+  "short_name": "커플 캘린더",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

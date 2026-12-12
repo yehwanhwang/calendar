@@ -254,7 +254,8 @@ describe('여러 커플 서버', () => {
     expect(sync.changes.categories[0].owner).toBe('a');
     expect(sync.changes.members.map((x) => x.role).sort()).toEqual(['a', 'b']);
     // 다시 해도 같은 커플
-    expect((await s.directory.importLegacy(legacy)).coupleId).toBe(res.coupleId);
+    await expect(s.directory.importLegacy(legacy)).rejects.toThrow('already_imported');
+    expect((await s.directory.importLegacy({ ...legacy, force: true })).coupleId).toBe(res.coupleId);
     // 짝도 카카오로 로그인하면 같은 커플
     const b = await s.login(2);
     expect((await s.call('me', b)).data.member).toMatchObject({ role: 'b' });
