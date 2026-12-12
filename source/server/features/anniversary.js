@@ -168,11 +168,14 @@ export function mergeLikes(pattern, profile) {
 }
 
 /** 기념일 앞뒤로 둘 다 쉬는 날(가까운 순, 최대 4개). 둘이 이미 함께 일정을 잡은 날은 뺀다. */
-export function nearOffDays(patterns, date, { events = [], categories = [] } = {}) {
+/** { a: 이름, b: 이름 } (옛 역할 husband/wife 도) */
+const seatNames = (members) => Object.fromEntries(members.map((m) => [m.role === 'husband' ? 'a' : m.role === 'wife' ? 'b' : m.role, m.name]));
+
+export function nearOffDays(patterns, date, { events = [], categories = [], names } = {}) {
   if (!patterns.a || !patterns.b) return [];
   const from = addDays(date, -NEAR);
   const to = addDays(date, NEAR);
-  const r = commonOffDays(patterns, from, to, { events, categories, holidays: holidaysBetween(from, to) });
+  const r = commonOffDays(patterns, from, to, { events, categories, holidays: holidaysBetween(from, to), names });
   return r.days
     .filter((d) => d.free !== 'planned')
     .map((d) => d.date)
@@ -246,7 +249,7 @@ export default (ctx) => {
     const profile = readProfile(ctx);
     const read = readPattern(evs, cats, t, item.date);
     const pattern = { ...read, likes: mergeLikes(read, profile), ideas: (profile?.ideas ?? []).slice(0, 3) };
-    const offDays = nearOffDays(inferPatterns(members, evs, cats, t, read, profile), item.date, { events: evs, categories: cats });
+    const offDays = nearOffDays(inferPatterns(members, evs, cats, t, read, profile), item.date, { events: evs, categories: cats, names: seatNames(members) });
     // 둘의 기록이 없으면 흔한 제안을 지어내지 않는다
     if (!pattern.likes.length) return { id: cacheId(item), offDays, basis: [], ideas: { plans: [], message: EMPTY_MESSAGE }, refreshes: prev?.refreshes ?? 0, createdAt: ctx.nowIso(), empty: true };
     const region = members.map((m) => m.prefs?.dateRegion).find((v) => v) ?? '';
