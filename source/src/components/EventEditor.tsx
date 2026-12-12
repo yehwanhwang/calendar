@@ -384,9 +384,8 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
               />
               {/* 자동 입력: 새 일정이고 아직 제목을 안 썼을 때만 제목 줄 오른쪽에 */}
               {isNew && !copied && !draft.title && (
-                <button type="button" className="ed-auto" onMouseDown={(e) => e.preventDefault()} onClick={() => setCapOpen(true)}>
-                  <Icon name="sparkle" size={16} />
-                  자동 입력
+                <button type="button" className="ed-auto" aria-label="자동 입력" title="자동 입력" onMouseDown={(e) => e.preventDefault()} onClick={() => setCapOpen(true)}>
+                  <Icon name="sparkle" size={20} />
                 </button>
               )}
             </div>

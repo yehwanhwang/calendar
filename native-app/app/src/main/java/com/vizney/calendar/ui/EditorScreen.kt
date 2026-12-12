@@ -160,14 +160,11 @@ fun EditorScreen(screen: Screen.Editor) {
                 )
                 // 자동 입력: 새 일정이고 아직 제목을 안 썼을 때만 제목 줄 오른쪽에
                 if (isNew && screen.copyOf == null && e.title.isEmpty()) {
-                    Row(
-                        Modifier.height(34.dp).clip(RoundedCornerShape(999.dp)).background(p.soft)
-                            .clickable(role = Role.Button) { capOpen = true }.padding(start = 10.dp, end = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(Ic.sparkle, null, tint = p.ink, modifier = Modifier.size(16.dp))
-                        Text("자동 입력", style = T.label, color = p.ink)
-                    }
+                    Box(
+                        Modifier.size(38.dp).clip(CircleShape).background(p.soft)
+                            .clickable(role = Role.Button, onClickLabel = "자동 입력") { capOpen = true },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Ic.sparkle, "자동 입력", tint = p.ink, modifier = Modifier.size(20.dp)) }
                 }
             }
             if (aiNote.isNotEmpty()) Text(aiNote, style = T.small, color = p.muted, modifier = Modifier.padding(bottom = 8.dp))
