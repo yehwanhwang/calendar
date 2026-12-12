@@ -222,6 +222,8 @@ fun SettingsScreen() {
     val s = snap ?: return
     val me = s.me
     var confirmLogout by remember { mutableStateOf(false) }
+    var hatchDialog by remember { mutableStateOf(false) }
+    val hatch by Repo.hatch.collectAsState()
     var avatarBusy by remember { mutableStateOf(false) }
     var avatarMenu by remember { mutableStateOf(false) }
     /** 고른 사진: 자르기 화면에 띄워 둔다 */
@@ -296,6 +298,7 @@ fun SettingsScreen() {
             Divider()
             SettingRow(Ic.heart, "둘 다 쉬는 날", "쉬는 날이 겹치는 날을 찾아 데이트를 제안해요") { Nav.push(Screen.FreeTime) }
             SettingRow(Ic.calendar, "내 쉬는 날", "요일마다 쉬는 날이나 교대 근무를 알려 주세요") { Nav.push(Screen.OffPattern) }
+            SettingRow(Ic.calendar, "달력에 쉬는 날 빗금", HATCH_MODES.firstOrNull { it.first == hatch }?.second ?: HATCH_MODES[0].second) { hatchDialog = true }
             Divider()
             SettingRow(Ic.bell, "앱 알림", "상대가 일정을 바꾸거나 댓글을 달면 알려 줘요") {
                 if (Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS) else { Push.register(); Repo.emitError("알림을 켰어요.") }
@@ -327,6 +330,29 @@ fun SettingsScreen() {
                     }
                 }) { Text("사진 빼기", style = T.label, color = p.red) }
             },
+        )
+    }
+    if (hatchDialog) {
+        AlertDialog(
+            onDismissRequest = { hatchDialog = false }, containerColor = p.bg,
+            title = { Text("달력에 쉬는 날 빗금", style = T.sans(18.sp, FontWeight.Bold)) },
+            text = {
+                Column {
+                    Text("진한 빗금은 둘 다 쉬는 날, 옅은 빗금은 한 사람만 쉬는 날이에요. 이 폰에만 적용돼요.", style = T.body, color = p.muted)
+                    Spacer(Modifier.height(8.dp))
+                    for ((key, label) in HATCH_MODES) {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.RadioButton) { Repo.setHatch(key); hatchDialog = false },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(Modifier.size(20.dp).clip(CircleShape).border(if (hatch == key) 6.dp else 1.5.dp, if (hatch == key) p.ink else p.faint, CircleShape))
+                            Text(label, style = T.body)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ hatchDialog = false }) { Text("닫기", style = T.label, color = p.ink) } },
         )
     }
     if (confirmLogout) {
@@ -474,3 +500,10 @@ fun SearchScreen() {
         }
     }
 }
+
+/** 달력 쉬는 날 빗금 보이기(Repo.hatch 값 → 설정 문구). 첫째가 기본값. */
+private val HATCH_MODES = listOf(
+    "all" to "한 사람만 쉬어도 보이기",
+    "both" to "둘 다 쉬는 날만",
+    "off" to "끄기",
+)

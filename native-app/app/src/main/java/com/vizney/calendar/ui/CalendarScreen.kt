@@ -59,6 +59,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -77,6 +81,7 @@ import com.vizney.calendar.domain.Holidays
 import com.vizney.calendar.domain.Labels
 import com.vizney.calendar.domain.Layout
 import com.vizney.calendar.domain.Occurrence
+import com.vizney.calendar.domain.OffDays
 import com.vizney.calendar.domain.Recurrence
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
@@ -125,6 +130,15 @@ fun CalendarScreen() {
     val calEvents = remember(visible, todoId) { visible.filter { it.categoryId != todoId || todoId == null } }
     val todoLists = remember(s) { s.visibleTodoLists }
     val anniversaries = remember(s.events, today) { Anniversaries.upcoming(s.events.values, today) }
+    // 쉬는 날 빗금: 가린 카테고리의 '휴무·출근' 일정도 판정에 넣는다
+    val hatch by Repo.hatch.collectAsState()
+    val off = remember(s.events, s.categories, s.members, hatch) {
+        OffInput(
+            events = s.events.values.filter { s.categories[it.categoryId]?.isTodo != true },
+            patterns = s.members.values.associate { OffDays.seat(it.role) to it.prefs.offPattern },
+            mode = hatch,
+        )
+    }
     var showFilter by remember { mutableStateOf(false) }
 
     val copying = Nav.copyFrom?.let { s.events[it] }
@@ -207,10 +221,10 @@ fun CalendarScreen() {
             val sheetH by animateDpAsState(if (Nav.sheetOpen) (full * 0.56f) else SHEET_PEEK, tween(240), label = "sheet")
             Column(Modifier.fillMaxSize()) {
                 HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1) { page ->
-                    MonthGrid(monthOf(page), calEvents, todoLists, s, today, ::openDay)
+                    MonthGrid(monthOf(page), calEvents, todoLists, s, today, off, ::openDay)
                 }
                 if (copying != null) CopyBar(copying) else
-                DaySheet(Nav.selected, today, calEvents, todoLists, s, Modifier.fillMaxWidth().height(sheetH))
+                DaySheet(Nav.selected, today, calEvents, todoLists, s, off, Modifier.fillMaxWidth().height(sheetH))
             }
         }
     }
@@ -230,6 +244,7 @@ private fun MonthGrid(
     todoLists: List<CalEvent>,
     s: Snapshot,
     today: String,
+    off: OffInput,
     onDay: (String, Boolean) -> Unit,
 ) {
     val p = LocalPalette.current
@@ -254,6 +269,7 @@ private fun MonthGrid(
         }
         m
     }
+    val offDays = remember(off, s.categories, start, end) { off.range(s, start, end) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val rowH = maxHeight / weeks
         // 막대 줄 수: 칸 높이에 맞춰. 모자라면 숫자 아래 점만 (시트를 펼쳤을 때)
@@ -283,12 +299,21 @@ private fun MonthGrid(
                             val isToday = date == today
                             val picked = Nav.copyFrom != null && date in Nav.copyPicks
                             val isSel = date == Nav.selected && Nav.copyFrom == null
+                            val od = offDays[date]
+                            // 진한 빗금 = 둘 다 쉬는 날, 옅은 빗금 = 한 사람만 쉬는 날
+                            val level = when {
+                                od == null -> 0
+                                od.both -> 2
+                                off.mode == "all" -> 1
+                                else -> 0
+                            }
                             Box(
                                 Modifier.weight(1f).fillMaxSize()
                                     .background(if (isSel && !isToday) p.soft else androidx.compose.ui.graphics.Color.Transparent)
+                                    .then(if (level > 0) Modifier.hatch(p.ink.copy(alpha = (if (level == 2) 0.15f else 0.07f) * (if (inMonth) 1f else 0.5f))) else Modifier)
                                     .then(if (picked) Modifier.padding(1.dp).border(2.dp, p.ink, RoundedCornerShape(6.dp)) else Modifier)
                                     .clickable(role = Role.Button) { onDay(date, has) }
-                                    .semantics { contentDescription = Dates.formatDay(date) + if (has) ", 일정 있음" else "" },
+                                    .semantics { contentDescription = Dates.formatDay(date) + (if (has) ", 일정 있음" else "") + offLabel(od, s)?.let { ", $it" }.orEmpty() },
                             ) {
                                 Box(
                                     Modifier.align(Alignment.TopCenter).padding(top = 3.dp).size(24.dp).clip(CircleShape)
@@ -394,8 +419,9 @@ private fun CopyBar(src: CalEvent) {
 }
 
 @Composable
-private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, todoLists: List<CalEvent>, s: Snapshot, modifier: Modifier) {
+private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, todoLists: List<CalEvent>, s: Snapshot, off: OffInput, modifier: Modifier) {
     val p = LocalPalette.current
+    val offText = remember(off, s.categories, s.members, date) { offLabel(off.range(s, date, date)[date], s) }
     val occs = remember(calEvents, date) { Recurrence.onDay(Recurrence.expandAll(calEvents, date, date), date) }
     val lists = todoLists.filter { it.startDate == date }
     // 완료한 할 일은 아래로 (안에서는 넣은 순서 그대로)
@@ -449,6 +475,10 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
                     modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(p.ink).padding(horizontal = 7.dp, vertical = 1.dp),
                 )
                 if (holiday != null) Text(holiday, style = T.sans(12.sp, FontWeight.Medium), color = p.red, maxLines = 1)
+                if (offText != null) Text(
+                    offText, style = T.sans(11.sp, FontWeight.Bold), maxLines = 1,
+                    modifier = Modifier.border(1.dp, p.ink, RoundedCornerShape(999.dp)).padding(horizontal = 7.dp, vertical = 1.dp),
+                )
                 Text(
                     if (open) "" else summary, style = T.sans(13.sp), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(start = 4.dp),
@@ -609,6 +639,34 @@ private fun CategoryFilter(s: Snapshot) {
                 },
                 colors = SwitchDefaults.colors(checkedTrackColor = p.ink, checkedThumbColor = p.onInk, uncheckedTrackColor = p.soft, uncheckedBorderColor = p.faint, uncheckedThumbColor = p.faint),
             )
+        }
+    }
+}
+
+/** 쉬는 날 빗금에 쓰는 것: 할 일을 뺀 일정, 자리(a/b)별 내 쉬는 날 패턴, 보일 범위(all | both | off) */
+private data class OffInput(val events: List<CalEvent>, val patterns: Map<String, com.vizney.calendar.data.OffPattern?>, val mode: String) {
+    fun range(s: Snapshot, from: String, to: String): Map<String, OffDays.Day> =
+        if (mode == "off") emptyMap() else OffDays.range(Recurrence.expandAll(events, from, to), s.categories, patterns, from, to)
+}
+
+/** 그날 누가 쉬는지 한 마디(아래 시트·읽어 주기) */
+private fun offLabel(d: OffDays.Day?, s: Snapshot): String? {
+    if (d == null || !d.any) return null
+    if (d.both) return "둘 다 쉬어요"
+    val mine = OffDays.seat(s.me?.role)
+    val meOff = if (mine == "a") d.a else d.b
+    return if (meOff) "나 쉬는 날" else "${s.partner?.name?.ifBlank { null } ?: "짝"} 쉬는 날"
+}
+
+/** 칸 바탕 빗금(45도, 3dp 굵기, 8dp 간격) */
+private fun Modifier.hatch(color: Color): Modifier = drawBehind {
+    val gap = 8.dp.toPx()
+    val w = 3.dp.toPx()
+    clipRect {
+        var x = -size.height
+        while (x < size.width) {
+            drawLine(color, Offset(x, size.height), Offset(x + size.height, 0f), strokeWidth = w)
+            x += gap
         }
     }
 }

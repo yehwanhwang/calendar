@@ -124,8 +124,17 @@ object Repo {
         private set
     val myId: String? get() = session?.userId
 
+    /** 달력 쉬는 날 빗금: all(한 사람만 쉬어도) | both(둘 다 쉬는 날만) | off. 이 폰에만 둔다. */
+    private val _hatch = MutableStateFlow("all")
+    val hatch: StateFlow<String> = _hatch
+    fun setHatch(v: String) {
+        _hatch.value = v
+        prefs.edit().putString("hatch", v).apply()
+    }
+
     fun init(context: Context) {
         prefs = context.getSharedPreferences("couple", Context.MODE_PRIVATE)
+        _hatch.value = prefs.getString("hatch", "all") ?: "all"
         cacheFile = File(context.filesDir, "cache.json")
         session = prefs.getString("session", null)?.let { runCatching { json.decodeFromString(Session.serializer(), it) }.getOrNull() }
         Photos.init(context)

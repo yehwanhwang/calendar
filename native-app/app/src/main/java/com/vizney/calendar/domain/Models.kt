@@ -110,6 +110,8 @@ data class MemberPrefs(
     /** 둘의 쉬는 날: 데이트 제안에 쓰는 사는 곳, 주간 알림(서버 setOffPattern 이 저장, savePrefs 는 건드리지 않음) */
     val dateRegion: String? = null,
     val weeklyNudge: Boolean = true,
+    /** 내 쉬는 날 패턴(서버 setOffPattern 이 저장). 달력 쉬는 날 빗금에 쓴다. */
+    val offPattern: com.vizney.calendar.data.OffPattern? = null,
 )
 
 @Serializable
