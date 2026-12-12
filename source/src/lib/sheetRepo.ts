@@ -587,19 +587,20 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     void send([`events:${id}`, ...comments.map((c) => `comments:${c.id}`)], 'deleteEvent', { id });
   },
   async importBundle(b: ImportBundle) {
-    let events = 0;
-    let comments = 0;
-    let skipped = 0;
+    const sum = { events: 0, comments: 0, skipped: 0, updated: 0, removed: 0 };
+    const add = (r: Partial<typeof sum>) => {
+      for (const k of Object.keys(sum) as Array<keyof typeof sum>) sum[k] += r[k] ?? 0;
+    };
+    // 지울 것은 먼저 따로 보낸다(일정이 하나도 없어도)
+    const drop = b.sync ? (b.drop ?? []) : [];
+    for (let i = 0; i < drop.length; i += 1500) add(await rpc<Partial<typeof sum>>('importBundle', { events: [], comments: [], sync: true, drop: drop.slice(i, i + 1500) }));
     for (let i = 0; i < b.events.length; i += 300) {
       const part = b.events.slice(i, i + 300);
       const ids = new Set(part.map((e) => e.id));
-      const r = await rpc<{ events: number; comments: number; skipped: number }>('importBundle', { events: part, comments: b.comments.filter((c) => ids.has(c.eventId)) });
-      events += r.events;
-      comments += r.comments;
-      skipped += r.skipped;
+      add(await rpc<Partial<typeof sum>>('importBundle', { events: part, comments: b.comments.filter((c) => ids.has(c.eventId)), ...(b.sync ? { sync: true } : {}) }));
     }
     await pull();
-    return { events, comments, skipped };
+    return sum;
   },
 
   async listComments(eventId) {

@@ -32,7 +32,7 @@ const BAR_TOP = 31;
 const BAR_H = 17;
 
 export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCursor: (c: CalCursor) => void }) {
-  const { events, holidays, ensureHolidays, catOf, hidden, todoCategory, canWriteTodo } = useStore();
+  const { events, holidays, ensureHolidays, catOf, hidden, todoCategory, canWriteTodo, me, partner } = useStore();
   const [showCats, setShowCats] = useState(false);
   const [open, setOpenState] = useState(sheetWasOpen);
   const setOpen = (v: boolean) => {
@@ -45,6 +45,14 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
     return () => void openListeners.delete(setOpenState);
   }, []);
   const today = todayKST();
+
+  // 날짜 찍기(출근일 등): 나는 ╱, 짝은 ╲ 빗금. 찍는 것은 앱에서 한다
+  const myMarks = me?.prefs.marks;
+  const theirMarks = partner?.prefs.marks;
+  const mineSet = useMemo(() => new Set(myMarks?.dates ?? []), [myMarks]);
+  const theirSet = useMemo(() => new Set(theirMarks?.dates ?? []), [theirMarks]);
+  const markLabel = (date: string) =>
+    [mineSet.has(date) ? `나 ${myMarks?.name || '출근'}` : '', theirSet.has(date) ? `${partner?.name || '짝'} ${theirMarks?.name || '출근'}` : ''].filter(Boolean).join(' · ');
 
   const first = ymd(cursor.y, cursor.m, 1);
   const last = ymd(cursor.y, cursor.m, daysInMonth(cursor.y, cursor.m));
@@ -195,10 +203,13 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
                   date === cursor.selected ? 'selected' : '',
                   date === today ? 'today' : '',
                   dayHol || c === 0 ? 'red' : c === 6 ? 'sat' : '',
+                  mineSet.has(date) ? 'mark-me' : '',
+                  theirSet.has(date) ? 'mark-partner' : '',
                 ].join(' ');
                 const label = [
                   formatDay(date),
                   dayHol?.join(', '),
+                  markLabel(date),
                   count ? `일정 ${count}개` : '',
                   items.length ? (left ? `할 일 ${left}개 남음` : '할 일 다 함') : '',
                 ]
@@ -263,6 +274,7 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
         date={cursor.selected}
         withYear={cursor.selected.slice(0, 4) !== today.slice(0, 4)}
         hol={holidays[cursor.selected]}
+        mark={markLabel(cursor.selected)}
         occs={dayOccs}
         todos={selectedTodos}
         showTodoCard={showTodoCard}
@@ -283,6 +295,7 @@ function DaySheet({
   date,
   withYear,
   hol,
+  mark,
   occs,
   todos,
   showTodoCard,
@@ -292,6 +305,8 @@ function DaySheet({
   date: string;
   withYear: boolean;
   hol?: string[];
+  /** 찍은 날 한 마디: '나 출근 · 하늘 학원' */
+  mark?: string;
   occs: Occurrence[];
   todos: CalEvent[];
   showTodoCard: boolean;
@@ -370,6 +385,7 @@ function DaySheet({
             <span className="grip-date">
               {formatDay(date, withYear)}
               {hol && <span className="hol">{hol.join(' · ')}</span>}
+              {mark && <span className="mark">{mark}</span>}
             </span>
             <span className="grip-sum">
               {countText && <b>{countText}</b>}

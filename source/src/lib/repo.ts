@@ -11,6 +11,20 @@ export interface AuthUser {
 export interface ImportBundle {
   events: CalEvent[];
   comments: Array<Pick<Comment, 'id' | 'eventId' | 'authorName' | 'body' | 'createdAt'>>;
+  /** 같은 파일을 다시 가져올 때: 전에 넣고 손대지 않은 일정의 카테고리를 이번 것으로 고치고, drop 의 일정은 지운다 */
+  sync?: boolean;
+  /** 이번에는 넣지 않기로 한 일정의 sourceUid */
+  drop?: string[];
+}
+
+export interface ImportResult {
+  events: number;
+  comments: number;
+  skipped: number;
+  /** 카테고리를 고친 수 */
+  updated: number;
+  /** 지운 수 */
+  removed: number;
 }
 
 /** 데모(이 기기에만 저장)와 서버(두 사람이 함께)가 같은 모양으로 동작한다 */
@@ -52,7 +66,7 @@ export interface Repo {
   listEvents(): Promise<CalEvent[]>;
   saveEvent(e: CalEvent): Promise<CalEvent>;
   deleteEvent(id: string): Promise<void>;
-  importBundle(b: ImportBundle): Promise<{ events: number; comments: number; skipped: number }>;
+  importBundle(b: ImportBundle): Promise<ImportResult>;
 
   // 일정 방 대화
   listComments(eventId: string): Promise<Comment[]>;

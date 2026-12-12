@@ -547,14 +547,37 @@ export function createCoupleApp(env) {
         const events = Array.isArray(p.events) ? p.events : fail('bad_input:events');
         const comments = Array.isArray(p.comments) ? p.comments : [];
         if (events.length > 500 || comments.length > 3000) fail('bad_input:too_many');
-        const known = new Set(live('events').map((r) => r.data.sourceUid).filter(Boolean));
+        // sync: 같은 파일을 다시 가져올 때 바뀐 규칙에 맞춘다. 가져온 뒤 손대지 않은 일정만(만든 때 = 고친 때)
+        //   이미 있는 일정은 카테고리를 파일대로 고치고, drop 에 적힌 sourceUid 의 일정은 지운다. 알림·기록은 남기지 않는다.
+        const sync = p.sync === true;
+        const drop = Array.isArray(p.drop) ? p.drop : [];
+        if (drop.length > 2000 || drop.some((u) => !isStr(u, 300))) fail('bad_input:drop');
+        const bySource = new Map(live('events').filter((r) => r.data.sourceUid).map((r) => [r.data.sourceUid, r.data]));
+        const untouched = (e) => e.createdAt === e.updatedAt;
+        let removed = 0;
+        let updated = 0;
+        if (sync) {
+          for (const uid of drop) {
+            const old = bySource.get(uid);
+            if (!old || !untouched(old)) continue;
+            store.remove('events', old.id);
+            for (const c of live('comments')) if (c.data.eventId === old.id) store.remove('comments', c.id);
+            bySource.delete(uid);
+            removed++;
+          }
+        }
+        const known = new Set(bySource.keys());
         const added = new Set();
         let skipped = 0;
         const now = nowIso();
         for (const raw of events) {
           const e = cleanEvent(raw);
           if (e.sourceUid && known.has(e.sourceUid)) {
-            skipped++;
+            const old = bySource.get(e.sourceUid);
+            if (sync && old && untouched(old) && old.categoryId !== e.categoryId) {
+              store.put('events', old.id, { ...old, categoryId: e.categoryId }, `${old.startDate} ${old.title}`);
+              updated++;
+            } else skipped++;
             continue;
           }
           if (data('events', e.id)) {
@@ -577,7 +600,7 @@ export function createCoupleApp(env) {
           );
           nComments++;
         }
-        return { events: added.size, comments: nComments, skipped };
+        return { events: added.size, comments: nComments, skipped, updated, removed };
       }),
   };
 

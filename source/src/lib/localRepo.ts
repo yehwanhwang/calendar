@@ -428,16 +428,32 @@ export const localRepo: Repo = {
   },
   async importBundle(b: ImportBundle) {
     const data = load();
-    const known = new Set(data.events.map((e) => e.sourceUid).filter(Boolean));
+    const untouched = (e: CalEvent) => e.createdAt === e.updatedAt;
+    let removed = 0;
+    let updated = 0;
+    if (b.sync) {
+      const drop = new Set(b.drop ?? []);
+      const gone = new Set(data.events.filter((e) => e.sourceUid && drop.has(e.sourceUid) && untouched(e)).map((e) => e.id));
+      data.events = data.events.filter((e) => !gone.has(e.id));
+      data.comments = data.comments.filter((c) => !gone.has(c.eventId));
+      removed = gone.size;
+    }
+    const bySource = new Map(data.events.filter((e) => e.sourceUid).map((e) => [e.sourceUid, e]));
     let events = 0;
     let skipped = 0;
     const kept = new Set<string>();
     for (const e of b.events) {
-      if (e.sourceUid && known.has(e.sourceUid)) {
-        skipped++;
+      const old = e.sourceUid ? bySource.get(e.sourceUid) : undefined;
+      if (old) {
+        if (b.sync && untouched(old) && old.categoryId !== e.categoryId) {
+          old.categoryId = e.categoryId;
+          updated++;
+        } else skipped++;
         continue;
       }
-      data.events.push({ ...e, createdBy: data.me, updatedBy: data.me });
+      const row = { ...e, createdBy: data.me, updatedBy: data.me };
+      data.events.push(row);
+      if (e.sourceUid) bySource.set(e.sourceUid, row);
       kept.add(e.id);
       events++;
     }
@@ -448,7 +464,7 @@ export const localRepo: Repo = {
       comments++;
     }
     changed('events');
-    return { events, comments, skipped };
+    return { events, comments, skipped, updated, removed };
   },
 
   async listComments(eventId) {
