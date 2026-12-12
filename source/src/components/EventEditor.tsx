@@ -111,7 +111,7 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
   const [error, setError] = useState('');
   const [titleFocus, setTitleFocus] = useState(false);
   const [initial] = useState(() => JSON.stringify(draft));
-  // 캡처·문자로 채우기 (새 일정에서만). /new?capture=1 이면 바로 연다
+  // 자동 입력: 문자·캡처를 AI 로 읽어 채운다 (새 일정에서만). /new?capture=1 이면 바로 연다
   const [capOpen, setCapOpen] = useState(() => isNew && !copied && query.get('capture') === '1');
   const [aiNote, setAiNote] = useState('');
   const fillFromDraft = (d: EventDraft, note: string) => {
@@ -131,7 +131,7 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
       }),
     );
     if (d.startTime) setLastTimes({ start: d.startTime, end: d.endTime ?? plusHour(d.startTime) });
-    setAiNote(note ? `AI 가 채웠어요. ${note}` : 'AI 가 채웠어요. 맞는지 확인하고 저장해 주세요.');
+    setAiNote(note ? `자동으로 채웠어요. ${note}` : '자동으로 채웠어요. 확인하고 저장해 주세요.');
   };
   const memoRef = useAutoGrow(draft.memo);
   // 고른 카테고리가 옆으로 가려져 있으면 보이게 밀어 둔다
@@ -362,31 +362,34 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
 
       <div className="ed-body">
         {copied && <p className="ed-copy-note">복사한 일정이에요. 날짜를 바꾸고 저장해 주세요.</p>}
-        {isNew && !copied && !isTodo && (
-          <button type="button" className="ed-capture" onClick={() => setCapOpen(true)}>
-            캡처·문자로 채우기
-          </button>
-        )}
-        {aiNote && <p className="ed-copy-note">{aiNote}</p>}
         {/* 제목: 크게, 맨 위 */}
         {isTodo ? (
           <p className="ed-title todo">{cat.name}</p>
         ) : (
           <div className="ed-title-wrap">
-            <input
-              className="ed-title title-input"
-              placeholder="제목"
-              aria-label="제목"
-              value={draft.title}
-              autoFocus={isNew && !draft.title}
-              enterKeyHint="done"
-              onFocus={() => setTitleFocus(true)}
-              onBlur={() => window.setTimeout(() => setTitleFocus(false), 150)}
-              onChange={(e) => set({ title: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) e.currentTarget.blur();
-              }}
-            />
+            <div className="ed-title-line">
+              <input
+                className="ed-title title-input"
+                placeholder="제목"
+                aria-label="제목"
+                value={draft.title}
+                autoFocus={isNew && !draft.title}
+                enterKeyHint="done"
+                onFocus={() => setTitleFocus(true)}
+                onBlur={() => window.setTimeout(() => setTitleFocus(false), 150)}
+                onChange={(e) => set({ title: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) e.currentTarget.blur();
+                }}
+              />
+              {/* 자동 입력: 새 일정이고 아직 제목을 안 썼을 때만 제목 줄 오른쪽에 */}
+              {isNew && !copied && !draft.title && (
+                <button type="button" className="ed-auto" aria-label="자동 입력" title="자동 입력" onMouseDown={(e) => e.preventDefault()} onClick={() => setCapOpen(true)}>
+                  <Icon name="sparkle" size={20} />
+                </button>
+              )}
+            </div>
+            {aiNote && <p className="ed-auto-note">{aiNote}</p>}
             {titleFocus && suggestions.length > 0 && (
               <div className="suggest" role="listbox" aria-label="지난 일정 제목">
                 {suggestions.map((s) => (
