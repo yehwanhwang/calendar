@@ -116,11 +116,6 @@ data class MemberPrefs(
     /** 둘의 쉬는 날: 데이트 제안에 쓰는 사는 곳, 주간 알림(서버 setOffPattern 이 저장, savePrefs 는 건드리지 않음) */
     val dateRegion: String? = null,
     val weeklyNudge: Boolean = true,
-    /** 기념일 미리 알림: 며칠 전에(0 = 당일). null 이면 [14, 7, 1, 0] */
-    val annRemind: List<Int>? = null,
-    /** 기념일 아이디어용 동네·선물 예산 */
-    val area: String? = null,
-    val giftBudget: String? = null,
     /** AI 도우미에 동의한 때(ISO). 없으면 꺼짐 */
     val aiConsent: String? = null,
 )

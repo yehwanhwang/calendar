@@ -106,11 +106,20 @@ data class Anniversary(
 }
 
 object Anniversaries {
-    val DEFAULT_REMIND = listOf(14, 7, 1, 0)
-    val REMIND_CHOICES = listOf(30, 14, 7, 3, 1, 0)
-    val BUDGETS = listOf("5만원 이하", "5~10만원", "10~30만원", "30만원 이상")
+    private val DAYCOUNT = Regex("""(\d{3,4})\s*일(?!정)""")
 
-    fun countsDays(e: CalEvent) = e.countDays ?: (e.annKind == "dating")
+    /** '100일', '200일 기념' 처럼 날 세기를 챙긴 일정 제목 */
+    fun isDayCountTitle(title: String) = DAYCOUNT.find(title)?.groupValues?.get(1)?.toIntOrNull()?.let { it % 100 == 0 } ?: false
+
+    /** 날 세기를 챙겨 온 커플인지(지난 일정에 '100일' 같은 제목), 결혼기념일이 있는지 */
+    data class DayCountContext(val celebrates: Boolean, val married: Boolean)
+    fun context(events: Collection<CalEvent>) = DayCountContext(
+        celebrates = events.any { isDayCountTitle(it.title) },
+        married = events.any { it.isAnniversary && it.annKind == "wedding" },
+    )
+
+    /** 직접 켜고 끈 값이 먼저, 아니면 사귄 날이면서 날 세기를 챙겨 왔고 결혼 전일 때만 (웹·서버와 같은 규칙) */
+    fun countsDays(e: CalEvent, ctx: DayCountContext) = e.countDays ?: (e.annKind == "dating" && ctx.celebrates && !ctx.married)
 
     /** 사귄 날을 1일로 센다(한국식) */
     fun dayNumber(e: CalEvent, date: String): Long = Dates.diffDays(date, e.startDate) + 1
@@ -133,6 +142,7 @@ object Anniversaries {
     fun upcoming(events: Collection<CalEvent>, today: String, withinDays: Long = 366): List<Anniversary> {
         val out = ArrayList<Anniversary>()
         val to = Dates.addDays(today, withinDays)
+        val ctx = context(events)
         for (e in events) {
             if (!e.isAnniversary) continue
             Recurrence.next(e, today, withinDays)?.let { o ->
@@ -142,7 +152,7 @@ object Anniversaries {
                     out += Anniversary(e, o.date, maxOf(0L, dday), y, 0, yearlyLabel(e, y))
                 }
             }
-            if (countsDays(e)) {
+            if (countsDays(e, ctx)) {
                 val first = maxOf(1L, dayNumber(e, today))
                 val last = dayNumber(e, to)
                 var n = ((first + 99) / 100) * 100

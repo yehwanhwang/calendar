@@ -26,9 +26,9 @@ sealed interface Screen {
     /** 둘 다 쉬는 날 목록·물어보기, 내 쉬는 날 설정 */
     data object FreeTime : Screen
     data object OffPattern : Screen
-    /** 다가오는 기념일 목록·알림 설정 */
+    /** 다가오는 기념일 목록 */
     data object Anniversaries : Screen
-    /** 기념일 한 회차: D-day, 선물·장소 아이디어 */
+    /** 기념일 한 회차: D-day, 둘의 패턴에 맞춘 일정 제안 */
     data class AnniversaryDetail(val eventId: String, val date: String) : Screen
 }
 

@@ -18,16 +18,35 @@ export interface AnniversaryInfo {
   key: string;
 }
 
-export const DEFAULT_REMIND = [14, 7, 1, 0];
-export const REMIND_CHOICES = [30, 14, 7, 3, 1, 0];
+/** 알림: 2주 전(일정 제안)과 당일(축하) 두 번만 */
+export const REMIND = [14, 0];
 
 export function annKind(e: CalEvent): AnnKind {
   return e.annKind ?? 'other';
 }
 
-/** 날을 세는 기념일인가 (사귄 날은 따로 끄지 않으면 센다) */
-export function countsDays(e: CalEvent): boolean {
-  return e.countDays ?? annKind(e) === 'dating';
+/** '100일', '200일 기념', '1000일' 처럼 날 세기를 챙긴 일정 제목 */
+const DAYCOUNT = /(\d{3,4})\s*일(?!정)/;
+export function isDayCountTitle(title: string): boolean {
+  const m = DAYCOUNT.exec(title);
+  return !!m && Number(m[1]) % 100 === 0;
+}
+
+/**
+ * 두 사람이 날 세기(100일·200일…)를 챙기는 커플인지: 지난 일정에 '100일' 같은 제목이 있으면.
+ * 결혼기념일이 있으면 사귄 날은 세지 않는다(결혼하면 결혼기념일을 챙기니까).
+ */
+export function dayCountContext(events: CalEvent[]): { celebrates: boolean; married: boolean } {
+  return {
+    celebrates: events.some((e) => isDayCountTitle(e.title)),
+    married: events.some((e) => e.isAnniversary && e.annKind === 'wedding'),
+  };
+}
+
+/** 날을 세는 기념일인가. 직접 켜고 끈 값이 먼저, 아니면 사귄 날이면서 두 사람이 날 세기를 챙겨 왔고 결혼 전일 때만 */
+export function countsDays(e: CalEvent, ctx: { celebrates: boolean; married: boolean } = { celebrates: false, married: false }): boolean {
+  if (e.countDays === true || e.countDays === false) return e.countDays;
+  return annKind(e) === 'dating' && ctx.celebrates && !ctx.married;
 }
 
 export function yearsAt(event: CalEvent, date: string): number {
@@ -80,6 +99,7 @@ export function milestonesBetween(e: CalEvent, from: string, to: string): Array<
 export function upcomingAnniversaries(events: CalEvent[], today: string, withinDays = 366): AnniversaryInfo[] {
   const out: AnniversaryInfo[] = [];
   const to = addDays(today, withinDays);
+  const ctx = dayCountContext(events);
   for (const e of events) {
     if (!e.isAnniversary) continue;
     const kind = annKind(e);
@@ -91,7 +111,7 @@ export function upcomingAnniversaries(events: CalEvent[], today: string, withinD
         out.push({ event: e, date: o.date, dday: Math.max(0, dday), years, days: 0, kind, label: yearlyLabel(e, years), key: `${e.id}:${o.date}` });
       }
     }
-    if (countsDays(e)) {
+    if (countsDays(e, ctx)) {
       for (const m of milestonesBetween(e, today, to)) {
         // 매년 회차와 같은 날이면 하나만 (1000일이 주년과 겹치는 일은 거의 없지만)
         if (out.some((x) => x.event.id === e.id && x.date === m.date)) continue;
@@ -102,17 +122,26 @@ export function upcomingAnniversaries(events: CalEvent[], today: string, withinD
   return out.sort((a, b) => a.dday - b.dday || a.label.localeCompare(b.label));
 }
 
-/** 오늘 알려야 할 기념일: dday 가 remind 안에 있는 것 */
-export function dueReminders(events: CalEvent[], today: string, remind: number[] = DEFAULT_REMIND): AnniversaryInfo[] {
-  const max = Math.max(0, ...remind);
-  return upcomingAnniversaries(events, today, max).filter((a) => remind.includes(a.dday));
+/** 오늘 알려야 할 기념일: 2주 전과 당일 */
+export function dueReminders(events: CalEvent[], today: string): AnniversaryInfo[] {
+  return upcomingAnniversaries(events, today, Math.max(...REMIND)).filter((a) => REMIND.includes(a.dday));
 }
 
-export function reminderText(a: AnniversaryInfo, ideas?: { gifts?: Array<{ name: string }> } | null): { title: string; body: string } {
-  const when = a.dday === 0 ? '오늘이에요' : a.dday === 1 ? '내일이에요' : `${a.dday}일 남았어요`;
-  const [, m, d] = a.date.split('-').map(Number);
-  const gift = ideas?.gifts?.[0]?.name;
-  const head = a.dday === 0 ? '오늘 하루 둘이 즐겁게 보내요.' : `${m}월 ${d}일이에요.`;
-  const body = gift ? `${head} 선물 아이디어: ${gift} 외 더 보기` : `${head} 선물·장소 아이디어를 앱에서 볼 수 있어요.`;
-  return { title: `${a.label} ${when}`, body };
+const dayText = (d: string) => {
+  const { m, d: dd } = parts(d);
+  return `${m}월 ${dd}일(${'일월화수목금토'[new Date(Date.UTC(parts(d).y, m - 1, dd)).getUTCDay()]})`;
+};
+
+/** 알림 문구. 2주 전에는 일정 제안 하나를, 당일에는 가벼운 축하만 */
+export function reminderText(a: AnniversaryInfo, plan?: { date?: string; title?: string } | null): { title: string; body: string } {
+  if (a.dday === 0) {
+    const body = a.kind === 'birthday' ? '생일 축하해요! 오늘 하루 즐겁게 보내요.' : '축하해요! 둘이 좋은 하루 보내요.';
+    return { title: `오늘은 ${a.label}이에요`, body };
+  }
+  const head = `${a.label}까지 ${a.dday === 14 ? '2주' : `${a.dday}일`} 남았어요`;
+  const body =
+    plan?.title && plan.date && /^\d{4}-\d{2}-\d{2}$/.test(plan.date)
+      ? `이런 일정은 어때요? ${dayText(plan.date)} ${plan.title}`
+      : `${dayText(a.date)}이에요. 앱에서 일정 제안을 볼 수 있어요.`;
+  return { title: head, body };
 }

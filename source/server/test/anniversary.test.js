@@ -2,8 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import crypto from 'node:crypto';
 import { memoryService } from '../memory-service.js';
-import { dueReminders, isMilestone, upcomingAnniversaries } from '../../src/lib/anniversary.ts';
-import { nearOffDays, ideasPrompt } from '../features/anniversary.js';
+import { dueReminders, isDayCountTitle, isMilestone, reminderText, upcomingAnniversaries } from '../../src/lib/anniversary.ts';
+import { addDays } from '../../src/lib/dates.ts';
+import { ideasPrompt, inferPatterns, nearOffDays, readPattern } from '../features/anniversary.js';
 
 const aiCalls = [];
 
@@ -28,46 +29,75 @@ const base = {
   sourceUid: null,
 };
 
+const both = { id: 'cat-both', name: '함께', owner: 'both', kind: 'event' };
+const mine = { id: 'cat-a', name: '나', owner: 'a', kind: 'event' };
+const evAt = (id, title, date, over = {}) => ({ ...base, id, title, startDate: date, endDate: date, repeat: 'none', isAnniversary: false, annKind: null, categoryId: 'cat-both', ...over });
+/** 2026년 월요일마다 둘이 산에 간 기록(12번) + 각자 헬스 */
+const hikes = Array.from({ length: 12 }, (_, i) => evAt(`h${i}`, i % 3 ? '북한산 등산' : '관악산 등산 (2차)', addDays('2026-09-07', 7 * i)));
+const gym = Array.from({ length: 5 }, (_, i) => evAt(`g${i}`, '헬스', addDays('2026-10-01', 2 * i), { categoryId: 'cat-a', startTime: '19:00' }));
+
 describe('기념일 규칙', () => {
-  it('사귄 날은 1일부터 세고 100일 단위(1000일까지)와 1000일 단위를 챙긴다', () => {
+  it('100일 단위는 날 세기를 챙겨 온 커플만, 결혼기념일이 있으면 세지 않는다', () => {
     expect([100, 900, 1000, 2000].every(isMilestone)).toBe(true);
     expect([0, 50, 1100, 1500].some(isMilestone)).toBe(false);
-    const list = upcomingAnniversaries([base], '2026-12-13', 400);
-    // 100일 = 시작일 + 99일
-    expect(upcomingAnniversaries([base], '2026-12-12', 0)[0]).toMatchObject({ date: '2026-12-12', label: '사귄 날', dday: 0 });
+    // 기록이 없으면 사귄 날도 100일 단위를 세지 않는다
+    expect(upcomingAnniversaries([base], '2026-12-13', 400).some((x) => x.days)).toBe(false);
+    // '100일' 같은 일정을 챙긴 적이 있으면 센다
+    const past = evAt('p100', '우리 100일 🎉', '2026-03-01');
+    const list = upcomingAnniversaries([base, past], '2026-12-13', 400);
     expect(list.find((x) => x.days === 100)).toMatchObject({ date: '2027-03-21', label: '사귄 날 100일', dday: 98 });
     expect(list.find((x) => x.years === 1)).toMatchObject({ date: '2027-12-12', label: '사귄 날 1주년' });
+    // 결혼기념일이 있으면 사귄 날은 세지 않는다(직접 켠 것은 예외)
+    const wed = { ...base, id: 'w', title: '결혼기념일', annKind: 'wedding', startDate: '2024-05-04', endDate: '2024-05-04' };
+    expect(upcomingAnniversaries([base, past, wed], '2026-12-13', 400).some((x) => x.days)).toBe(false);
+    expect(upcomingAnniversaries([{ ...base, countDays: true }, wed], '2026-12-13', 400).some((x) => x.days === 100)).toBe(true);
+    expect(isDayCountTitle('일정 100개')).toBe(false);
   });
 
-  it('생일은 주년을 붙이지 않고, 날 세기는 끌 수 있다', () => {
+  it('생일은 주년을 붙이지 않는다', () => {
     const bd = { ...base, id: 'b', title: '예빵 생일', annKind: 'birthday', startDate: '1990-05-01', endDate: '1990-05-01' };
     const [a] = upcomingAnniversaries([bd], '2026-12-12');
     expect(a).toMatchObject({ label: '예빵 생일', date: '2027-05-01', years: 37 });
-    const off = { ...base, countDays: false };
-    expect(upcomingAnniversaries([off], '2026-12-13', 400).some((x) => x.days)).toBe(false);
   });
 
-  it('미리 알림: 정한 D-n 에만 걸린다', () => {
-    expect(dueReminders([base], '2027-03-07').map((x) => x.dday)).toEqual([14]);
-    expect(dueReminders([base], '2027-03-08')).toEqual([]);
-    expect(dueReminders([base], '2027-03-21', [0]).map((x) => x.label)).toEqual(['사귄 날 100일']);
+  it('알림은 2주 전(일정 제안)과 당일(축하) 두 번만', () => {
+    const wed = { ...base, id: 'w', title: '결혼기념일', annKind: 'wedding', startDate: '2024-05-04', endDate: '2024-05-04' };
+    expect(dueReminders([wed], '2027-04-20').map((x) => x.dday)).toEqual([14]);
+    expect(dueReminders([wed], '2027-04-27')).toEqual([]);
+    expect(dueReminders([wed], '2027-05-03')).toEqual([]);
+    const [d14] = dueReminders([wed], '2027-04-20');
+    expect(reminderText(d14, { date: '2027-05-03', title: '일출 산행' })).toEqual({ title: '결혼기념일 3주년까지 2주 남았어요', body: '이런 일정은 어때요? 5월 3일(월) 일출 산행' });
+    expect(reminderText(dueReminders([wed], '2027-05-04')[0])).toEqual({ title: '오늘은 결혼기념일 3주년이에요', body: '축하해요! 둘이 좋은 하루 보내요.' });
   });
 
-  it('둘 다 쉬는 요일을 기념일 가까운 순으로 고른다', () => {
-    const mon = (role) => ({ role, prefs: { offPattern: { weekdays: [1], holidays: false } } });
+  it('지난 일정에서 자주 하는 일과 함께 시간을 보내는 요일을 읽는다', () => {
+    const p = readPattern([...hikes, ...gym], [both, mine], '2026-12-12');
+    expect(p.likes[0]).toMatchObject({ what: '북한산 등산', count: 8, who: '함께', weekdays: ['월'] });
+    expect(p.likes.map((l) => l.what)).toEqual(['북한산 등산', '관악산 등산', '헬스']);
+    expect(p.likes[2]).toMatchObject({ who: '각자', slot: '저녁' });
+    expect(p.togetherWeekdays).toEqual([1]);
+  });
+
+  it('쉬는 요일을 설정 없이: 함께 일정이 몰린 요일 → 기념일 가까운 월요일', () => {
+    const p = readPattern(hikes, [both], '2026-12-12');
+    const pats = inferPatterns([{ role: 'a', prefs: {} }, { role: 'b', prefs: {} }], hikes, [both], '2026-12-12', p);
+    expect(pats.a.weekdays).toEqual([1]);
     // 2027-03-21 은 일요일 → 하루 뒤 월요일이 가장 가깝다
-    expect(nearOffDays([mon('a'), mon('b')], '2027-03-21')).toEqual(['2027-03-22', '2027-03-15', '2027-03-29']);
-    expect(nearOffDays([mon('a'), { role: 'b', prefs: {} }], '2027-03-21')).toEqual([]);
+    expect(nearOffDays(pats, '2027-03-21')).toEqual(['2027-03-22', '2027-03-15', '2027-03-29']);
     // 둘이 이미 함께 일정을 잡은 월요일은 뺀다
-    const busy = { id: 'p1', title: '부모님 댁', categoryId: null, startDate: '2027-03-22', endDate: '2027-03-22', startTime: null, repeat: 'none', repeatDays: [], isAnniversary: false };
-    expect(nearOffDays([mon('a'), mon('b')], '2027-03-21', { events: [busy] })[0]).toBe('2027-03-15');
+    expect(nearOffDays(pats, '2027-03-21', { events: [evAt('x', '부모님 댁', '2027-03-22')], categories: [both] })[0]).toBe('2027-03-15');
+    // 사람이 직접 고친 값이 먼저
+    const set = inferPatterns([{ role: 'a', prefs: { offPattern: { weekdays: [3] } } }, { role: 'b', prefs: {} }], hikes, [both], '2026-12-12', p);
+    expect(set.a.weekdays).toEqual([3]);
   });
 
-  it('AI 에는 이름·메모를 보내지 않는다', () => {
-    const [item] = upcomingAnniversaries([{ ...base, title: '예빵♥자기 사귄 날', memo: '비밀' }], '2027-03-01', 30);
-    const t = ideasPrompt({ item, viewerIsFor: null, offDays: ['2027-03-22'], area: '성수동', budget: '5~10만원', avoid: [] });
-    expect(t).toContain('사귄 날 100일');
-    expect(t).toContain('3월 22일(월)');
+  it('AI 에는 활동 패턴은 보내고 사람 이름·메모는 보내지 않는다', () => {
+    const wed = { ...base, id: 'w', title: '예빵♥자기 결혼기념일', annKind: 'wedding', memo: '비밀', startDate: '2024-05-04', endDate: '2024-05-04' };
+    const [item] = upcomingAnniversaries([wed], '2027-04-20', 30);
+    const t = ideasPrompt({ item, viewerIsFor: null, offDays: ['2027-05-03'], region: '', pattern: readPattern(hikes, [both], '2026-12-12'), avoid: [] });
+    expect(t).toContain('결혼기념일 3주년');
+    expect(t).toContain('5월 3일(월)');
+    expect(t).toContain('북한산 등산: 8번, 함께, 주로 월요일 종일');
     expect(t).not.toMatch(/예빵|자기|비밀/);
   });
 });
@@ -86,9 +116,7 @@ function setup(start = '2027-03-07T00:00:00Z') {
       aiCalls.push(body);
       const n = aiCalls.length;
       const answer = {
-        gifts: [1, 2, 3, 4].map((i) => ({ name: `선물${n}-${i}`, price: '3만원대', why: '좋아요' })),
-        places: [1, 2, 3].map((i) => ({ name: `장소${n}-${i}`, kind: '카페', why: '조용해요' })),
-        plan: { date: '2027-03-22', title: '평일 데이트', steps: ['브런치', '산책', '저녁'] },
+        plans: [1, 2, 3, 4].map((i) => ({ date: '2027-05-03', title: `일출 산행 ${n === 1 ? i : `${n}-${i}`}`, why: '평소 월요일마다 산에 가서', steps: ['새벽 출발', '정상 사진', '온천'] })),
         message: '축하해요',
       };
       return { code: 200, text: JSON.stringify({ id: `msg_${n}`, type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(answer) }], usage: { input_tokens: 1, output_tokens: 1 } }) };
@@ -114,6 +142,15 @@ async function couple(s) {
   return { a, b, app: s.coupleApp(made.data.couple.id) };
 }
 
+const wedding = { ...base, title: '결혼기념일', annKind: 'wedding', startDate: '2024-05-04', endDate: '2024-05-04' };
+
+/** 커플 + '함께' 카테고리로 월요일 산행 기록 */
+async function withHikes(s, a) {
+  const cats = (await s.call('sync', a)).data.changes.categories;
+  const together = cats.find((c) => c.owner === 'both' && c.kind !== 'todo');
+  for (let i = 0; i < 10; i++) await s.call('saveEvent', a, { event: { ...base, id: crypto.randomUUID(), title: '북한산 등산', repeat: 'none', isAnniversary: false, annKind: null, categoryId: together.id, startDate: addDays('2027-01-04', 7 * i), endDate: addDays('2027-01-04', 7 * i) } });
+}
+
 describe('기념일 서버', () => {
   it('기념일 종류·날 세기를 저장하고, 기념일이 아니면 지운다', async () => {
     const s = setup();
@@ -127,64 +164,66 @@ describe('기념일 서버', () => {
     expect((await s.call('sync', a)).data.changes.events.find((x) => x.id === id2)).toMatchObject({ annKind: null, countDays: null, annFor: null });
   });
 
-  it('cron: 각자 정한 날짜에 한 번씩 알린다', async () => {
+  it('cron: 2주 전과 당일에만, 두 사람에게 한 번씩. AI 동의가 없으면 Claude 를 안 부른다', async () => {
     const s = setup();
-    const { a, b, app } = await couple(s);
-    await s.call('saveEvent', a, { event: { ...base, id: crypto.randomUUID() } });
-    expect((await s.call('saveAnnPrefs', b, { annRemind: [7, 0] })).data.prefs.annRemind).toEqual([7, 0]);
-    expect((await s.call('saveAnnPrefs', b, { annRemind: [5] })).error).toBe('bad_input:annRemind');
+    const { a, app } = await couple(s);
+    await s.call('saveEvent', a, { event: { ...wedding, id: crypto.randomUUID() } });
+    aiCalls.length = 0;
     s.pushes.length = 0;
-
-    // 3/7 = 100일 D-14: 기본값(14·7·1·0)인 a 만
-    const r1 = await app.internal.annReminders({ today: '2027-03-07' });
-    expect(r1.queued).toBe(1);
-    expect(s.pushes.map((p) => [p.token.slice(10, 11), p.notification.title])).toEqual([['A', '사귄 날 100일 14일 남았어요']]);
-    // 같은 날 다시 돌아도 또 보내지 않는다
-    expect((await app.internal.annReminders({ today: '2027-03-07' })).queued).toBe(0);
-    // D-7: 둘 다
-    s.pushes.length = 0;
-    await app.internal.annReminders({ today: '2027-03-14' });
+    expect((await app.internal.annReminders({ today: '2027-04-20' })).queued).toBe(2);
     expect(s.pushes.map((p) => p.token.slice(10, 11)).sort()).toEqual(['A', 'B']);
-    expect(s.pushes[0].data.url).toMatch(/^\.\/#\/anniversary\?e=.+&d=2027-03-21$/);
-    // AI 에 아무도 동의하지 않았으면 Claude 를 부르지 않는다
+    expect(s.pushes[0].notification).toEqual({ title: '결혼기념일 3주년까지 2주 남았어요', body: '5월 4일(화)이에요. 앱에서 일정 제안을 볼 수 있어요.' });
+    expect(s.pushes[0].data.url).toMatch(/^\.\/#\/anniversary\?e=.+&d=2027-05-04$/);
+    // 같은 날 다시 돌아도, 1주 전·전날에도 보내지 않는다
+    expect((await app.internal.annReminders({ today: '2027-04-20' })).queued).toBe(0);
+    for (const d of ['2027-04-27', '2027-05-03']) expect((await app.internal.annReminders({ today: d })).queued).toBe(0);
+    s.pushes.length = 0;
+    await app.internal.annReminders({ today: '2027-05-04' });
+    expect(s.pushes[0].notification).toEqual({ title: '오늘은 결혼기념일 3주년이에요', body: '축하해요! 둘이 좋은 하루 보내요.' });
     expect(aiCalls).toHaveLength(0);
   });
 
-  it('cron: AI 에 동의했으면 첫 알림 때 아이디어를 만들어 하나를 알림에 붙인다', async () => {
-    const s = setup();
+  it('cron: AI 에 동의했으면 2주 전 알림에 둘의 패턴에 맞춘 일정 하나를 붙인다', async () => {
+    const s = setup('2027-04-20T00:00:00Z');
     const { a, app } = await couple(s);
-    await s.call('saveEvent', a, { event: { ...base, id: crypto.randomUUID() } });
+    await withHikes(s, a);
+    await s.call('saveEvent', a, { event: { ...wedding, id: crypto.randomUUID() } });
     await s.call('setAiConsent', a, { on: true });
     aiCalls.length = 0;
     s.pushes.length = 0;
-    await app.internal.annReminders({ today: '2027-03-07' });
+    await app.internal.annReminders({ today: '2027-04-20' });
     expect(aiCalls).toHaveLength(1);
     expect(aiCalls[0].model).toBe('claude-opus-5-5');
-    expect(s.pushes[0].notification.body).toBe('3월 21일이에요. 선물 아이디어: 선물1-1 외 더 보기');
-    await app.internal.annReminders({ today: '2027-03-14' });
+    const prompt = aiCalls[0].messages[0].content[0].text;
+    expect(prompt).toContain('북한산 등산: 10번, 함께, 주로 월요일');
+    // 설정 없이 월요일을 쉬는 날로 읽어 5/3(월)을 먼저 준다
+    expect(prompt).toContain('둘 다 쉬는 날(가까운 순): 5월 3일(월), 5월 10일(월)');
+    expect(aiCalls[0].system).not.toMatch(/선물 3개/);
+    expect(s.pushes[0].notification.body).toBe('이런 일정은 어때요? 5월 3일(월) 일출 산행 1');
+    await app.internal.annReminders({ today: '2027-05-04' });
     expect(aiCalls).toHaveLength(1);
   });
 
-  it('아이디어: 회차마다 한 번 만들어 둘이 같이 보고, 다시 만들기는 3번까지', async () => {
-    const s = setup();
+  it('제안: 회차마다 한 번 만들어 둘이 같이 보고, 다시 만들기는 3번까지', async () => {
+    const s = setup('2027-04-20T00:00:00Z');
     const { a, b } = await couple(s);
+    await withHikes(s, a);
     const id = crypto.randomUUID();
-    await s.call('saveEvent', a, { event: { ...base, id } });
-    await s.call('saveAnnPrefs', a, { area: '성수동', giftBudget: '5~10만원' });
+    await s.call('saveEvent', a, { event: { ...wedding, id } });
     aiCalls.length = 0;
-    expect((await s.call('anniversaryIdeas', a, { eventId: id, date: '2027-03-21' })).error).toBe('ai_consent_required');
+    expect((await s.call('anniversaryIdeas', a, { eventId: id, date: '2027-05-04' })).error).toBe('ai_consent_required');
     await s.call('setAiConsent', a, { on: true });
     await s.call('setAiConsent', b, { on: true });
-    const r = await s.call('anniversaryIdeas', a, { eventId: id, date: '2027-03-21' });
+    const r = await s.call('anniversaryIdeas', a, { eventId: id, date: '2027-05-04' });
     expect(r.ok).toBe(true);
-    expect(r.data).toMatchObject({ label: '사귄 날 100일', refreshLeft: 3 });
-    expect(r.data.ideas.gifts).toHaveLength(3);
-    expect(aiCalls[0].messages[0].content[0].text).toContain('성수동');
-    expect((await s.call('anniversaryIdeas', b, { eventId: id, date: '2027-03-21' })).data.ideas).toEqual(r.data.ideas);
+    expect(r.data).toMatchObject({ label: '결혼기념일 3주년', refreshLeft: 3, offDays: ['2027-05-03', '2027-05-10', '2027-04-26'], basis: ['북한산 등산 10번'] });
+    expect(r.data.ideas.plans).toHaveLength(3);
+    expect(r.data.ideas.gifts).toBeUndefined();
+    expect((await s.call('anniversaryIdeas', b, { eventId: id, date: '2027-05-04' })).data.ideas).toEqual(r.data.ideas);
     expect(aiCalls).toHaveLength(1);
-    for (let i = 0; i < 3; i++) expect((await s.call('anniversaryIdeas', b, { eventId: id, date: '2027-03-21', refresh: true })).ok).toBe(true);
-    expect(aiCalls[1].messages[0].content[0].text).toContain('이미 보여 준 것');
-    expect((await s.call('anniversaryIdeas', b, { eventId: id, date: '2027-03-21', refresh: true })).error).toBe('ai_limit');
-    expect((await s.call('anniversaryIdeas', b, { eventId: id, date: '2027-03-22' })).error).toBe('bad_input:date');
+    for (let i = 0; i < 3; i++) expect((await s.call('anniversaryIdeas', b, { eventId: id, date: '2027-05-04', refresh: true })).ok).toBe(true);
+    expect(aiCalls[1].messages[0].content[0].text).toContain('이미 보여 준 제안(겹치지 않게): 일출 산행 1');
+    expect((await s.call('anniversaryIdeas', b, { eventId: id, date: '2027-05-04', refresh: true })).error).toBe('ai_limit');
+    expect((await s.call('anniversaryIdeas', b, { eventId: id, date: '2027-05-05' })).error).toBe('bad_input:date');
   });
 });

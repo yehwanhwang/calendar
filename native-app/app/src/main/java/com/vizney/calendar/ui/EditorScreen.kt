@@ -231,7 +231,7 @@ fun EditorScreen(screen: Screen.Editor) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text("기념일", style = T.body)
-                    Text(if (e.isAnniversary) "미리 알림과 선물·장소 아이디어를 받아요" else "달력 위에 D-day 로 보여요", style = T.small, color = p.muted)
+                    Text(if (e.isAnniversary) "2주 전에 일정 제안, 당일에 축하 알림이 와요" else "달력 위에 D-day 로 보여요", style = T.small, color = p.muted)
                 }
                 BwSwitch(e.isAnniversary) { on ->
                     // 기념일은 보통 매년 돌아온다: 반복이 없으면 매년으로
@@ -256,12 +256,13 @@ fun EditorScreen(screen: Screen.Editor) {
                     }
                 }
                 if (e.annKind == "dating" || e.countDays == true) {
-                    Row(Modifier.fillMaxWidth().padding(start = 34.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val ctx = remember(s.events) { com.vizney.calendar.domain.Anniversaries.context(s.events.values) }
+                    Row(Modifier.fillMaxWidth().padding(start = 34.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("100일 단위로 세기", style = T.body)
-                            Text("시작일을 1일로 100일·200일·1000일을 챙겨요", style = T.small, color = p.muted)
+                            Text("100일을 챙긴 일정이 있으면 저절로 켜지고, 결혼하면 꺼져요", style = T.small, color = p.muted)
                         }
-                        BwSwitch(com.vizney.calendar.domain.Anniversaries.countsDays(e)) { e = e.copy(countDays = it) }
+                        BwSwitch(com.vizney.calendar.domain.Anniversaries.countsDays(e, ctx)) { e = e.copy(countDays = it) }
                     }
                 }
             }
