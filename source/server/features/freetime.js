@@ -2,14 +2,17 @@
 //
 // 화면이 부르는 함수
 //   setOffPattern({ pattern, region?, weekly? }) → member   내 쉬는 날 패턴(null 이면 지움), 사는 곳(데이트 제안용), 주간 알림 켜기
+//   setMarks({ name?, work?, add?, remove? }) → member      달력에서 찍은 날(출근 등). work 면 쉬는 날 계산에 '일하는 날'로
 //   dismissOffGuess() → member                              "월요일마다 쉬시나 봐요" 안내를 다시 안 보이게
 //   freeDays({ from, to }) → { days, missing, patterns:{a,b}, guess }   둘 다 쉬는 날(최대 400일)
 //   askFreeTime({ q }) → { answer, picks:[{date, idea}], days, ai }     "이번 달 둘 다 쉬는 날 언제야?"
 // 서버만 부르는 함수(cron, 목 20시 KST)
 //   weeklyDateSuggest() → { sent }                         다음 주 둘 다 쉬는 날이 있으면 두 사람에게 알림
 import {
+  applyMarks,
   cleanOffPattern,
   commonOffDays,
+  withMarks,
   guessWeekdays,
   holidaysBetween,
   weeklyNudge,
@@ -36,7 +39,8 @@ export default (ctx) => {
 
   function compute(from, to) {
     const r = byRole();
-    const result = commonOffDays({ a: r.a?.prefs?.offPattern ?? null, b: r.b?.prefs?.offPattern ?? null }, from, to, {
+    const pat = (m) => withMarks(m?.prefs?.offPattern ?? null, m?.prefs?.marks);
+    const result = commonOffDays({ a: pat(r.a), b: pat(r.b) }, from, to, {
       events: live('events').map((x) => x.data),
       categories: live('categories').map((x) => x.data),
       holidays: holidaysBetween(from, to),
@@ -59,6 +63,9 @@ export default (ctx) => {
           if (p.weekly !== undefined) patch.weeklyNudge = p.weekly !== false;
           return savePrefs(me, patch);
         }),
+
+      // 달력에서 찍은 날(출근 등): { name?, work?, add?:[날짜], remove?:[날짜] } → member
+      setMarks: (p, who) => ctx.write(who, (me) => savePrefs(me, { marks: applyMarks(me.prefs?.marks, p, today()) })),
 
       dismissOffGuess: (p, who) => ctx.write(who, (me) => savePrefs(me, { offGuessDismissed: true })),
 

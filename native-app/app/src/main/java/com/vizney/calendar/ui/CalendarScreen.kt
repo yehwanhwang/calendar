@@ -1,6 +1,7 @@
 package com.vizney.calendar.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.onSizeChanged
@@ -81,7 +82,6 @@ import com.vizney.calendar.domain.Holidays
 import com.vizney.calendar.domain.Labels
 import com.vizney.calendar.domain.Layout
 import com.vizney.calendar.domain.Occurrence
-import com.vizney.calendar.domain.OffDays
 import com.vizney.calendar.domain.Recurrence
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
@@ -130,21 +130,31 @@ fun CalendarScreen() {
     val calEvents = remember(visible, todoId) { visible.filter { it.categoryId != todoId || todoId == null } }
     val todoLists = remember(s) { s.visibleTodoLists }
     val anniversaries = remember(s.events, today) { Anniversaries.upcoming(s.events.values, today) }
-    // 쉬는 날 빗금: 가린 카테고리의 '휴무·출근' 일정도 판정에 넣는다
-    val hatch by Repo.hatch.collectAsState()
-    val off = remember(s.events, s.categories, s.members, hatch) {
-        OffInput(
-            events = s.events.values.filter { s.categories[it.categoryId]?.isTodo != true },
-            patterns = s.members.values.associate { OffDays.seat(it.role) to it.prefs.offPattern },
-            mode = hatch,
-        )
-    }
     var showFilter by remember { mutableStateOf(false) }
+    // 찍은 날(출근일 등): 나 ╱ 빗금, 짝 ╲ 빗금, 둘 다 격자
+    val showPartner by Repo.showPartnerMarks.collectAsState()
+    val myMarks = s.me?.prefs?.marks
+    val partnerMarks = s.partner?.prefs?.marks
+    val savedMine = remember(myMarks) { myMarks?.dates.orEmpty().toSet() }
+    val theirs = remember(partnerMarks, showPartner) { if (showPartner) partnerMarks?.dates.orEmpty().toSet() else emptySet() }
+    val marks = MarkInput(
+        mine = if (Nav.marking) Nav.markPicks.toSet() else savedMine,
+        theirs = theirs,
+        myName = myMarks?.name ?: "출근",
+        theirName = partnerMarks?.name ?: "출근",
+        partner = s.partner?.name?.ifBlank { null } ?: "짝",
+    )
 
     val copying = Nav.copyFrom?.let { s.events[it] }
     LaunchedEffect(Nav.copyFrom, copying) { if (Nav.copyFrom != null && copying == null) Nav.endCopy() } // 그새 지워진 일정
 
     fun openDay(date: String, hasItems: Boolean) {
+        if (Nav.marking) {
+            // 찍기: 누를 때마다 넣고 빼기
+            if (date in Nav.markPicks) Nav.markPicks.remove(date) else Nav.markPicks.add(date)
+            if (YearMonth.from(LocalDate.parse(date)) != month) scope.launch { pager.animateScrollToPage(pageOf(date)) }
+            return
+        }
         if (copying != null) {
             // 복사할 날 고르기: 누를 때마다 넣고 빼기
             if (date in Nav.copyPicks) Nav.copyPicks.remove(date) else Nav.copyPicks.add(date)
@@ -163,11 +173,28 @@ fun CalendarScreen() {
     }
     fun goToday() { Nav.selected = today; scope.launch { pager.animateScrollToPage(pageOf(today)) } }
 
-    BackHandler(enabled = Nav.sheetOpen && Nav.stack.isEmpty() && copying == null) { Nav.sheetOpen = false }
+    // 날짜를 길게 누르면 찍기 시작(그날도 찍힘)
+    fun longDay(date: String) {
+        if (copying != null || Nav.marking) return openDay(date, true)
+        Nav.startMarking(myMarks?.dates.orEmpty(), date)
+    }
+
+    BackHandler(enabled = Nav.sheetOpen && Nav.stack.isEmpty() && copying == null && !Nav.marking) { Nav.sheetOpen = false }
+    BackHandler(enabled = Nav.marking && Nav.stack.isEmpty()) { Nav.endMarking() }
     BackHandler(enabled = copying != null && Nav.stack.isEmpty()) { Nav.endCopy() }
 
     Column(Modifier.fillMaxSize()) {
-        if (copying != null) Row(
+        if (Nav.marking) Row(
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBtn(Ic.close, "찍기 그만두기") { Nav.endMarking() }
+            Column(Modifier.weight(1f)) {
+                Text("${marks.myName} 날짜 찍기", style = T.sans(17.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("날짜를 누르면 찍히고, 다시 누르면 빠져요.", style = T.small, color = p.muted, maxLines = 1)
+            }
+            Text("${month.monthValue}월", style = T.num(20.sp, FontWeight.ExtraBold))
+        } else if (copying != null) Row(
             Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -221,10 +248,11 @@ fun CalendarScreen() {
             val sheetH by animateDpAsState(if (Nav.sheetOpen) (full * 0.56f) else SHEET_PEEK, tween(240), label = "sheet")
             Column(Modifier.fillMaxSize()) {
                 HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1) { page ->
-                    MonthGrid(monthOf(page), calEvents, todoLists, s, today, off, ::openDay)
+                    MonthGrid(monthOf(page), calEvents, todoLists, s, today, marks, ::openDay, ::longDay)
                 }
+                if (Nav.marking) MarkBar(marks.myName, month) else
                 if (copying != null) CopyBar(copying) else
-                DaySheet(Nav.selected, today, calEvents, todoLists, s, off, Modifier.fillMaxWidth().height(sheetH))
+                DaySheet(Nav.selected, today, calEvents, todoLists, s, marks, Modifier.fillMaxWidth().height(sheetH))
             }
         }
     }
@@ -237,6 +265,7 @@ fun CalendarScreen() {
 }
 
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MonthGrid(
     month: YearMonth,
@@ -244,8 +273,9 @@ private fun MonthGrid(
     todoLists: List<CalEvent>,
     s: Snapshot,
     today: String,
-    off: OffInput,
+    marks: MarkInput,
     onDay: (String, Boolean) -> Unit,
+    onLong: (String) -> Unit,
 ) {
     val p = LocalPalette.current
     val start = gridStart(month)
@@ -269,7 +299,6 @@ private fun MonthGrid(
         }
         m
     }
-    val offDays = remember(off, s.categories, start, end) { off.range(s, start, end) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val rowH = maxHeight / weeks
         // 막대 줄 수: 칸 높이에 맞춰. 모자라면 숫자 아래 점만 (시트를 펼쳤을 때)
@@ -298,22 +327,16 @@ private fun MonthGrid(
                             val has = (byDate[date] ?: 0) > 0 || todos.isNotEmpty()
                             val isToday = date == today
                             val picked = Nav.copyFrom != null && date in Nav.copyPicks
-                            val isSel = date == Nav.selected && Nav.copyFrom == null
-                            val od = offDays[date]
-                            // 진한 빗금 = 둘 다 쉬는 날, 옅은 빗금 = 한 사람만 쉬는 날
-                            val level = when {
-                                od == null -> 0
-                                od.both -> 2
-                                off.mode == "all" -> 1
-                                else -> 0
-                            }
+                            val isSel = date == Nav.selected && Nav.copyFrom == null && !Nav.marking
+                            val mineMark = date in marks.mine
+                            val theirMark = date in marks.theirs
                             Box(
                                 Modifier.weight(1f).fillMaxSize()
                                     .background(if (isSel && !isToday) p.soft else androidx.compose.ui.graphics.Color.Transparent)
-                                    .then(if (level > 0) Modifier.hatch(p.ink.copy(alpha = (if (level == 2) 0.15f else 0.07f) * (if (inMonth) 1f else 0.5f))) else Modifier)
                                     .then(if (picked) Modifier.padding(1.dp).border(2.dp, p.ink, RoundedCornerShape(6.dp)) else Modifier)
-                                    .clickable(role = Role.Button) { onDay(date, has) }
-                                    .semantics { contentDescription = Dates.formatDay(date) + (if (has) ", 일정 있음" else "") + offLabel(od, s)?.let { ", $it" }.orEmpty() },
+                                    .then(if (mineMark || theirMark) Modifier.hatch(p.ink.copy(alpha = if (inMonth) 0.16f else 0.08f), mineMark, theirMark) else Modifier)
+                                    .combinedClickable(role = Role.Button, onLongClickLabel = "날짜 찍기", onLongClick = { onLong(date) }) { onDay(date, has) }
+                                    .semantics { contentDescription = Dates.formatDay(date) + (if (has) ", 일정 있음" else "") + marks.label(date)?.let { ", $it" }.orEmpty() },
                             ) {
                                 Box(
                                     Modifier.align(Alignment.TopCenter).padding(top = 3.dp).size(24.dp).clip(CircleShape)
@@ -392,6 +415,35 @@ private fun MonthGrid(
     }
 }
 
+/** 찍기 중 아래 막대: 이 달 찍은 날 수, 바꾼 것 + 완료 */
+@Composable
+private fun MarkBar(name: String, month: YearMonth) {
+    val p = LocalPalette.current
+    val inMonth = Nav.markPicks.count { it.startsWith(month.toString()) }
+    val added = Nav.markPicks.filter { it !in Nav.markStart }
+    val removed = Nav.markStart.filter { it !in Nav.markPicks }
+    Row(
+        Modifier.fillMaxWidth().background(p.bg).navigationBarsPadding().padding(start = 20.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("${month.monthValue}월 $name ${inMonth}일", style = T.bodyBold)
+            Text(
+                listOfNotNull(if (added.isNotEmpty()) "${added.size}일 찍음" else null, if (removed.isNotEmpty()) "${removed.size}일 뺌" else null)
+                    .joinToString(" · ").ifEmpty { "옆으로 밀면 다른 달도 찍어요" },
+                style = T.small, color = p.muted, maxLines = 1,
+            )
+        }
+        BigButton("완료") {
+            if (added.isNotEmpty() || removed.isNotEmpty()) {
+                Repo.setMarks(add = added, remove = removed)
+                Repo.emitError("$name 날짜를 저장했어요.")
+            }
+            Nav.endMarking()
+        }
+    }
+}
+
 /** 복사 중 아래 막대: 고른 날 수 + 복사하기 */
 @Composable
 private fun CopyBar(src: CalEvent) {
@@ -419,9 +471,8 @@ private fun CopyBar(src: CalEvent) {
 }
 
 @Composable
-private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, todoLists: List<CalEvent>, s: Snapshot, off: OffInput, modifier: Modifier) {
+private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, todoLists: List<CalEvent>, s: Snapshot, marks: MarkInput, modifier: Modifier) {
     val p = LocalPalette.current
-    val offText = remember(off, s.categories, s.members, date) { offLabel(off.range(s, date, date)[date], s) }
     val occs = remember(calEvents, date) { Recurrence.onDay(Recurrence.expandAll(calEvents, date, date), date) }
     val lists = todoLists.filter { it.startDate == date }
     // 완료한 할 일은 아래로 (안에서는 넣은 순서 그대로)
@@ -475,10 +526,12 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
                     modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(p.ink).padding(horizontal = 7.dp, vertical = 1.dp),
                 )
                 if (holiday != null) Text(holiday, style = T.sans(12.sp, FontWeight.Medium), color = p.red, maxLines = 1)
-                if (offText != null) Text(
-                    offText, style = T.sans(11.sp, FontWeight.Bold), maxLines = 1,
-                    modifier = Modifier.border(1.dp, p.ink, RoundedCornerShape(999.dp)).padding(horizontal = 7.dp, vertical = 1.dp),
-                )
+                marks.label(date)?.let {
+                    Text(
+                        it, style = T.sans(11.sp, FontWeight.Bold), maxLines = 1,
+                        modifier = Modifier.border(1.dp, p.ink, RoundedCornerShape(999.dp)).padding(horizontal = 7.dp, vertical = 1.dp),
+                    )
+                }
                 Text(
                     if (open) "" else summary, style = T.sans(13.sp), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(start = 4.dp),
@@ -643,29 +696,25 @@ private fun CategoryFilter(s: Snapshot) {
     }
 }
 
-/** 쉬는 날 빗금에 쓰는 것: 할 일을 뺀 일정, 자리(a/b)별 내 쉬는 날 패턴, 보일 범위(all | both | off) */
-private data class OffInput(val events: List<CalEvent>, val patterns: Map<String, com.vizney.calendar.data.OffPattern?>, val mode: String) {
-    fun range(s: Snapshot, from: String, to: String): Map<String, OffDays.Day> =
-        if (mode == "off") emptyMap() else OffDays.range(Recurrence.expandAll(events, from, to), s.categories, patterns, from, to)
+/** 찍은 날: 내 것(찍는 중이면 고르는 중인 날), 짝 것(설정에서 끄면 빈 것), 이름 */
+private class MarkInput(val mine: Set<String>, val theirs: Set<String>, val myName: String, val theirName: String, val partner: String) {
+    /** 그날 한 마디: '나 출근 · 짝 학원' */
+    fun label(date: String): String? = listOfNotNull(
+        if (date in mine) "나 $myName" else null,
+        if (date in theirs) "$partner $theirName" else null,
+    ).joinToString(" · ").ifEmpty { null }
 }
 
-/** 그날 누가 쉬는지 한 마디(아래 시트·읽어 주기) */
-private fun offLabel(d: OffDays.Day?, s: Snapshot): String? {
-    if (d == null || !d.any) return null
-    if (d.both) return "둘 다 쉬어요"
-    val mine = OffDays.seat(s.me?.role)
-    val meOff = if (mine == "a") d.a else d.b
-    return if (meOff) "나 쉬는 날" else "${s.partner?.name?.ifBlank { null } ?: "짝"} 쉬는 날"
-}
-
-/** 칸 바탕 빗금(45도, 3dp 굵기, 8dp 간격) */
-private fun Modifier.hatch(color: Color): Modifier = drawBehind {
+/** 칸 바탕 빗금: 나 ╱, 짝 ╲, 둘 다면 격자(2.5dp 굵기, 8dp 간격) */
+private fun Modifier.hatch(color: Color, mine: Boolean, theirs: Boolean): Modifier = drawBehind {
     val gap = 8.dp.toPx()
-    val w = 3.dp.toPx()
+    val w = 2.5.dp.toPx()
+    val h = size.height
     clipRect {
-        var x = -size.height
+        var x = -h
         while (x < size.width) {
-            drawLine(color, Offset(x, size.height), Offset(x + size.height, 0f), strokeWidth = w)
+            if (mine) drawLine(color, start = Offset(x, h), end = Offset(x + h, 0f), strokeWidth = w)
+            if (theirs) drawLine(color, start = Offset(x, 0f), end = Offset(x + h, h), strokeWidth = w)
             x += gap
         }
     }

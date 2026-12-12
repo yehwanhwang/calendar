@@ -222,8 +222,7 @@ fun SettingsScreen() {
     val s = snap ?: return
     val me = s.me
     var confirmLogout by remember { mutableStateOf(false) }
-    var hatchDialog by remember { mutableStateOf(false) }
-    val hatch by Repo.hatch.collectAsState()
+    var marksDialog by remember { mutableStateOf(false) }
     var avatarBusy by remember { mutableStateOf(false) }
     var avatarMenu by remember { mutableStateOf(false) }
     /** 고른 사진: 자르기 화면에 띄워 둔다 */
@@ -298,7 +297,7 @@ fun SettingsScreen() {
             Divider()
             SettingRow(Ic.heart, "둘 다 쉬는 날", "쉬는 날이 겹치는 날을 찾아 데이트를 제안해요") { Nav.push(Screen.FreeTime) }
             SettingRow(Ic.calendar, "내 쉬는 날", "요일마다 쉬는 날이나 교대 근무를 알려 주세요") { Nav.push(Screen.OffPattern) }
-            SettingRow(Ic.calendar, "달력에 쉬는 날 빗금", HATCH_MODES.firstOrNull { it.first == hatch }?.second ?: HATCH_MODES[0].second) { hatchDialog = true }
+            SettingRow(Ic.check, "날짜 찍기", "${me?.prefs?.marks?.name ?: "출근"} · 달력에서 날짜를 길게 누르면 찍어요") { marksDialog = true }
             Divider()
             SettingRow(Ic.bell, "앱 알림", "상대가 일정을 바꾸거나 댓글을 달면 알려 줘요") {
                 if (Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS) else { Push.register(); Repo.emitError("알림을 켰어요.") }
@@ -332,29 +331,7 @@ fun SettingsScreen() {
             },
         )
     }
-    if (hatchDialog) {
-        AlertDialog(
-            onDismissRequest = { hatchDialog = false }, containerColor = p.bg,
-            title = { Text("달력에 쉬는 날 빗금", style = T.sans(18.sp, FontWeight.Bold)) },
-            text = {
-                Column {
-                    Text("진한 빗금은 둘 다 쉬는 날, 옅은 빗금은 한 사람만 쉬는 날이에요. 이 폰에만 적용돼요.", style = T.body, color = p.muted)
-                    Spacer(Modifier.height(8.dp))
-                    for ((key, label) in HATCH_MODES) {
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.RadioButton) { Repo.setHatch(key); hatchDialog = false },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(Modifier.size(20.dp).clip(CircleShape).border(if (hatch == key) 6.dp else 1.5.dp, if (hatch == key) p.ink else p.faint, CircleShape))
-                            Text(label, style = T.body)
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton({ hatchDialog = false }) { Text("닫기", style = T.label, color = p.ink) } },
-        )
-    }
+    if (marksDialog) MarksDialog(s.me?.prefs?.marks, onDismiss = { marksDialog = false })
     if (confirmLogout) {
         AlertDialog(
             onDismissRequest = { confirmLogout = false }, containerColor = p.bg,
@@ -501,9 +478,58 @@ fun SearchScreen() {
     }
 }
 
-/** 달력 쉬는 날 빗금 보이기(Repo.hatch 값 → 설정 문구). 첫째가 기본값. */
-private val HATCH_MODES = listOf(
-    "all" to "한 사람만 쉬어도 보이기",
-    "both" to "둘 다 쉬는 날만",
-    "off" to "끄기",
-)
+/** 날짜 찍기 설정: 이름, 일하는 날인지, 짝이 찍은 날도 볼지, 바로 찍기 시작 */
+@Composable
+private fun MarksDialog(marks: com.vizney.calendar.domain.Marks?, onDismiss: () -> Unit) {
+    val p = LocalPalette.current
+    var name by remember { mutableStateOf(marks?.name ?: "출근") }
+    var work by remember { mutableStateOf(marks?.work ?: true) }
+    val showPartner by Repo.showPartnerMarks.collectAsState()
+    fun save() {
+        val n = name.trim().take(8)
+        if (n.isNotEmpty() && (n != (marks?.name ?: "출근") || work != (marks?.work ?: true))) Repo.setMarks(name = n, work = work)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = p.bg,
+        title = { Text("날짜 찍기", style = T.sans(18.sp, FontWeight.Bold)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("달력에서 날짜를 길게 누르면 찍기가 시작돼요. 찍은 날은 빗금으로 보여요(나 ╱, 짝 ╲, 둘 다 격자).", style = T.body, color = p.muted)
+                Spacer(Modifier.height(4.dp))
+                Text("이름", style = T.label, color = p.muted)
+                BasicTextField(
+                    name, { name = it.take(8) },
+                    textStyle = T.sans(18.sp, FontWeight.Bold).copy(color = p.ink), cursorBrush = SolidColor(p.ink), singleLine = true,
+                    modifier = Modifier.fillMaxWidth().border(1.dp, p.line, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                    decorationBox = { inner -> Box { if (name.isEmpty()) Text("예: 출근, 근무, 학원", style = T.sans(18.sp, FontWeight.Bold), color = p.faint); inner() } },
+                )
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Checkbox) { work = !work },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CheckBox(work, size = 20.dp)
+                    Column {
+                        Text("일하는 날이에요", style = T.body)
+                        Text("찍은 달에서 안 찍은 날을 쉬는 날로 계산해요", style = T.small, color = p.muted)
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Checkbox) { Repo.setShowPartnerMarks(!showPartner) },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CheckBox(showPartner, size = 20.dp)
+                    Text("짝이 찍은 날도 보기", style = T.body)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton({
+                save()
+                onDismiss()
+                Nav.stack.clear(); Nav.tab = Tab.Calendar
+                Nav.startMarking(marks?.dates.orEmpty(), null)
+            }) { Text("지금 찍기", style = T.label, color = p.ink) }
+        },
+        dismissButton = { TextButton({ save(); onDismiss() }) { Text("저장", style = T.label, color = p.muted) } },
+    )
+}

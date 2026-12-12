@@ -51,6 +51,26 @@ object Nav {
         jumpTo = fromDate
     }
 
+    /** 날짜 찍기 중(출근일 등): 고른 날들. 시작할 때 내가 이미 찍은 날로 채운다 */
+    var marking by mutableStateOf(false)
+    val markPicks = mutableStateListOf<String>()
+    val markStart = mutableListOf<String>()
+
+    fun startMarking(existing: List<String>, date: String?) {
+        endCopy()
+        markStart.clear(); markStart.addAll(existing)
+        markPicks.clear(); markPicks.addAll(existing)
+        if (date != null) { if (date in markPicks) markPicks.remove(date) else markPicks.add(date) }
+        sheetOpen = false
+        marking = true
+    }
+
+    fun endMarking() {
+        marking = false
+        markPicks.clear()
+        markStart.clear()
+    }
+
     fun endCopy() {
         copyFrom = null
         copyPicks.clear()

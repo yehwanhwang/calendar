@@ -61,11 +61,48 @@ export function cleanOffPattern(p) {
   };
 }
 
+// 달력에서 날짜를 찍어 두는 표시(member.prefs.marks). 프리랜서처럼 일하는 요일이 그때그때 다른 사람용.
+//   { name: '출근', work: true, dates: ['YYYY-MM-DD'] }
+//   work 면 찍은 날 = 일하는 날. 패턴이 없으면 '찍은 날이 하나라도 있는 달'에서 안 찍은 날을 쉬는 날로 본다.
+export const MARK_MAX = 400;
+
+/** 표시 바꾸기: 이름·일하는 날 여부·날짜 넣고 빼기. 1년 넘게 지난 날짜는 버린다. */
+export function applyMarks(prev, p, today) {
+  const base = prev ?? { name: '출근', work: true, dates: [] };
+  const add = dateList(p.add, 'add');
+  const remove = new Set(dateList(p.remove, 'remove'));
+  const oldest = addDays(today, -366);
+  const dates = [...new Set([...(base.dates ?? []), ...add])].filter((d) => !remove.has(d) && d >= oldest).sort();
+  if (dates.length > MARK_MAX) fail('bad_input:too_many');
+  let name = base.name ?? '출근';
+  if (p.name !== undefined) {
+    name = typeof p.name === 'string' ? p.name.trim().slice(0, 8) : '';
+    if (!name) fail('bad_input:name');
+  }
+  const work = p.work === undefined ? base.work !== false : p.work !== false;
+  return { name, work, dates };
+}
+
+/** 쉬는 날 계산에 쓸 패턴: offPattern 에 '일하는 날로 찍은 날'을 얹는다 */
+export function withMarks(pattern, marks) {
+  if (!marks?.work || !marks.dates?.length) return pattern ?? null;
+  const workDates = marks.dates;
+  const workMonths = [...new Set(workDates.map((d) => d.slice(0, 7)))];
+  if (!pattern) return { weekdays: [], cycle: null, holidays: true, extraOff: [], extraWork: [], workDates, workMonths, markedOnly: true };
+  return { ...pattern, workDates, workMonths, markedOnly: false };
+}
+
 /** 패턴만으로 본 그날: true(쉼) / false(일함) / null(패턴 없음) */
 export function isOffDay(pattern, date, holidays = {}) {
   if (!pattern) return null;
   if (pattern.extraWork?.includes(date)) return false;
   if (pattern.extraOff?.includes(date)) return true;
+  if (pattern.workDates?.includes(date)) return false;
+  if (pattern.markedOnly) {
+    // 날짜로만 찍는 사람: 찍은 달이면 안 찍은 날은 쉼, 아직 안 찍은 달은 모름
+    if (!pattern.workMonths.includes(date.slice(0, 7))) return null;
+    return true;
+  }
   if (pattern.holidays && holidays[date]) return true;
   if (pattern.cycle) {
     const { start, work, off } = pattern.cycle;
@@ -79,6 +116,7 @@ export function isOffDay(pattern, date, holidays = {}) {
 function patternReason(pattern, date, holidays) {
   if (pattern.extraOff?.includes(date)) return '쉬는 날로 바꾼 날';
   if (pattern.holidays && holidays[date]) return holidays[date][0] ?? '공휴일';
+  if (pattern.markedOnly) return '일 없는 날';
   if (pattern.cycle) return '교대 휴무';
   return `${WEEKDAYS[weekday(date)]}요일 휴무`;
 }
