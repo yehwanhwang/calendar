@@ -85,6 +85,18 @@ private fun range(today: String): Pair<String, String> {
     return today to t.plusMonths(2).withDayOfMonth(1).minusDays(1).toString()
 }
 
+/** '월·화요일 쉼 (일정에서)' 같은 한 줄 */
+private fun describe(pt: OffPattern?): String {
+    if (pt == null) return "아직 모르겠어요"
+    val what = when {
+        pt.cycle != null -> "${pt.cycle.work}일 일하고 ${pt.cycle.off}일 쉼"
+        pt.weekdays.isNotEmpty() -> pt.weekdays.sortedBy { (it + 6) % 7 }.joinToString("·") { Dates.WEEKDAYS[it] } + "요일 쉼"
+        else -> "정해진 쉬는 요일 없음"
+    } + if (pt.holidays) ", 공휴일 쉼" else ""
+    val from = when (pt.source) { "ai" -> "AI 가 일정을 보고"; "events" -> "일정에서"; else -> "직접 고친 값" }
+    return "$what ($from)"
+}
+
 private val QUICK = listOf("이번 달 둘 다 쉬는 날 언제야?", "다음 주에 데이트 언제 할까?", "이번 달 주말에 둘 다 쉬는 날 있어?")
 
 /** 둘 다 쉬는 날 목록 + 물어보기 */
@@ -139,45 +151,48 @@ fun FreeTimeScreen() {
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        TopBar({ Nav.pop() }, title = "둘 다 쉬는 날") {
-            Pill("내 쉬는 날") { Nav.push(Screen.OffPattern) }
-        }
+        TopBar({ Nav.pop() }, title = "둘 다 쉬는 날")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             val d = data
-            // 내 패턴을 짐작했으면 먼저 물어본다
-            val guess = d?.guess
-            if (d != null && guess != null && guess.weekdays.isNotEmpty() && mySeat in d.missing) {
-                val days = guess.weekdays.joinToString("·") { Dates.WEEKDAYS[it] }
+            // 일정에서 알아서 파악한 것: 사람별 쉬는 요일, 둘이 자주 한 것
+            if (d != null) {
                 Card {
-                    Text("${days}요일마다 쉬시나 봐요.", style = T.bodyBold)
-                    Text("지난 '휴무' 일정을 보고 짐작했어요. 맞으면 내 쉬는 날로 저장할게요.", style = T.small, color = p.muted)
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("맞아요", filled = true) {
-                            scope.launch {
-                                try {
-                                    FreeTime.setPattern(OffPattern(weekdays = guess.weekdays), s.me?.prefs?.dateRegion, s.me?.prefs?.weeklyNudge ?: true)
-                                    reload++
-                                } catch (e: ApiError) { Repo.emitError(e.message ?: "") }
-                            }
-                        }
-                        Pill("아니에요") {
-                            scope.launch {
-                                runCatching { FreeTime.dismissGuess() }
-                                Nav.push(Screen.OffPattern)
-                            }
+                    Text("일정을 보고 이렇게 파악했어요", style = T.bodyBold)
+                    for ((seatKey, name) in listOf(mySeat to myName, partnerSeat to partnerName)) {
+                        val pt = d.patterns[seatKey]
+                        Text("$name · ${describe(pt)}", style = T.body, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    val prof = d.profile
+                    if (prof != null && prof.likes.isNotEmpty()) {
+                        Text(
+                            "둘이 자주 한 것 · " + prof.likes.take(4).joinToString(", ") { "${it.what} ${it.count}번" },
+                            style = T.body, modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                    if (prof != null && prof.summary.isNotBlank()) Text(prof.summary, style = T.small, color = p.muted, modifier = Modifier.padding(top = 4.dp))
+                    Text(
+                        "틀렸으면 고치기",
+                        style = T.label, color = p.muted,
+                        modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(8.dp)).clickable { Nav.push(Screen.OffPattern) }.padding(vertical = 4.dp),
+                    )
+                }
+                if (d.missing.isNotEmpty()) {
+                    val who = d.missing.joinToString("·") { if (it == mySeat) myName else partnerName }
+                    Text(
+                        "아직 일정이 적어서 ${who}님이 쉬는 날을 모르겠어요. '휴무'·'연차' 같은 일정이나 쉬는 날 약속이 쌓이면 알아서 파악해요.",
+                        style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    )
+                }
+                val ideas = d.profile?.ideas.orEmpty()
+                if (ideas.isNotEmpty()) {
+                    SectionLabel("둘에게 맞춘 제안", Modifier.padding(start = 20.dp, top = 14.dp, bottom = 6.dp))
+                    val next = d.days.firstOrNull { it.free != "planned" }
+                    for (idea in ideas) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(idea, style = T.body, modifier = Modifier.weight(1f))
+                            if (next != null) Pill(Dates.formatDay(next.date).substringBefore(" (") + " 잡기") { Nav.push(Screen.Editor(date = next.date, title = idea)) }
                         }
                     }
-                }
-            } else if (d != null && mySeat in d.missing) {
-                Card(onClick = { Nav.push(Screen.OffPattern) }) {
-                    Text("내 쉬는 날을 알려 주세요", style = T.bodyBold)
-                    Text("요일마다 쉬는지, 교대 근무인지 정하면 둘 다 쉬는 날을 찾아 드려요.", style = T.small, color = p.muted)
-                }
-            }
-            if (d != null && partnerSeat in d.missing) {
-                Card {
-                    Text("${partnerName}님의 쉬는 날을 아직 몰라요", style = T.bodyBold)
-                    Text("${partnerName}님이 앱 설정 → 내 쉬는 날에서 정하면 같이 계산해요.", style = T.small, color = p.muted)
                 }
             }
 
@@ -227,7 +242,7 @@ fun FreeTimeScreen() {
                 d == null -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = p.ink, strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
                 }
-                d.missing.isNotEmpty() -> Empty("두 사람 쉬는 날을 다 알면 여기에 보여 드려요.")
+                d.missing.isNotEmpty() -> Empty("두 사람이 쉬는 날을 알게 되면 여기에 보여 드려요.")
                 d.days.isEmpty() -> Empty("다음 달까지 둘 다 쉬는 날이 없어요.")
                 else -> {
                     var month = ""
@@ -313,6 +328,7 @@ fun OffPatternScreen() {
     var weekly by remember { mutableStateOf(s.me?.prefs?.weeklyNudge ?: true) }
     var saving by remember { mutableStateOf(false) }
     var pickStart by remember { mutableStateOf(false) }
+    var wasSet by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         // 지금 저장된 패턴을 불러온다(오늘 하루만 물어 가볍게)
@@ -322,8 +338,24 @@ fun OffPatternScreen() {
             weekdays = pt.weekdays.toSet()
             pt.cycle?.let { start = it.start; work = it.work; off = it.off }
             holidays = pt.holidays
+            wasSet = pt.source == "set"
         }
         loaded = true
+    }
+
+    fun reset() = scope.launch {
+        saving = true
+        try {
+            FreeTime.setPattern(null, region, weekly)
+            Repo.emitError("다시 일정을 보고 알아서 파악할게요.")
+            Nav.pop()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiError) {
+            Repo.emitError(e.message ?: "")
+        } finally {
+            saving = false
+        }
     }
 
     fun save() = scope.launch {
@@ -335,7 +367,7 @@ fun OffPatternScreen() {
                 holidays = holidays,
             )
             FreeTime.setPattern(pattern, region, weekly)
-            Repo.emitError("내 쉬는 날을 저장했어요.")
+            Repo.emitError("쉬는 날을 고쳤어요.")
             Nav.pop()
         } catch (e: CancellationException) {
             throw e
@@ -347,9 +379,16 @@ fun OffPatternScreen() {
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        TopBar({ Nav.pop() }, title = "내 쉬는 날")
+        TopBar({ Nav.pop() }, title = "쉬는 날 고치기")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Text("쉬는 날을 알려 주면 둘 다 쉬는 날을 찾아 데이트를 제안해요. 휴가·연차·출근 일정을 넣으면 그날은 따로 반영해요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            Text("보통은 일정을 보고 알아서 파악해요. 짐작이 틀렸을 때만 여기서 고쳐 주세요. 휴가·연차·출근 일정은 그날만 따로 반영해요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            if (wasSet) {
+                Text(
+                    "고친 값 지우고 다시 알아서 파악하기",
+                    style = T.label, color = p.ink,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = !saving) { reset() }.padding(vertical = 6.dp),
+                )
+            }
             Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("요일마다", filled = !shift) { shift = false }
                 Pill("교대 근무", filled = shift) { shift = true }

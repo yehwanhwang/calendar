@@ -88,7 +88,7 @@ export function withMarks(pattern, marks) {
   if (!marks?.work || !marks.dates?.length) return pattern ?? null;
   const workDates = marks.dates;
   const workMonths = [...new Set(workDates.map((d) => d.slice(0, 7)))];
-  if (!pattern) return { weekdays: [], cycle: null, holidays: true, extraOff: [], extraWork: [], workDates, workMonths, markedOnly: true };
+  if (!pattern) return { weekdays: [], cycle: null, holidays: true, extraOff: [], extraWork: [], workDates, workMonths, markedOnly: true, source: 'marks' };
   return { ...pattern, workDates, workMonths, markedOnly: false };
 }
 
@@ -206,6 +206,216 @@ export function commonOffDays(patterns, from, to, { events = [], categories = []
 }
 
 /**
+ * 설정 없이 일정만 보고 한 사람(seat)의 고정 쉬는 요일을 짐작한다.
+ * 지난 weeks 주 동안 그 사람(본인 카테고리 + 함께 카테고리) 일정 중
+ *   쉬는 표시: '휴무·연차·휴가…' 일정, 낮 시간(06~16시 시작) 일정
+ *   일하는 표시: '출근·근무·당직…' 일정
+ * 이 같은 요일에 3번 이상, 일정이 있던 주의 40% 이상 쉬는 표시가 있고 일하는 표시가 그 절반 미만이면 쉬는 요일.
+ * 공휴일에 '출근' 일정이 있던 적이 있으면 공휴일에도 일하는 사람으로 본다.
+ * → { weekdays, cycle:null, holidays, extraOff:[], extraWork:[], source:'events', seen } | null
+ */
+export function inferOffPattern(events, categories, seat, today, weeks = 16, holidays = null) {
+  const from = addDays(today, -7 * weeks);
+  const to = addDays(today, -1);
+  const idx = dayIndex(events, categories, from, to);
+  const off = [0, 0, 0, 0, 0, 0, 0];
+  const work = [0, 0, 0, 0, 0, 0, 0];
+  const activeWeeks = new Set();
+  let workedHoliday = false;
+  const hol = holidays ?? holidaysBetween(from, to);
+  for (const [d, items] of idx) {
+    const own = items.filter((it) => mine(it, seat) && !it.isAnniversary);
+    if (!own.length) continue;
+    activeWeeks.add(Math.floor(diffDays(d, from) / 7));
+    const wd = weekday(d);
+    if (own.some((it) => it.kind === 'work')) {
+      work[wd]++;
+      if (hol[d]) workedHoliday = true;
+      continue;
+    }
+    const offEv = own.some((it) => it.kind === 'off');
+    const daytime = own.some((it) => it.kind == null && it.startTime && it.startTime >= '06:00' && it.startTime < '16:00');
+    if (offEv || daytime) off[wd]++;
+  }
+  const w = activeWeeks.size;
+  if (w < 4) return null;
+  const weekdays = [0, 1, 2, 3, 4, 5, 6].filter((d) => off[d] >= 3 && off[d] >= w * 0.4 && work[d] * 2 < off[d]);
+  if (!weekdays.length || weekdays.length > 4) return null;
+  return { weekdays, cycle: null, holidays: !workedHoliday, extraOff: [], extraWork: [], source: 'events', seen: off };
+}
+
+/** AI 프로필의 사람 정보 → 패턴 */
+function profilePattern(person) {
+  const wds = Array.isArray(person?.offWeekdays) ? person.offWeekdays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [];
+  if (!wds.length || person.confidence === 'low') return null;
+  return { weekdays: [...new Set(wds)].sort(), cycle: null, holidays: person.holidays !== false, extraOff: [], extraWork: [], source: 'ai' };
+}
+
+/**
+ * 사람별 최종 패턴: 사람이 고친 값(prefs.offPattern) > AI 프로필 > 일정 짐작.
+ * members = { a, b } (member 또는 undefined) → { a: pattern|null, b: pattern|null } (pattern.source = 'set'|'ai'|'events')
+ */
+export function effectivePatterns({ members, events, categories, today, profile }) {
+  const out = {};
+  for (const seat of ['a', 'b']) {
+    const m = members[seat];
+    if (!m) {
+      out[seat] = null;
+      continue;
+    }
+    const set = m.prefs?.offPattern;
+    out[seat] = set ? { ...set, source: 'set' } : profilePattern(profile?.people?.[seat]) ?? inferOffPattern(events, categories, seat, today);
+  }
+  return out;
+}
+
+// ---- 둘의 활동 프로필(데이트 제안을 둘에게 맞추려고) ----
+
+const PLACE = /^장소:\s*(.+)$/m;
+
+/** 활동으로 볼 일정: 할 일·기념일·휴무/출근 표시는 뺀다 */
+function activityItems(events, categories, from, to) {
+  const byId = Object.fromEntries(categories.map((c) => [c.id, c]));
+  return expandAll(
+    events.filter((e) => byId[e.categoryId]?.kind !== 'todo' && !e.isAnniversary && !kindOf(e.title)),
+    from,
+    to,
+  ).map((o) => ({
+    date: o.date,
+    time: o.event.startTime,
+    owner: ownerOf(o.event, byId),
+    title: o.event.title.trim(),
+    place: (o.event.memo ?? '').match(PLACE)?.[1]?.trim().slice(0, 40) ?? null,
+  }));
+}
+
+/** AI 없이 만드는 프로필: 지난 6개월 '함께' 일정 제목(또는 끝 낱말)이 반복된 것 */
+export function plainProfile(events, categories, today) {
+  const items = activityItems(events, categories, addDays(today, -183), today).filter((x) => x.owner === 'both');
+  const count = new Map();
+  for (const x of items) {
+    const words = x.title.split(/\s+/);
+    const key = words.length > 1 ? words[words.length - 1] : x.title;
+    const c = count.get(key) ?? { what: key, count: 0, last: x.date, where: null };
+    c.count++;
+    if (x.date >= c.last) {
+      c.last = x.date;
+      if (x.place) c.where = x.place;
+      else if (words.length > 1) c.where = words.slice(0, -1).join(' ');
+    }
+    count.set(key, c);
+  }
+  const likes = [...count.values()].filter((c) => c.count >= 2).sort((a, b) => b.count - a.count || (b.last > a.last ? 1 : -1)).slice(0, 6);
+  return { likes, ideas: [], people: {}, summary: '', source: 'events' };
+}
+
+/** 프로필을 만들 AI 요청: 지난 6개월 일정(날짜·요일·시각·누구·제목·장소만, 메모 본문은 보내지 않음) */
+export function profilePrompt({ events, categories, today, names, upcoming = [] }) {
+  const items = activityItems(events, categories, addDays(today, -183), today);
+  const offWork = dayIndex(events, categories, addDays(today, -112), today);
+  const who = (o) => (o === 'both' ? '함께' : names[o]);
+  const lines = items.slice(-400).map((x) => `${x.date} ${WEEKDAYS[weekday(x.date)]} ${x.time ?? '종일'} [${who(x.owner)}] ${x.title}${x.place ? ` @${x.place}` : ''}`);
+  const marks = [];
+  for (const [d, list] of [...offWork.entries()].sort()) {
+    for (const it of list) if (it.kind) marks.push(`${d} ${WEEKDAYS[weekday(d)]} [${who(it.owner)}] ${it.kind === 'off' ? '쉼' : '일함'}: ${it.title}`);
+  }
+  return {
+    kind: 'freeTime.profile',
+    effort: 'medium',
+    maxTokens: 4000,
+    system: [
+      '너는 커플 캘린더 앱의 도우미야. 두 사람의 지난 일정을 보고 생활 패턴을 정리해.',
+      '1) 사람마다 고정으로 쉬는 요일(0=일 … 6=토)을 짐작해. 낮 시간에 여가·개인 일정이 반복되는 요일, 휴무·연차 표시, 출근 표시를 근거로. 근거가 약하면 confidence 를 low 로.',
+      '2) 둘이 실제로 자주 함께 한 활동(예: 등산, 러닝, 전시)을 횟수와 함께. 일정에 없는 활동은 지어내지 마.',
+      '3) 그 패턴에 맞는 다음 데이트 제안 3개를 짧게(20자 안쪽). 해 온 활동의 연장선으로(새 코스·새 장소·계절에 맞게). 둘이 해 본 적 없는 쇼핑·카페 같은 흔한 제안은 하지 마. 선물 제안도 하지 마.',
+      '4) summary: 두 사람 패턴 한 문장, 해요체.',
+    ].join('\n'),
+    content: [
+      {
+        type: 'text',
+        text: [
+          `오늘: ${today} (${WEEKDAYS[weekday(today)]})`,
+          `두 사람: a=${names.a}, b=${names.b}`,
+          upcoming.length ? `다가오는 둘 다 쉬는 날: ${upcoming.join(', ')}` : '',
+          '',
+          '쉼/일함 표시 일정(지난 16주):',
+          ...(marks.length ? marks.slice(-200) : ['(없음)']),
+          '',
+          '활동 일정(지난 6개월):',
+          ...(lines.length ? lines : ['(없음)']),
+        ].join('\n'),
+      },
+    ],
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['people', 'likes', 'ideas', 'summary'],
+      properties: {
+        people: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['a', 'b'],
+          properties: Object.fromEntries(
+            ['a', 'b'].map((k) => [
+              k,
+              {
+                type: 'object',
+                additionalProperties: false,
+                required: ['offWeekdays', 'confidence', 'holidays'],
+                properties: {
+                  offWeekdays: { type: 'array', items: { type: 'integer' } },
+                  confidence: { type: 'string', enum: ['high', 'low'] },
+                  holidays: { type: 'boolean', description: '공휴일에도 쉬는지' },
+                },
+              },
+            ]),
+          ),
+        },
+        likes: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['what', 'count', 'where'],
+            properties: { what: { type: 'string' }, count: { type: 'integer' }, where: { type: 'string', description: '자주 간 곳, 없으면 빈 문자열' } },
+          },
+        },
+        ideas: { type: 'array', items: { type: 'string' } },
+        summary: { type: 'string' },
+      },
+    },
+  };
+}
+
+/** AI 프로필 검사 */
+export function cleanProfile(raw) {
+  const person = (p) => ({
+    offWeekdays: Array.isArray(p?.offWeekdays) ? [...new Set(p.offWeekdays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [],
+    confidence: p?.confidence === 'high' ? 'high' : 'low',
+    holidays: p?.holidays !== false,
+  });
+  const str = (v, n) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+  return {
+    people: { a: person(raw?.people?.a), b: person(raw?.people?.b) },
+    likes: (Array.isArray(raw?.likes) ? raw.likes : [])
+      .filter((l) => str(l?.what, 20))
+      .slice(0, 6)
+      .map((l) => ({ what: str(l.what, 20), count: Number.isInteger(l.count) ? Math.max(0, l.count) : 0, where: str(l.where, 40) || null })),
+    ideas: (Array.isArray(raw?.ideas) ? raw.ideas : []).map((x) => str(x, 30)).filter(Boolean).slice(0, 3),
+    summary: str(raw?.summary, 200),
+    source: 'ai',
+  };
+}
+
+/** 프로필로 만든 제안 한 마디(알림용) */
+export function profileIdea(profile, n = 0) {
+  if (profile?.ideas?.length) return profile.ideas[n % profile.ideas.length];
+  const top = profile?.likes?.[0];
+  if (!top) return null;
+  return top.where ? `${top.where} ${top.what}` : `요즘 자주 한 ${top.what}`;
+}
+
+/**
  * 지난 일정에서 고정 휴무 요일을 알아챈다(패턴을 아직 안 정한 사람에게 "월요일마다 쉬시나 봐요" 묻기용).
  * today 기준 지난 weeks 주 동안 '휴무·연차…' 일정이 같은 요일에 3번 이상, 그리고 그 기간 주의 절반 이상이면 그 요일.
  * → { weekdays:[1], seen:{1:5}, weeks } | null
@@ -234,7 +444,7 @@ export function guessWeekdays(events, categories, who, today, weeks = 12) {
 const fmt = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}(${WEEKDAYS[weekday(d)]})`;
 
 /** 다음 주(월~일) 둘 다 쉬는 날 알림 문구. 보낼 게 없으면 null. today 는 KST 날짜. */
-export function weeklyNudge(result, today) {
+export function weeklyNudge(result, today, idea = null) {
   const wd = weekday(today);
   const nextMon = addDays(today, ((8 - wd) % 7) || 7);
   const nextSun = addDays(nextMon, 6);
@@ -243,7 +453,9 @@ export function weeklyNudge(result, today) {
   const list = days.map((x) => fmt(x.date)).join(', ');
   return {
     title: '다음 주 둘 다 쉬는 날',
-    body: days.length === 1 ? `${list}에 둘 다 쉬어요. 데이트 계획 세워 볼까요?` : `${list} 둘 다 쉬어요. 어디 갈지 정해 볼까요?`,
+    body: idea
+      ? `${list}${days.length === 1 ? '에' : ''} 둘 다 쉬어요. ${idea} 어때요?`
+      : days.length === 1 ? `${list}에 둘 다 쉬어요. 데이트 계획 세워 볼까요?` : `${list} 둘 다 쉬어요. 어디 갈지 정해 볼까요?`,
     date: days[0].date,
     url: `/free?d=${days[0].date}`,
   };
@@ -253,7 +465,7 @@ export function weeklyNudge(result, today) {
 export function plainAnswer(result, names = { a: '나', b: '짝' }) {
   if (result.missing.length) {
     const who = result.missing.map((r) => names[r]).join('·');
-    return `${who}님의 쉬는 날을 아직 몰라요. 설정 → 내 쉬는 날에서 정해 주세요.`;
+    return `아직 일정이 적어서 ${who}님이 쉬는 날을 모르겠어요. '휴무'·'연차' 같은 일정이나 쉬는 날 약속이 쌓이면 알아서 파악해요.`;
   }
   const open = result.days.filter((x) => x.free !== 'planned');
   if (!open.length) return '이 기간에는 둘 다 쉬는 날이 없어요.';
@@ -290,7 +502,7 @@ export function askRange(today) {
 }
 
 /** AI 에 넘길 요청(source/server/ai.js 의 aiJson 모양). 일정 제목은 그날 둘이 함께 잡은 것·개인 시간 일정만 넘긴다. */
-export function askPrompt({ q, today, result, names, region }) {
+export function askPrompt({ q, today, result, names, region, profile }) {
   const lines = result.days.map((x) => {
     const bits = [`${x.date} ${WEEKDAYS[x.weekday]}`];
     if (x.planned.length) bits.push(`이미 함께: ${x.planned.join(', ')}`);
@@ -306,7 +518,8 @@ export function askPrompt({ q, today, result, names, region }) {
       '아래 "둘 다 쉬는 날" 목록은 앱이 계산한 사실이야. 목록에 없는 날을 쉬는 날이라고 하지 마.',
       '질문이 목록 기간 밖을 물으면 그 기간은 아직 못 본다고 짧게 말해.',
       '답은 친근한 해요체, 두세 문장. 날짜는 "12월 14일(월)" 꼴로.',
-      '데이트 제안은 계절·요일(평일이면 덜 붐빔)·그날 일정 사이 빈 시간에 맞춰 구체적으로 하나씩. 지역을 모르면 지역 이름을 지어내지 마.',
+      '데이트 제안은 "둘이 해 온 것" 목록에 맞춰(같은 활동의 새 코스·새 장소·계절에 맞게) 하나씩. 둘이 해 본 적 없는 쇼핑·카페 같은 흔한 제안이나 선물 제안은 하지 마.',
+      '그날 일정 사이 빈 시간·요일(평일이면 덜 붐빔)도 고려해. 장소를 모르면 장소 이름을 지어내지 마.',
     ].join('\n'),
     content: [
       {
@@ -314,6 +527,8 @@ export function askPrompt({ q, today, result, names, region }) {
         text: [
           `오늘: ${today} (${WEEKDAYS[weekday(today)]}), 시간대 Asia/Seoul`,
           `두 사람: ${names.a}, ${names.b}${region ? ` / 사는 곳: ${region}` : ''}`,
+          `둘이 해 온 것: ${profile?.likes?.length ? profile.likes.map((l) => `${l.what}${l.where ? `(${l.where})` : ''} ${l.count}번`).join(', ') : '(모름)'}`,
+          profile?.summary ? `패턴: ${profile.summary}` : '',
           `둘 다 쉬는 날(${result.days.length ? '' : '없음'}):`,
           ...lines,
           '',
