@@ -11,6 +11,7 @@
 import { expandAll } from '../src/lib/recurrence.ts';
 import { addDays, diffDays, weekday, WEEKDAYS } from '../src/lib/dates.ts';
 import { fail } from './errors.js';
+import { ACTIVITIES, activitiesOf } from './activities.js';
 import * as KR from '@hyunbinseo/holidays-kr/all';
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -89,6 +90,11 @@ export function withMarks(pattern, marks) {
   const workDates = marks.dates;
   const workMonths = [...new Set(workDates.map((d) => d.slice(0, 7)))];
   if (!pattern) return { weekdays: [], cycle: null, holidays: true, extraOff: [], extraWork: [], workDates, workMonths, markedOnly: true, source: 'marks' };
+  // 일정에서 짐작한 '출근 없는 날 쉼' 패턴이면 찍은 날을 합친다
+  if (pattern.markedOnly) {
+    const all = [...new Set([...(pattern.workDates ?? []), ...workDates])].sort();
+    return { ...pattern, workDates: all, workMonths: [...new Set([...(pattern.workMonths ?? []), ...workMonths])] };
+  }
   return { ...pattern, workDates, workMonths, markedOnly: false };
 }
 
@@ -206,8 +212,9 @@ export function commonOffDays(patterns, from, to, { events = [], categories = []
 }
 
 /**
- * 설정 없이 일정만 보고 한 사람(seat)의 고정 쉬는 요일을 짐작한다.
- * 지난 weeks 주 동안 그 사람(본인 카테고리 + 함께 카테고리) 일정 중
+ * 설정 없이 일정만 보고 한 사람(seat)이 쉬는 날을 짐작한다.
+ * 본인 카테고리에 '출근·근무' 일정이 4번 이상(지난 weeks 주~앞으로 6달) 있으면 날짜 방식: 출근 일정이 있는 달에서 출근 없는 날은 쉼.
+ * 아니면 지난 weeks 주 동안 그 사람(본인 카테고리 + 함께 카테고리) 일정 중
  *   쉬는 표시: '휴무·연차·휴가…' 일정, 낮 시간(06~16시 시작) 일정
  *   일하는 표시: '출근·근무·당직…' 일정
  * 이 같은 요일에 3번 이상, 일정이 있던 주의 40% 이상 쉬는 표시가 있고 일하는 표시가 그 절반 미만이면 쉬는 요일.
@@ -217,6 +224,17 @@ export function commonOffDays(patterns, from, to, { events = [], categories = []
 export function inferOffPattern(events, categories, seat, today, weeks = 16, holidays = null) {
   const from = addDays(today, -7 * weeks);
   const to = addDays(today, -1);
+  // 1) 출근을 날짜마다 일정으로 적는 사람(프리랜서 등): 출근 일정이 있는 달은 출근 없는 날이 쉬는 날
+  const ahead = dayIndex(events, categories, from, addDays(today, 183));
+  const workDates = [...ahead.entries()]
+    .filter(([, items]) => items.some((it) => it.owner === seat && it.kind === 'work'))
+    .map(([d]) => d)
+    .sort();
+  if (workDates.length >= 4) {
+    const workMonths = [...new Set(workDates.map((d) => d.slice(0, 7)))];
+    return { weekdays: [], cycle: null, holidays: true, extraOff: [], extraWork: [], workDates, workMonths, markedOnly: true, source: 'events' };
+  }
+  // 2) 출근을 안 적는 사람: 요일마다 쉬는 표시를 센다
   const idx = dayIndex(events, categories, from, to);
   const off = [0, 0, 0, 0, 0, 0, 0];
   const work = [0, 0, 0, 0, 0, 0, 0];
@@ -264,7 +282,13 @@ export function effectivePatterns({ members, events, categories, today, profile 
       continue;
     }
     const set = m.prefs?.offPattern;
-    out[seat] = set ? { ...set, source: 'set' } : profilePattern(profile?.people?.[seat]) ?? inferOffPattern(events, categories, seat, today);
+    if (set) {
+      out[seat] = { ...set, source: 'set' };
+      continue;
+    }
+    // 출근 일정을 날짜마다 적는 사람은 일정이 가장 정확하다 → 그다음 AI 프로필 → 요일 짐작
+    const guess = inferOffPattern(events, categories, seat, today);
+    out[seat] = guess?.markedOnly ? guess : profilePattern(profile?.people?.[seat]) ?? guess;
   }
   return out;
 }
@@ -289,23 +313,27 @@ function activityItems(events, categories, from, to) {
   }));
 }
 
-/** AI 없이 만드는 프로필: 지난 6개월 '함께' 일정 제목(또는 끝 낱말)이 반복된 것 */
+/** AI 없이 만드는 프로필: 지난 6개월 일정을 활동 묶음(activitiesOf)으로 센다. 일정 하나(회차 하나)는 한 번만. */
 export function plainProfile(events, categories, today) {
-  const items = activityItems(events, categories, addDays(today, -183), today).filter((x) => x.owner === 'both');
+  const items = activityItems(events, categories, addDays(today, -183), today);
   const count = new Map();
   for (const x of items) {
-    const words = x.title.split(/\s+/);
-    const key = words.length > 1 ? words[words.length - 1] : x.title;
-    const c = count.get(key) ?? { what: key, count: 0, last: x.date, where: null };
-    c.count++;
-    if (x.date >= c.last) {
-      c.last = x.date;
-      if (x.place) c.where = x.place;
-      else if (words.length > 1) c.where = words.slice(0, -1).join(' ');
+    for (const what of activitiesOf(x.title)) {
+      const c = count.get(what) ?? { what, count: 0, last: x.date, where: null };
+      c.count++;
+      if (x.date >= c.last) {
+        c.last = x.date;
+        if (x.place) c.where = x.place;
+      }
+      count.set(what, c);
     }
-    count.set(key, c);
   }
-  const likes = [...count.values()].filter((c) => c.count >= 2).sort((a, b) => b.count - a.count || (b.last > a.last ? 1 : -1)).slice(0, 6);
+  const named = new Set(ACTIVITIES.map(([n]) => n));
+  // 묶음에 없는 제목은 세 번 넘게 반복될 때만
+  const likes = [...count.values()]
+    .filter((c) => (named.has(c.what) ? c.count >= 2 : c.count >= 3))
+    .sort((a, b) => b.count - a.count || (b.last > a.last ? 1 : -1))
+    .slice(0, 6);
   return { likes, ideas: [], people: {}, summary: '', source: 'events' };
 }
 
