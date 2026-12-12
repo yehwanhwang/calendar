@@ -126,7 +126,7 @@ export default (ctx) => {
       item,
       viewerIsFor: item.event.annFor && viewer ? item.event.annFor === viewer.userId : null,
       offDays,
-      area: pick('area'),
+      area: pick('area') || pick('dateRegion'),
       budget: pick('giftBudget'),
       avoid: prev ? [...prev.ideas.gifts.map((g) => g.name), ...prev.ideas.places.map((x) => x.name)] : [],
     });

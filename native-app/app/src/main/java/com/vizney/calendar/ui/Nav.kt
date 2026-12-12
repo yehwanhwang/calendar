@@ -12,7 +12,7 @@ enum class Tab { Calendar, Diary, Activity, Memo }
 sealed interface Screen {
     data class Event(val id: String, val date: String? = null) : Screen
     /** id 가 있으면 고치기, copyOf 가 있으면 그 일정을 복사해 새로 */
-    data class Editor(val id: String? = null, val date: String? = null, val copyOf: String? = null, val title: String? = null, val memo: String? = null) : Screen
+    data class Editor(val id: String? = null, val date: String? = null, val copyOf: String? = null, val title: String? = null, val memo: String? = null, val annKind: String? = null) : Screen
     data class MemoEdit(val id: String? = null) : Screen
     data class DiaryWrite(val id: String? = null) : Screen
     data class DiaryPost(val id: String) : Screen
@@ -22,6 +22,10 @@ sealed interface Screen {
     /** 둘 다 쉬는 날 목록·물어보기, 내 쉬는 날 설정 */
     data object FreeTime : Screen
     data object OffPattern : Screen
+    /** 다가오는 기념일 목록·알림 설정 */
+    data object Anniversaries : Screen
+    /** 기념일 한 회차: D-day, 선물·장소 아이디어 */
+    data class AnniversaryDetail(val eventId: String, val date: String) : Screen
 }
 
 object Nav {
@@ -89,6 +93,13 @@ object Nav {
                 stack.clear()
                 tab = Tab.Calendar
                 push(Screen.Event(id, d))
+            }
+            "anniversary" -> {
+                val e = q.split('&').firstOrNull { it.startsWith("e=") }?.substringAfter("e=")
+                val d = q.split('&').firstOrNull { it.startsWith("d=") }?.substringAfter("d=")
+                stack.clear()
+                tab = Tab.Calendar
+                if (e != null && d != null) push(Screen.AnniversaryDetail(e, d)) else push(Screen.Anniversaries)
             }
             "diary", "album" -> { stack.clear(); tab = Tab.Diary }
             "memo" -> { stack.clear(); tab = Tab.Memo }

@@ -75,4 +75,18 @@ class DomainTest {
         assertEquals(1, a.years)
         assertEquals("D-17", a.ddayLabel)
     }
+
+    @Test fun anniversaryMilestones() {
+        // 웹·서버(server/test/anniversary.test.js)와 같은 값
+        val e = ev("사귄 날", "2026-12-12", repeat = "yearly").copy(isAnniversary = true, annKind = "dating")
+        val list = Anniversaries.upcoming(listOf(e), "2026-12-13", 400)
+        val hundred = list.first { it.days == 100 }
+        assertEquals("2027-03-21", hundred.date)
+        assertEquals("사귄 날 100일", hundred.label)
+        assertEquals("사귄 날 1주년", list.first { it.years == 1 }.label)
+        assertEquals(true, Anniversaries.isMilestone(2000))
+        assertEquals(false, Anniversaries.isMilestone(1100))
+        val bd = ev("예빵 생일", "1990-05-01", repeat = "yearly").copy(isAnniversary = true, annKind = "birthday")
+        assertEquals("예빵 생일", Anniversaries.upcoming(listOf(bd), "2026-12-12").single().label)
+    }
 }

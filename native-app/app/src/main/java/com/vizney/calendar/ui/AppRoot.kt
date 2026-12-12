@@ -230,6 +230,8 @@ private fun Main() {
                 is Screen.CategoryEdit -> CategoryEditScreen(screen)
                 Screen.FreeTime -> FreeTimeScreen()
                 Screen.OffPattern -> OffPatternScreen()
+                Screen.Anniversaries -> AnniversaryListScreen()
+                is Screen.AnniversaryDetail -> AnniversaryDetailScreen(screen)
             }
         }
     }

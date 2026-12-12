@@ -87,13 +87,37 @@ object Recurrence {
     }
 }
 
-/** 다가오는 기념일 */
-data class Anniversary(val event: CalEvent, val date: String, val dday: Long, val years: Int) {
+/** 다가오는 기념일 한 회차 (웹·서버 src/lib/anniversary.ts 와 같은 규칙) */
+data class Anniversary(
+    val event: CalEvent,
+    val date: String,
+    val dday: Long,
+    /** N주년 (0이면 표시 안 함) */
+    val years: Int,
+    /** 날 세기 회차면 며칠째인지(100, 200 …), 아니면 0 */
+    val days: Int = 0,
+    /** '사귄 날 100일', '결혼기념일 3주년', '예빵 생일' */
+    val label: String = event.title,
+) {
     val ddayLabel get() = if (dday == 0L) "D-day" else "D-$dday"
-    val title get() = if (years > 0) "${event.title} ${years}주년" else event.title
+    val title get() = label
+    val kind get() = event.annKind ?: "other"
+    val key get() = "${event.id}:$date"
 }
 
 object Anniversaries {
+    val DEFAULT_REMIND = listOf(14, 7, 1, 0)
+    val REMIND_CHOICES = listOf(30, 14, 7, 3, 1, 0)
+    val BUDGETS = listOf("5만원 이하", "5~10만원", "10~30만원", "30만원 이상")
+
+    fun countsDays(e: CalEvent) = e.countDays ?: (e.annKind == "dating")
+
+    /** 사귄 날을 1일로 센다(한국식) */
+    fun dayNumber(e: CalEvent, date: String): Long = Dates.diffDays(date, e.startDate) + 1
+
+    /** 챙길 만한 날: 100일 단위는 1000일까지, 그 뒤는 1000일 단위 */
+    fun isMilestone(n: Long) = n > 0 && ((n % 100 == 0L && n <= 1000) || n % 1000 == 0L)
+
     private fun yearsAt(e: CalEvent, date: String): Int {
         if (e.repeat == "lunar_yearly") {
             val a = Lunar.solarToLunar(e.startDate)
@@ -103,12 +127,38 @@ object Anniversaries {
         return if (e.repeat == "yearly" || e.repeat == "lunar_yearly") Dates.parse(date).year - Dates.parse(e.startDate).year else 0
     }
 
-    fun upcoming(events: Collection<CalEvent>, today: String, withinDays: Long = 366): List<Anniversary> =
-        events.filter { it.isAnniversary }.mapNotNull { e ->
-            val o = Recurrence.next(e, today, withinDays) ?: return@mapNotNull null
-            val dday = Dates.diffDays(o.date, today)
-            if (dday > withinDays) null else Anniversary(e, o.date, maxOf(0L, dday), yearsAt(e, o.date))
-        }.sortedBy { it.dday }
+    private fun yearlyLabel(e: CalEvent, years: Int) =
+        if (e.annKind == "birthday" || years <= 0) e.title else "${e.title} ${years}주년"
+
+    fun upcoming(events: Collection<CalEvent>, today: String, withinDays: Long = 366): List<Anniversary> {
+        val out = ArrayList<Anniversary>()
+        val to = Dates.addDays(today, withinDays)
+        for (e in events) {
+            if (!e.isAnniversary) continue
+            Recurrence.next(e, today, withinDays)?.let { o ->
+                val dday = Dates.diffDays(o.date, today)
+                if (dday <= withinDays) {
+                    val y = yearsAt(e, o.date)
+                    out += Anniversary(e, o.date, maxOf(0L, dday), y, 0, yearlyLabel(e, y))
+                }
+            }
+            if (countsDays(e)) {
+                val first = maxOf(1L, dayNumber(e, today))
+                val last = dayNumber(e, to)
+                var n = ((first + 99) / 100) * 100
+                while (n <= last) {
+                    if (isMilestone(n)) {
+                        val d = Dates.addDays(e.startDate, n - 1)
+                        if (out.none { it.event.id == e.id && it.date == d }) {
+                            out += Anniversary(e, d, Dates.diffDays(d, today), 0, n.toInt(), "${e.title} ${n}일")
+                        }
+                    }
+                    n += 100
+                }
+            }
+        }
+        return out.sortedWith(compareBy<Anniversary> { it.dday }.thenBy { it.label })
+    }
 }
 
 /** 한 주에 놓인 막대 */
