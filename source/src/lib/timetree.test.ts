@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildTimeTreeImport, parseTimeTree, planTimeTree, type TimeTreeDump, type TimeTreeRawEvent } from './timetree';
+import { buildTimeTreeImport, isExercise, parseTimeTree, planTimeTree, type TimeTreeDump, type TimeTreeRawEvent } from './timetree';
+import type { CalEvent, Category } from './types';
 
 const ME = 11;
 const PARTNER = 22;
@@ -102,5 +103,86 @@ describe('타임트리 원본 가져오기', () => {
     expect(out.events.some((e) => e.title === '지운 일정')).toBe(false);
     expect(out.events.every((e) => /^timetree:uuid-\d+$/.test(e.sourceUid ?? ''))).toBe(true);
     expect(() => parseTimeTree('{"events":[]}')).toThrow();
+  });
+
+  describe('지금 달력에 맞춰 넣기', () => {
+    const cat = (id: string, name: string, owner: string, kind = 'event') => ({ id, name, owner, kind, color: 'gray', notify: true, sort: 0 }) as unknown as Category;
+    const categories = [cat('c-both', '함께', 'both'), cat('c-a', '나', 'a'), cat('c-b', '짝', 'b'), cat('c-todo', '할 일', 'both', 'todo'), cat('c-ex', '운동', 'both'), cat('c-work', '출근', 'a')];
+    const mine = (title: string, startDate: string, sourceUid: string | null = null) => ({ id: `e-${title}-${startDate}`, title, startDate, endDate: startDate, sourceUid }) as unknown as CalEvent;
+    const more: TimeTreeRawEvent[] = [
+      ...events,
+      ev('보관만 한 메모', kst('2026-12-05T10:00'), { category: 2 }),
+      ev('To do', day('2026-11-16'), { all_day: true, end_at: day('2026-11-16'), note: '세탁소\n은행' }),
+      ev('5월 혜선', day('2026-05-31'), { all_day: true, end_at: day('2026-05-31') }),
+      ev('☎️', kst('2026-03-08T10:00')),
+      ev('아쉬탕가', kst('2026-12-10T07:00')),
+      ev('예환출근', kst('2026-12-10T07:00'), { attendees: [ME] }),
+      ev('까치산 임장', kst('2026-06-01T10:00')),
+      ev('부산 여행', kst('2026-06-02T10:00')),
+    ];
+    const calendar = { categories, events: [mine('아쉬탕가', '2026-12-10'), mine('출근', '2026-12-10'), mine('관악산 등산', '2026-11-01', 'timetree:old')] };
+    const p2 = planTimeTree({ ...dump, events: more }, { ...me, role: 'a' }, { ...partner, role: 'b' }, calendar);
+    const catOf2 = (w: string) => ({ both: 'c-both', me: 'c-a', partner: 'c-b' })[w] ?? null;
+    const owners = { 1: 'both', 9: 'me', 3: 'partner' } as const;
+    const byTitle = (list: CalEvent[]) => Object.fromEntries(list.map((e) => [e.title, e.categoryId]));
+
+    it("운동 일정은 '운동' 카테고리로, 출근 일정은 '출근' 카테고리로", () => {
+      const out = buildTimeTreeImport(p2, { owners, categoryOf: catOf2, useStamps: true, today: '2026-12-12' });
+      expect(byTitle(out.events)).toMatchObject({
+        '관악산 등산': 'c-ex',
+        '양재 클라이밍': 'c-ex',
+        '복사골 수영': 'c-ex',
+        '지리산 종주': 'c-ex',
+        예환클라이밍: 'c-ex',
+        클라이밍크루: 'c-ex',
+        캠핑: 'c-both',
+        영화: 'c-both',
+        미용실: 'c-a',
+        '혜선 면접': 'c-b',
+        // 내 이름이 든 출근은 내 '출근' 카테고리로, 짝 출근은 짝 카테고리로
+        '예환출근 나마스떼': 'c-work',
+        '혜선 출근': 'c-b',
+        '까치산 임장': 'c-both',
+        '부산 여행': 'c-both',
+      });
+      // 1년 넘게 지나 찍지 못하는 출근도 '출근' 카테고리의 일정으로
+      expect(out.events.find((e) => e.startDate === '2025-06-02')?.categoryId).toBe('c-work');
+      expect(p2.routes.map((r) => [r.name, r.count])).toEqual([
+        ['운동', 6],
+        ['출근', 1],
+      ]);
+      // 화면에서 끄면 누구 일정인지에 따라
+      const off = buildTimeTreeImport(p2, { owners, categoryOf: catOf2, useStamps: true, today: '2026-12-12', routesOff: { 'c-ex': true } });
+      expect(byTitle(off.events)).toMatchObject({ '관악산 등산': 'c-both', 예환클라이밍: 'c-a' });
+      // 출근을 일정으로 넣으면 '출근' 카테고리로 가고, 전에 찍어 둔 날은 지운다
+      const plain = buildTimeTreeImport(p2, { owners, categoryOf: catOf2, useStamps: false, today: '2026-12-12' });
+      expect(plain.events.filter((e) => e.title === '예환출근' || e.title === '출근').map((e) => e.categoryId)).toEqual(['c-work', 'c-work', 'c-work', 'c-work']);
+      expect(plain.unstampDates).toEqual(['2026-12-02', '2026-12-04', '2026-12-09', '2026-12-10']);
+    });
+
+    it('보관 메모·할 일용 빈 일정·달력에 이미 있는 일정은 넣지 않고, 전에 넣었으면 지우게 알려 준다', () => {
+      const out = buildTimeTreeImport(p2, { owners, categoryOf: catOf2, useStamps: true, today: '2026-12-12' });
+      const titles = out.events.map((e) => e.title);
+      for (const t of ['보관만 한 메모', 'To do', '5월 혜선', '☎️', '혜선할일', '아쉬탕가', '지운 일정']) expect(titles).not.toContain(t);
+      expect(p2.keep).toBe(1);
+      expect(p2.junk).toEqual({ count: 4, samples: ['☎️', '5월 혜선', 'To do', '혜선할일'] });
+      expect(p2.dupes).toBe(1);
+      // 타임트리에서 온 일정은 겹침으로 보지 않는다(다시 가져올 때 카테고리를 고쳐야 하니)
+      expect(titles).toContain('관악산 등산');
+      // 달력에 '출근' 일정이 이미 있는 날도 찍기는 한다
+      expect(out.stampDates).toContain('2026-12-10');
+      // 넣지 않는 것은 모두 drop 에(찍은 출근 포함). 지운 일정은 원본에 없는 것으로 친다
+      const going = new Set(out.events.map((e) => e.sourceUid));
+      expect(out.drop.length + out.events.length).toBe(more.length - 1);
+      expect(out.drop.some((u) => going.has(u))).toBe(false);
+      // 할 일용 일정도 넣겠다고 하면 넣는다
+      const keep = buildTimeTreeImport(p2, { owners, categoryOf: catOf2, useStamps: true, today: '2026-12-12', keepJunk: true });
+      expect(keep.events.map((e) => e.title)).toEqual(expect.arrayContaining(['To do', '혜선할일']));
+    });
+
+    it('운동으로 보는 제목', () => {
+      for (const t of ['북한산비봉가기', '계양산+복사골수영장 자유수영', '아몰랑보고팡계양산🙃', '강서리드', '빈야사', '싱잉볼이완명상', '충주탄금호 철인3종', '한강 오픈워터+ 자전거+달리기', '예환하프마라톤']) expect(isExercise(t), t).toBe(true);
+      for (const t of ['부동산 임장', '까치산 임장', '우리사위랑 축구시청&옻닭', '가리산자연휴양림 가족여행', '감악산 캠핑 🏕', '부산 여행', '더현대 일산', '커플 수영복 구매', '브래드 월스 사진전', '재산명세서 공개']) expect(isExercise(t), t).toBe(false);
+    });
   });
 });

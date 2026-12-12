@@ -35,6 +35,8 @@ export function SettingsView() {
   const [tt, setTt] = useState<TimeTreePlan | null>(null);
   const [ttOwners, setTtOwners] = useState<Record<number, TtWho>>({});
   const [ttStamps, setTtStamps] = useState(true);
+  const [ttRoutesOff, setTtRoutesOff] = useState<Record<string, boolean>>({});
+  const [ttJunk, setTtJunk] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
   const native = isNativeApp();
   /** 초대 코드·짝 해제·계정 삭제는 여러 커플 서버에서만 보인다 */
@@ -63,10 +65,17 @@ export function SettingsView() {
     if (/\.json$/i.test(file.name) || text.trimStart().startsWith('{')) {
       try {
         if (!me) return;
-        const plan = planTimeTree(parseTimeTree(text), { userId: me.userId, name: me.name }, partner ? { userId: partner.userId, name: partner.name } : null);
+        const plan = planTimeTree(
+          parseTimeTree(text),
+          { userId: me.userId, name: me.name, role: me.role },
+          partner ? { userId: partner.userId, name: partner.name, role: partner.role } : null,
+          { categories, events },
+        );
         setTt(plan);
         setTtOwners(Object.fromEntries(plan.labels.map((l) => [l.id, l.who])));
         setTtStamps(true);
+        setTtRoutesOff({});
+        setTtJunk(false);
       } catch {
         showToast('타임트리 원본 파일을 읽지 못했어요.');
       }
@@ -81,32 +90,45 @@ export function SettingsView() {
     }
   };
 
+  const ttCatOf = (who: TtWho) => {
+    const owner = who === 'both' ? 'both' : who === 'me' ? me?.role : partner?.role;
+    return categories.find((c) => c.kind === 'event' && c.owner === owner)?.id ?? null;
+  };
+  const ttBuild = (useStamps: boolean) => buildTimeTreeImport(tt!, { owners: ttOwners, categoryOf: ttCatOf, useStamps, today: todayKST(), routesOff: ttRoutesOff, keepJunk: ttJunk });
+  const ttPreview = tt ? ttBuild(ttStamps) : null;
+  const ttWorkCat = categories.find((c) => c.kind === 'event' && c.owner === me?.role && /출근|근무|회사|일터/.test(c.name))?.name ?? null;
+
   const runTimeTreeImport = async () => {
     if (!tt || !me) return;
     setImporting(true);
     try {
-      const catOf = (who: TtWho) => {
-        const owner = who === 'both' ? 'both' : who === 'me' ? me.role : partner?.role;
-        return categories.find((c) => c.kind === 'event' && c.owner === owner)?.id ?? null;
-      };
-      const today = todayKST();
-      let plan = buildTimeTreeImport(tt, { owners: ttOwners, categoryOf: catOf, useStamps: ttStamps, today });
+      let plan = ttBuild(ttStamps);
       let stamped = 0;
-      if (plan.stampDates.length) {
-        try {
+      try {
+        if (plan.stampDates.length) {
           await repo.ai('setMarks', { add: plan.stampDates });
           stamped = plan.stampDates.length;
-        } catch (e) {
-          // 날짜 찍기가 아직 없는 서버면 출근도 일정으로 넣는다
-          const unknown = (e instanceof ApiError && e.code === 'unknown_function') || (e as Error).message === 'unknown_function';
-          if (!unknown) throw e;
-          plan = buildTimeTreeImport(tt, { owners: ttOwners, categoryOf: catOf, useStamps: false, today });
+        } else if (plan.unstampDates.length) {
+          // 출근을 일정으로 넣기로 했으면, 전에 찍어 둔 날은 지운다(빗금과 일정이 겹치지 않게)
+          await repo.ai('setMarks', { remove: plan.unstampDates });
         }
+      } catch (e) {
+        // 날짜 찍기가 아직 없는 서버면 출근도 일정으로 넣는다
+        const unknown = (e instanceof ApiError && e.code === 'unknown_function') || (e as Error).message === 'unknown_function';
+        if (!unknown) throw e;
+        plan = ttBuild(false);
       }
-      const r = await repo.importBundle({ events: plan.events, comments: [] });
+      // sync: 전에 같은 파일로 넣은 일정이 있으면 카테고리를 이번 것으로 고치고, 이번에 빼기로 한 일정은 지운다(손댄 일정은 그대로)
+      const r = await repo.importBundle({ events: plan.events, comments: [], sync: true, drop: plan.drop });
       await reload();
       setTt(null);
-      showToast(`일정 ${r.events}개${stamped ? `, 출근 ${stamped}일(날짜 찍기)` : ''}를 가져왔어요${r.skipped ? ` (이미 있는 ${r.skipped}개는 건너뜀)` : ''}.`);
+      const parts = [
+        r.events ? `일정 ${r.events}개를 가져왔어요` : '',
+        stamped ? `출근 ${stamped}일을 찍었어요` : '',
+        r.updated ? `${r.updated}개는 카테고리를 고쳤어요` : '',
+        r.removed ? `${r.removed}개는 지웠어요` : '',
+      ].filter(Boolean);
+      showToast(parts.length ? `${parts.join(', ')}.` : '바뀐 것이 없어요.');
     } catch (e) {
       showToast((e as Error).message);
     } finally {
@@ -273,14 +295,47 @@ export function SettingsView() {
             <>
               <div className="row">
                 <span className="k">
-                  일정 {tt.items.length - (ttStamps ? tt.items.filter((p) => p.stamp).length : 0)}개{tt.anniversaries ? ` · 기념일 ${tt.anniversaries}개` : ''}
+                  일정 {ttPreview?.events.length ?? 0}개{tt.anniversaries ? ` · 기념일 ${tt.anniversaries}개` : ''}
                 </span>
               </div>
               {tt.stampDates.length > 0 && (
                 <label className="row">
-                  <span className="k">내 출근 {tt.stampDates.length}일은 날짜 찍기로</span>
-                  <input type="checkbox" checked={ttStamps} onChange={(e) => setTtStamps(e.target.checked)} aria-label="내 출근은 날짜 찍기로" />
+                  <span className="k">
+                    내 출근 {tt.stampDates.length}일은 달력에 빗금으로
+                    <small className="tt-note">끄면 {ttWorkCat ? `'${ttWorkCat}' 카테고리 ` : ''}일정으로 넣어요</small>
+                  </span>
+                  <input type="checkbox" checked={ttStamps} onChange={(e) => setTtStamps(e.target.checked)} aria-label="내 출근은 달력에 빗금으로" />
                 </label>
+              )}
+              {tt.routes.map((r) => (
+                <label className="row" key={r.categoryId}>
+                  <span className="k">
+                    {r.name} 일정 {ttRoutesOff[r.categoryId] ? r.count : (ttPreview?.events.filter((e) => e.categoryId === r.categoryId).length ?? r.count)}개는 '{r.name}' 카테고리로
+                    <small className="tt-note">{r.samples.join(', ')}</small>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={!ttRoutesOff[r.categoryId]}
+                    onChange={(e) => setTtRoutesOff((o) => ({ ...o, [r.categoryId]: !e.target.checked }))}
+                    aria-label={`${r.name} 일정은 ${r.name} 카테고리로`}
+                  />
+                </label>
+              ))}
+              {tt.junk.count > 0 && (
+                <label className="row">
+                  <span className="k">
+                    할 일·메모용 일정 {tt.junk.count}개는 빼기
+                    <small className="tt-note">{tt.junk.samples.join(', ')}</small>
+                  </span>
+                  <input type="checkbox" checked={!ttJunk} onChange={(e) => setTtJunk(!e.target.checked)} aria-label="할 일·메모용 일정은 빼기" />
+                </label>
+              )}
+              {(tt.keep > 0 || tt.dupes > 0) && (
+                <div className="row">
+                  <span className="k tt-note">
+                    {[tt.keep ? `타임트리 달력에 안 보이던 보관 메모 ${tt.keep}개` : '', tt.dupes ? `달력에 이미 있는 일정 ${tt.dupes}개` : ''].filter(Boolean).join(', ')}는 넣지 않아요.
+                  </span>
+                </div>
               )}
               {tt.labels.map((l) => (
                 <div className="row tt-label" key={l.id}>
@@ -329,7 +384,7 @@ export function SettingsView() {
             </>
           )}
         </div>
-        <p className="group-foot">PC에서 timetree-exporter로 뽑은 .ics 파일을 고르면 지난 일정과 댓글을 한 번에 옮겨요. 타임트리 원본(.json)을 고르면 색 라벨은 함께·나·짝 카테고리로, 내 출근은 날짜 찍기로, 생일과 결혼기념일은 기념일로 옮겨요. 같은 파일을 다시 골라도 겹쳐 들어가지 않아요.</p>
+        <p className="group-foot">PC에서 timetree-exporter로 뽑은 .ics 파일을 고르면 지난 일정과 댓글을 한 번에 옮겨요. 타임트리 원본(.json)을 고르면 색 라벨은 함께·나·짝 카테고리로, 운동·출근처럼 달력에 있는 카테고리 이름에 맞는 일정은 그 카테고리로, 내 출근은 달력 빗금으로, 생일과 결혼기념일은 기념일로 옮겨요. 같은 파일을 다시 고르면 겹쳐 들어가지 않고, 전에 넣은 일정이 지금 고른 대로 고쳐져요(직접 고친 일정은 그대로 둬요).</p>
 
         {isDemo && (
           <>

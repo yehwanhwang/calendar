@@ -1813,6 +1813,14 @@ textarea {
   white-space: nowrap;
 }
 
+.tt-note {
+  display: block;
+  color: var(--label2);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
 .pad-x {
   padding: 0 16px;
 }
@@ -3658,4 +3666,28 @@ a.row:active,
 }
 .auto-row span {
   color: var(--label2);
+}
+
+/* 날짜 찍기(출근일 등): 칸 바탕 빗금. 나 ╱, 짝 ╲, 둘 다면 격자. 앱과 같은 굵기(2.5px)·간격(8px) */
+.day.mark-me,
+.day.mark-partner {
+  --hatch: color-mix(in srgb, var(--label) 14%, transparent);
+  --hatch-me: repeating-linear-gradient(135deg, var(--hatch) 0 2.5px, transparent 2.5px 8px);
+  --hatch-partner: repeating-linear-gradient(45deg, var(--hatch) 0 2.5px, transparent 2.5px 8px);
+}
+.day.mark-me {
+  background-image: var(--hatch-me);
+}
+.day.mark-partner {
+  background-image: var(--hatch-partner);
+}
+.day.mark-me.mark-partner {
+  background-image: var(--hatch-me), var(--hatch-partner);
+}
+.grip-date .mark {
+  color: var(--label2);
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

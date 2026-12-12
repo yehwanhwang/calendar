@@ -271,4 +271,33 @@ describe('여러 커플 서버', () => {
     expect((await s.call('nope', t)).error).toBe('not_authenticated');
     expect((await s.call('toString', t)).error).toBe('not_authenticated');
   });
+
+  it('가져오기 다시 하기(sync): 손대지 않은 일정만 카테고리를 고치고, 빼기로 한 일정은 지운다', async () => {
+    const s = setup();
+    const { a } = await couple(s);
+    const cats = (await s.call('sync', a)).data.changes.categories;
+    const both = cats.find((c) => c.owner === 'both' && c.kind === 'event').id;
+    const mine = cats.find((c) => c.owner === 'a').id;
+    const mk = (title, uid) => ev({ title, categoryId: both, sourceUid: `timetree:${uid}` });
+    const first = [mk('클라이밍', 'u1'), mk('할 일', 'u2'), mk('미용실', 'u3'), mk('보관 메모', 'u4')];
+    expect((await s.call('importBundle', a, { events: first, comments: [] })).data).toEqual({ events: 4, comments: 0, skipped: 0, updated: 0, removed: 0 });
+    // 가져온 뒤 직접 고친 일정은 그대로 둔다
+    s.tick(60000);
+    await s.call('saveEvent', a, { event: { ...first[2], title: '미용실 3시' } });
+    await s.call('saveEvent', a, { event: { ...first[3], title: '보관 메모(남길 것)' } });
+    // sync 없이 다시 넣으면 예전처럼 건너뛰기만 한다
+    const again = first.map((e) => ({ ...e, id: crypto.randomUUID(), categoryId: mine }));
+    expect((await s.call('importBundle', a, { events: again, comments: [], drop: ['timetree:u2'] })).data).toMatchObject({ events: 0, skipped: 4, updated: 0, removed: 0 });
+    // sync: u1 은 카테고리를 고치고, u2 는 지우고, 손댄 u3·u4 는 그대로, 새 u5 는 넣는다
+    const next = [again[0], again[2], mk('등산', 'u5')];
+    const r = (await s.call('importBundle', a, { events: next, comments: [], sync: true, drop: ['timetree:u2', 'timetree:u4', 'timetree:none'] })).data;
+    expect(r).toEqual({ events: 1, comments: 0, skipped: 1, updated: 1, removed: 1 });
+    const rows = (await s.call('sync', a)).data.changes.events;
+    expect(Object.fromEntries(rows.map((e) => [e.title, e.categoryId]))).toEqual({ 클라이밍: mine, '미용실 3시': both, '보관 메모(남길 것)': both, 등산: both });
+    // 한 번 더 해도 같다
+    expect((await s.call('importBundle', a, { events: next, comments: [], sync: true, drop: ['timetree:u2'] })).data).toEqual({ events: 0, comments: 0, skipped: 3, updated: 0, removed: 0 });
+    // 지울 것만 보낼 수도 있다
+    expect((await s.call('importBundle', a, { events: [], comments: [], sync: true, drop: ['timetree:u5'] })).data).toMatchObject({ removed: 1 });
+    expect((await s.call('importBundle', a, { events: [], comments: [], sync: true, drop: [1] })).error).toBe('bad_input:drop');
+  });
 });
