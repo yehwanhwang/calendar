@@ -591,7 +591,8 @@ export function createCoupleApp(env) {
       write(who, (me) => {
         const events = Array.isArray(p.events) ? p.events : fail('bad_input:events');
         const comments = Array.isArray(p.comments) ? p.comments : [];
-        if (events.length > 500 || comments.length > 3000) fail('bad_input:too_many');
+        const memos = Array.isArray(p.memos) ? p.memos : [];
+        if (events.length > 500 || comments.length > 3000 || memos.length > 500) fail('bad_input:too_many');
         // sync: 같은 파일을 다시 가져올 때 바뀐 규칙에 맞춘다. 가져온 뒤 손대지 않은 일정만(만든 때 = 고친 때)
         //   이미 있는 일정은 카테고리를 파일대로 고치고, drop 에 적힌 sourceUid 의 일정은 지운다. 알림·기록은 남기지 않는다.
         const sync = p.sync === true;
@@ -630,22 +631,41 @@ export function createCoupleApp(env) {
             continue;
           }
           store.put('events', e.id, { ...e, createdBy: me.userId, createdAt: now, updatedBy: me.userId, updatedAt: now }, `${e.startDate} ${e.title}`);
-          if (e.sourceUid) known.add(e.sourceUid);
+          if (e.sourceUid) {
+            known.add(e.sourceUid);
+            bySource.set(e.sourceUid, e);
+          }
           added.add(e.id);
         }
+        // 대화: 이번에 넣은 일정(eventId)이나, 전에 가져온 일정(eventSourceUid)에 붙인다. 같은 id 의 대화가 이미 있으면 건너뛴다(다시 가져와도 겹치지 않게)
+        // authorId 는 이 커플 사람일 때만 남기고, 아니면 authorName 으로만 보인다
+        const people = new Set(live('members').map((r) => r.data.userId));
+        const whoOf = (v) => (typeof v === 'string' && people.has(v) ? v : null);
+        const when = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? v : now);
         let nComments = 0;
         for (const c of comments) {
-          if (!added.has(c?.eventId)) continue;
+          const eventId = added.has(c?.eventId) ? c.eventId : isStr(c?.eventSourceUid, 300) ? bySource.get(c.eventSourceUid)?.id : null;
+          if (!eventId || !data('events', eventId)) continue;
           const cid = id(c.id);
+          if (store.get('comments', cid)) continue;
           store.put(
             'comments',
             cid,
-            { id: cid, eventId: c.eventId, authorId: null, authorName: text(c.authorName ?? '', 40, 'authorName') || null, body: text(c.body, 2000, 'body', false), createdAt: Number.isNaN(Date.parse(c.createdAt)) ? now : c.createdAt, reactions: [] },
+            { id: cid, eventId, authorId: whoOf(c.authorId), authorName: text(c.authorName ?? '', 40, 'authorName') || null, body: text(c.body, 2000, 'body', false), createdAt: when(c.createdAt), reactions: [] },
             c.body.slice(0, 40),
           );
           nComments++;
         }
-        return { events: added.size, comments: nComments, skipped, updated, removed };
+        // 메모: 같은 id 가 이미 있으면(전에 가져왔거나 지웠으면) 건너뛴다
+        let nMemos = 0;
+        for (const m of memos) {
+          const mid = id(m?.id);
+          if (store.get('memos', mid)) continue;
+          const at = when(m.createdAt);
+          store.put('memos', mid, { id: mid, title: text(m.title, 200, 'title', false), body: text(m.body ?? '', 20000, 'body'), createdBy: whoOf(m.createdBy) ?? me.userId, createdAt: at, updatedAt: at }, m.title.slice(0, 40));
+          nMemos++;
+        }
+        return { events: added.size, comments: nComments, memos: nMemos, skipped, updated, removed };
       }),
   };
 
