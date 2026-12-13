@@ -68,9 +68,11 @@ fun BigButton(text: String, filled: Boolean = true, modifier: Modifier = Modifie
             .height(54.dp)
             .clip(shape)
             .then(if (filled) Modifier.background(if (enabled) p.ink else p.faint) else Modifier.border(1.5.dp, p.ink, shape))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            // 글자 길이에 맞춰 줄어들 때도 양옆 여백을 두고, 글자는 한 줄로
+            .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(text, style = T.sans(16.sp, FontWeight.Bold), color = if (filled) p.onInk else p.ink) }
+    ) { Text(text, style = T.sans(16.sp, FontWeight.Bold), color = if (filled) p.onInk else p.ink, maxLines = 1, softWrap = false) }
 }
 
 @Composable

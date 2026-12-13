@@ -208,8 +208,9 @@ fun CalendarScreen() {
             }
             Text("${month.monthValue}월", style = T.num(20.sp, FontWeight.ExtraBold))
         } else
-        // 머리 한 줄: 12월 (2026) · D-day · 오늘 · 검색 · 카테고리 · 설정
-        Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        // 머리 한 줄: 12월 (2026) · D-day · (빈 칸) · 오늘 · 검색 · 카테고리 · 설정
+        // 아이콘 묶음은 늘 오른쪽 끝에 붙는다. '오늘'이 보이든 말든 설정 톱니바퀴 자리는 그대로
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "오늘로") { goToday() },
                 verticalAlignment = Alignment.Bottom,
@@ -221,19 +222,22 @@ fun CalendarScreen() {
                 }
             }
             Spacer(Modifier.width(8.dp))
-            anniversaries.firstOrNull()?.let { a ->
-                Row(
-                    Modifier.weight(1f, fill = false).clip(RoundedCornerShape(999.dp)).border(1.dp, p.line, RoundedCornerShape(999.dp))
-                        .clickable(onClickLabel = "기념일 아이디어") { Nav.push(Screen.AnniversaryDetail(a.event.id, a.date)) }.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(Ic.heart, null, tint = p.ink, modifier = Modifier.size(11.dp))
-                    Text(a.title, style = T.sans(12.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Text(a.ddayLabel, style = T.num(12.sp, FontWeight.ExtraBold), maxLines = 1)
+            // 가운데 남는 자리를 모두 차지해 아이콘을 오른쪽으로 민다. 기념일 칩은 그 안에서 왼쪽에 붙고 넘치면 말줄임
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                anniversaries.firstOrNull()?.let { a ->
+                    Row(
+                        Modifier.clip(RoundedCornerShape(999.dp)).border(1.dp, p.line, RoundedCornerShape(999.dp))
+                            .clickable(onClickLabel = "기념일 아이디어") { Nav.push(Screen.AnniversaryDetail(a.event.id, a.date)) }.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(Ic.heart, null, tint = p.ink, modifier = Modifier.size(11.dp))
+                        Text(a.title, style = T.sans(12.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        Text(a.ddayLabel, style = T.num(12.sp, FontWeight.ExtraBold), maxLines = 1)
+                    }
                 }
             }
-            Spacer(Modifier.weight(0.01f).widthIn(min = 4.dp))
+            Spacer(Modifier.width(4.dp))
             if (month != YearMonth.from(LocalDate.parse(today))) Pill("오늘") { goToday() }
             IconBtn(Ic.search, "검색") { Nav.push(Screen.Search) }
             IconBtn(Ic.layers, "카테고리 보기") { showFilter = true }
@@ -491,7 +495,7 @@ private fun MarkBar(month: YearMonth, saved: Map<String, List<String>>) {
                     style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            BigButton("완료") {
+            BigButton("완료", modifier = Modifier.padding(start = 12.dp).widthIn(min = 88.dp).height(48.dp)) {
                 if (changed > 0) {
                     Repo.setMarks(add = addWork, remove = removeWork, set = setDays)
                     Repo.emitError("달력 표시를 저장했어요.")
@@ -565,7 +569,7 @@ private fun CopyBar(src: CalEvent) {
                 style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        BigButton("복사하기", enabled = n > 0) {
+        BigButton("복사하기", modifier = Modifier.padding(start = 12.dp).widthIn(min = 88.dp).height(48.dp), enabled = n > 0) {
             val dates = Nav.copyPicks.toList()
             val done = Repo.copyEventTo(src.id, dates)
             Nav.endCopy()
