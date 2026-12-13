@@ -74,7 +74,7 @@ export interface Repo {
 
   // 일정 방 대화
   listComments(eventId: string): Promise<Comment[]>;
-  addComment(eventId: string, body: string): Promise<Comment>;
+  addComment(eventId: string, body: string, photos?: DiaryPhoto[]): Promise<Comment>;
   deleteComment(id: string): Promise<void>;
   toggleReaction(commentId: string, emoji: string): Promise<void>;
   searchComments(q: string): Promise<Comment[]>;

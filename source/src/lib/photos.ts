@@ -37,8 +37,20 @@ async function decode(file: Blob): Promise<ImageBitmap | HTMLImageElement> {
   }
 }
 
-function toJpeg(src: CanvasImageSource, w: number, h: number, edge: number, quality: number): Promise<{ blob: Blob; w: number; h: number }> {
-  const scale = Math.min(1, edge / Math.max(w, h));
+/**
+ * 일정 대화 사진의 (큰 것, 작은 것) 줄이는 비율. 앱 domain/PhotoSize.kt 와 같다.
+ * 보통 사진은 일기와 같이 긴 변 2560·1080px. 긴 캡처(긴 변이 짧은 변의 2배 넘게)는 글씨가 읽히게
+ * 짧은 변 1440px·긴 변 6144px, 작은 것은 720px·2400px 까지.
+ */
+export function chatScales(w: number, h: number): [number, number] {
+  const long = Math.max(w, h, 1);
+  const short = Math.max(Math.min(w, h), 1);
+  if (long / short > 2) return [Math.min(1, 6144 / long, 1440 / short), Math.min(1, 2400 / long, 720 / short)];
+  return [Math.min(1, FULL_EDGE / long), Math.min(1, THUMB_EDGE / long)];
+}
+
+function toJpeg(src: CanvasImageSource, w: number, h: number, edge: number, quality: number, fixedScale?: number): Promise<{ blob: Blob; w: number; h: number }> {
+  const scale = fixedScale ?? Math.min(1, edge / Math.max(w, h));
   const cw = Math.max(1, Math.round(w * scale));
   const ch = Math.max(1, Math.round(h * scale));
   const canvas = document.createElement('canvas');
@@ -56,13 +68,14 @@ function toJpeg(src: CanvasImageSource, w: number, h: number, edge: number, qual
   );
 }
 
-/** 고른 사진 한 장을 올릴 모양(큰 것·작은 것)으로 만든다 */
-export async function preparePhoto(file: File): Promise<PreparedPhoto> {
+/** 고른 사진 한 장을 올릴 모양(큰 것·작은 것)으로 만든다. chat 이면 일정 대화용 크기(긴 캡처를 읽히게) */
+export async function preparePhoto(file: File, opts: { chat?: boolean } = {}): Promise<PreparedPhoto> {
   const [img, takenOn] = await Promise.all([decode(file), exifDate(file).catch(() => null)]);
   const w = 'naturalWidth' in img ? img.naturalWidth : img.width;
   const h = 'naturalHeight' in img ? img.naturalHeight : img.height;
-  const full = await toJpeg(img, w, h, FULL_EDGE, 0.9);
-  const thumb = await toJpeg(img, w, h, THUMB_EDGE, 0.82);
+  const [fs, ts] = opts.chat ? chatScales(w, h) : [undefined, undefined];
+  const full = await toJpeg(img, w, h, FULL_EDGE, 0.9, fs);
+  const thumb = await toJpeg(img, w, h, THUMB_EDGE, 0.82, ts);
   if ('close' in img) img.close();
   return { full: full.blob, thumb: thumb.blob, w: full.w, h: full.h, takenOn, preview: URL.createObjectURL(thumb.blob) };
 }

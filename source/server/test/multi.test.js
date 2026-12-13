@@ -333,4 +333,33 @@ describe('여러 커플 서버', () => {
     await s.call('deleteMemo', a, { id: 'tt_m1aaaa' });
     expect((await s.call('importBundle', a, bundle)).data).toEqual({ events: 0, comments: 0, memos: 0, skipped: 1, updated: 0, removed: 0 });
   });
+
+  it('일정 대화에 사진: 사진만 보내도 되고, 짝이 받아 볼 수 있고, 말·일정을 지우면 사진도 지운다', async () => {
+    const s = setup();
+    const { a, b } = await couple(s);
+    const e = ev({ title: '캠핑' });
+    await s.call('saveEvent', a, { event: e });
+    const up = (await s.call('uploadPhoto', a, { full: JPEG, thumb: JPEG })).data;
+    // 올리기만 하고 붙이지 않은 사진은 짝이 못 받는다
+    expect((await s.call('photos', b, { ids: [up.f] })).data).toEqual({});
+    expect((await s.call('addComment', a, { id: 'comment0001', eventId: e.id, body: '  ' })).error).toBe('bad_input:body');
+    const c = (await s.call('addComment', a, { id: 'comment0001', eventId: e.id, photos: [{ ...up, w: 1080, h: 2400 }] })).data;
+    expect(c.body).toBe('');
+    expect(c.photos).toEqual([{ ...up, w: 1080, h: 2400 }]);
+    expect(Object.keys((await s.call('photos', b, { ids: [up.f, up.t] })).data).sort()).toEqual([up.f, up.t].sort());
+    const act = (await s.call('sync', b)).data.changes.activity.find((x) => x.kind === 'comment');
+    expect(act.detail).toBe('사진 1장');
+    const many = Array.from({ length: 11 }, () => ({ ...up, w: 1, h: 1 }));
+    expect((await s.call('addComment', a, { id: 'comment0002', eventId: e.id, photos: many })).error).toBe('bad_input:photos');
+    // 글과 사진 함께
+    const up2 = (await s.call('uploadPhoto', b, { full: JPEG, thumb: JPEG })).data;
+    expect((await s.call('addComment', b, { id: 'comment0003', eventId: e.id, body: '준비물 목록', photos: [{ ...up2, w: 10, h: 10 }] })).data.body).toBe('준비물 목록');
+    // 짝은 내 사진 말을 못 지운다, 내가 지우면 사진도 사라진다
+    expect((await s.call('deleteComment', b, { id: 'comment0001' })).error).toBe('forbidden');
+    expect((await s.call('deleteComment', a, { id: 'comment0001' })).ok).toBe(true);
+    expect((await s.call('photos', b, { ids: [up.f] })).data).toEqual({});
+    // 일정을 지우면 남은 대화 사진도
+    expect((await s.call('deleteEvent', a, { id: e.id })).ok).toBe(true);
+    expect((await s.call('photos', a, { ids: [up2.f] })).data).toEqual({});
+  });
 });

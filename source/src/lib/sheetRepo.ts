@@ -617,10 +617,10 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
       .filter((c) => c.eventId === eventId)
       .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
   },
-  async addComment(eventId, body) {
-    const c: Comment = { id: newId(), eventId, authorId: me(), authorName: null, body, createdAt: nowIso(), reactions: [] };
+  async addComment(eventId, body, photos = []) {
+    const c: Comment = { id: newId(), eventId, authorId: me(), authorName: null, body, createdAt: nowIso(), reactions: [], ...(photos.length ? { photos } : {}) };
     put('comments', c);
-    void send([`comments:${c.id}`], 'addComment', { id: c.id, eventId, body }, (d) => put('comments', d as Comment));
+    void send([`comments:${c.id}`], 'addComment', { id: c.id, eventId, body, ...(photos.length ? { photos } : {}) }, (d) => put('comments', d as Comment));
     return c;
   },
   async deleteComment(id) {
