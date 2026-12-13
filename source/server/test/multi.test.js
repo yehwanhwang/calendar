@@ -300,6 +300,59 @@ describe('여러 커플 서버', () => {
     expect((await s.call('importBundle', a, { events: [], comments: [], sync: true, drop: ['timetree:u5'] })).data).toMatchObject({ removed: 1 });
     expect((await s.call('importBundle', a, { events: [], comments: [], sync: true, drop: [1] })).error).toBe('bad_input:drop');
   });
+  it('알림 범위: 받는 사람이 고른다. 할 일 체크는 기본 꺼짐, 켜면 한 목록에 한 알림으로 겹친다', async () => {
+    const s = setup();
+    const { a, b } = await couple(s);
+    await s.call('savePush', b, { subscription: { fcmToken: 'fcm-token-of-b-xxxxxxxxxxxx' } });
+    const cats = (await s.call('sync', a)).data.changes.categories;
+    const todo = cats.find((c) => c.kind === 'todo');
+    const pushes = () => s.calls.filter((c) => c.url.startsWith('https://fcm.googleapis.com/')).map((c) => JSON.parse(c.payload).message);
+    const item = (id, text, done = false) => ({ id, text, done, doneBy: done ? 'k1001' : null });
+
+    // 기본: 할 일 추가·체크는 알림이 없다(알림 탭 기록만)
+    s.calls.length = 0;
+    const list = ev({ title: '할 일', categoryId: todo.id, checklist: [item('item-milk', '우유 사기')] });
+    await s.call('saveEvent', a, { event: list });
+    await s.call('saveEvent', a, { event: { ...list, checklist: [item('item-milk', '우유 사기', true)] } });
+    await s.call('deleteEvent', a, { id: list.id });
+    expect(pushes()).toEqual([]);
+    const acts = (await s.call('sync', b)).data.changes.activity;
+    expect(acts.some((x) => x.kind === 'checklist' || x.kind === 'event_deleted')).toBe(false);
+
+    // 일정은 그대로 온다
+    s.calls.length = 0;
+    const e = ev({ title: '등산', checklist: [item('item-water', '물')] });
+    await s.call('saveEvent', a, { event: e });
+    expect(pushes().map((m) => m.notification.title)).toEqual(['이름1님이 일정을 추가했어요']);
+
+    // 할 일 체크를 켜면 체크한 항목이 온다. 같은 목록은 tag 가 같아 폰에서 하나로 겹친다
+    const saved = (await s.call('savePrefs', b, { prefs: { notify: { todo: true, event: false, bogus: true } } })).data;
+    expect(saved.prefs.notify).toEqual({ todo: true, event: false });
+    s.calls.length = 0;
+    await s.call('saveEvent', a, { event: { ...e, checklist: [item('item-water', '물', true)] } });
+    await s.call('saveEvent', a, { event: { ...e, title: '북한산 등산', checklist: [item('item-water', '물', true)] } });
+    const got = pushes();
+    expect(got.map((m) => m.notification.title)).toEqual(['이름1님이 등산 체크리스트를 체크했어요']);
+    expect(got[0].notification.body).toBe('물');
+    expect(got[0].android.notification.tag).toBe(`todo-${e.id}`);
+    const acts2 = (await s.call('sync', b)).data.changes.activity;
+    expect(acts2.find((x) => x.kind === 'checklist')).toMatchObject({ detail: '✓ 물' });
+
+    // 할 일 목록 체크도 켜면 온다
+    s.calls.length = 0;
+    const list2 = ev({ title: '할 일', categoryId: todo.id, checklist: [item('item-egg', '달걀')] });
+    await s.call('saveEvent', a, { event: list2 });
+    await s.call('saveEvent', a, { event: { ...list2, checklist: [item('item-egg', '달걀', true)] } });
+    expect(pushes().map((m) => [m.notification.title, m.notification.body])).toEqual([
+      ['이름1님이 할 일을 추가했어요', '달걀'],
+      ['이름1님이 할 일을 체크했어요', '달걀'],
+    ]);
+
+    // seenAt 만 저장해도 알림 범위는 남는다
+    await s.call('savePrefs', b, { prefs: { seenAt: '2026-12-12T01:00:00Z' } });
+    const me = (await s.call('me', b)).data.member;
+    expect(me.prefs.notify).toEqual({ todo: true, event: false });
+  });
 
   it('가져오기: 전에 가져온 일정에도 대화를 붙이고, 메모를 넣는다. 다시 해도 겹치지 않는다', async () => {
     const s = setup();

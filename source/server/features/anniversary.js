@@ -335,7 +335,7 @@ export default (ctx) => {
             store.put('annsent', sid, { id: sid, at: ctx.nowIso() }, a.label);
             const { title, body } = reminderText(a, planOf.get(a.key));
             // queuePush 는 '상대에게' 보낸다: m 에게 보내려면 m 의 짝을 보낸 사람으로 넘긴다
-            ctx.queuePush(ctx.partnerOf(m), { title, body, url: `./#/anniversary?e=${a.event.id}&d=${a.date}`, tag: `ann-${a.key}` });
+            ctx.queuePush(ctx.partnerOf(m), { title, body, url: `./#/anniversary?e=${a.event.id}&d=${a.date}`, tag: `ann-${a.key}` }, 'suggest');
             queued++;
           }
           for (const r of live('annsent')) if (Date.parse(r.data.at) < ctx.env.now() - 60 * 86400000) store.remove('annsent', r.id);

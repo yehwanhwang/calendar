@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { NOTIFY_ITEMS, notifyGroupOf, wantsNotify, type NotifyGroup } from './lib/notify';
 import type { Activity, CalEvent, Category, Comment, DiaryPhoto, DiaryPost, Member, Memo } from './lib/types';
 import type { AuthUser, Repo, Table } from './lib/repo';
 import { isDemo } from './lib/config';
@@ -42,6 +43,8 @@ interface StoreValue {
   catOf(e: CalEvent | null | undefined): Category;
   hidden: Set<string>;
   toggleHidden(categoryId: string): Promise<void>;
+  /** 알림 받을 범위 켜고 끄기(받는 사람 기준) */
+  setNotify(group: NotifyGroup, on: boolean): Promise<void>;
   /** 내가 할 일 목록을 쓰는 사람인지 (할 일 카테고리의 주인) */
   todoCategory: Category | null;
   canWriteTodo: boolean;
@@ -67,7 +70,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [events, setEvents] = useState<CalEvent[]>([]);
   const [memos, setMemos] = useState<Memo[]>([]);
-  const [activity, setActivity] = useState<Activity[]>([]);
+  const [allActivity, setActivity] = useState<Activity[]>([]);
   const [diary, setDiary] = useState<DiaryPost[]>([]);
   const [holidays, setHolidays] = useState<Record<string, string[]>>({});
   const [versions, setVersions] = useState(zero);
@@ -170,6 +173,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const me = useMemo(() => members.find((m) => m.userId === user?.id) ?? null, [members, user]);
   const partner = useMemo(() => members.find((m) => m.userId !== user?.id) ?? null, [members, user]);
+  // 알림 범위에서 끈 묶음(기본: 할 일 체크)은 알림 탭에도 보이지 않는다
+  const activity = useMemo(() => allActivity.filter((a) => wantsNotify(me?.prefs, notifyGroupOf(a.kind))), [allActivity, me]);
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const hidden = useMemo(() => new Set(me?.prefs.hidden ?? []), [me]);
   const todoCategory = useMemo(() => categories.find((c) => c.kind === 'todo') ?? null, [categories]);
@@ -217,6 +222,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     },
     [me, hidden, showToast],
+  );
+
+  const setNotify = useCallback(
+    async (group: NotifyGroup, on: boolean) => {
+      if (!me) return;
+      const now = Object.fromEntries(NOTIFY_ITEMS.map((x) => [x.key, wantsNotify(me.prefs, x.key)])) as Record<NotifyGroup, boolean>;
+      const prefs = { ...me.prefs, notify: { ...now, [group]: on } };
+      setMembers((list) => list.map((m) => (m.userId === me.userId ? { ...m, prefs } : m)));
+      try {
+        await repo.savePrefs(prefs);
+      } catch (e) {
+        showToast((e as Error).message);
+      }
+    },
+    [me, showToast],
   );
 
   const saveEvent = useCallback(
@@ -318,6 +338,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     catOf,
     hidden,
     toggleHidden,
+    setNotify,
     todoCategory,
     canWriteTodo,
     saveEvent,

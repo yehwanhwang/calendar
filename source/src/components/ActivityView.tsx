@@ -147,7 +147,7 @@ export function ActivityView() {
         </section>
       ))}
 
-      {activity.length > 0 && <p className="group-foot">출근·운동·할 일처럼 알림을 끈 카테고리의 변경은 여기에 남지 않아요.</p>}
+      {activity.length > 0 && <p className="group-foot">알림을 끈 카테고리와 설정 → 알림 받기에서 끈 것은 여기에 보이지 않아요.</p>}
     </div>
   );
 }

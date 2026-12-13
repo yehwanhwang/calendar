@@ -1,0 +1,33 @@
+package com.vizney.calendar.domain
+
+/**
+ * 알림 받을 범위: 받는 사람이 고른다(웹 source/src/lib/notify.ts, 서버 couple.js 와 같은 규칙).
+ * 끈 묶음은 폰 알림이 오지 않고 알림 탭에도 보이지 않는다. 짝이 들어옴·연결 해제 알림은 늘 온다.
+ */
+object Notify {
+    data class Item(val key: String, val label: String, val sub: String)
+
+    val DEFAULT = mapOf("event" to true, "talk" to true, "todo" to false, "suggest" to true)
+
+    val ITEMS = listOf(
+        Item("event", "일정", "추가하거나 바꾸거나 지울 때"),
+        Item("talk", "대화·사진 일기", "일정 방 대화, 일기 글·하트·댓글"),
+        Item("todo", "할 일 체크", "할 일·체크리스트를 추가하거나 체크할 때"),
+        Item("suggest", "기념일·쉬는 날 제안", "기념일 2주 전·당일, 둘 다 쉬는 날"),
+    )
+
+    /** 알림 탭 기록 종류 → 묶음(없으면 null = 늘 보임) */
+    fun groupOf(kind: String): String? = when {
+        kind == "checklist" -> "todo"
+        kind.startsWith("event_") || kind.startsWith("memo_") -> "event"
+        kind == "comment" || kind == "reaction" || kind.startsWith("diary_") -> "talk"
+        else -> null
+    }
+
+    fun wants(prefs: MemberPrefs?, group: String?): Boolean =
+        if (group == null) true else prefs?.notify?.get(group) ?: DEFAULT[group] ?: true
+
+    /** 지금 값 전부(기본값 채움)에 하나를 바꾼 것 */
+    fun with(prefs: MemberPrefs?, group: String, on: Boolean): Map<String, Boolean> =
+        ITEMS.associate { it.key to wants(prefs, it.key) } + (group to on)
+}

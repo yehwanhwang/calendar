@@ -191,6 +191,7 @@ private fun Main() {
                 Screen.Anniversaries -> AnniversaryListScreen()
                 is Screen.AnniversaryDetail -> AnniversaryDetailScreen(screen)
                 Screen.Invite -> InviteScreen { Nav.pop() }
+                Screen.Notify -> NotifyScreen()
             }
         }
     }
