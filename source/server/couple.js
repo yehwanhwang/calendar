@@ -382,8 +382,14 @@ export function createCoupleApp(env) {
         const mid = id(m.id);
         const prev = data('memos', mid);
         const now = nowIso();
-        const saved = { id: mid, title: text(m.title, 200, 'title'), body: text(m.body ?? '', 20000, 'body'), createdBy: prev ? prev.createdBy : me.userId, createdAt: prev ? prev.createdAt : now, updatedAt: now };
-        if (prev && prev.title === saved.title && prev.body === saved.body) return prev;
+        // 카테고리: 일정과 같은 목록(할 일 제외). 보내지 않으면(옛 앱) 원래 것을 그대로 둔다
+        let categoryId = prev?.categoryId ?? null;
+        if (m.categoryId !== undefined) {
+          const c = m.categoryId ? data('categories', id(m.categoryId)) : null;
+          categoryId = c && c.kind !== 'todo' ? c.id : null;
+        }
+        const saved = { id: mid, title: text(m.title, 200, 'title'), body: text(m.body ?? '', 20000, 'body'), categoryId, createdBy: prev ? prev.createdBy : me.userId, createdAt: prev ? prev.createdAt : now, updatedAt: now };
+        if (prev && prev.title === saved.title && prev.body === saved.body && (prev.categoryId ?? null) === categoryId) return prev;
         store.put('memos', mid, saved, saved.title);
         log(me, { kind: prev ? 'memo_updated' : 'memo_created', memoId: mid, eventId: null, title: saved.title, detail: '', eventDate: null });
         return saved;
@@ -424,6 +430,10 @@ export function createCoupleApp(env) {
         if (!to || to.id === c.id) fail('bad_input:moveTo');
         for (const r of live('events')) {
           if (r.data.categoryId === c.id) store.put('events', r.id, { ...r.data, categoryId: to.id }, `${r.data.startDate} ${r.data.title}`);
+        }
+        // 메모는 옮길 곳이 할 일이면 카테고리 없음으로
+        for (const r of live('memos')) {
+          if (r.data.categoryId === c.id) store.put('memos', r.id, { ...r.data, categoryId: to.kind === 'todo' ? null : to.id }, r.data.title);
         }
         store.remove('categories', c.id);
         return { id: c.id };

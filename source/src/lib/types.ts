@@ -88,6 +88,8 @@ export interface Memo {
   id: string;
   title: string;
   body: string;
+  /** 일정과 같은 카테고리(할 일 제외). 없으면 null */
+  categoryId?: string | null;
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;

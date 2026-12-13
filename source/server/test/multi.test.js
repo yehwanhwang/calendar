@@ -415,4 +415,26 @@ describe('여러 커플 서버', () => {
     expect((await s.call('deleteEvent', a, { id: e.id })).ok).toBe(true);
     expect((await s.call('photos', a, { ids: [up2.f] })).data).toEqual({});
   });
+
+  it('메모 카테고리: 일정과 같은 목록, 할 일은 안 됨, 보내지 않으면 그대로, 카테고리를 지우면 옮긴다', async () => {
+    const s = setup();
+    const { a, b } = await couple(s);
+    const cats = (await s.call('sync', a)).data.changes.categories;
+    const both = cats.find((c) => c.owner === 'both' && c.kind === 'event');
+    const todo = cats.find((c) => c.kind === 'todo');
+    const mine = cats.find((c) => c.owner === 'a' && c.kind === 'event');
+    const memo = (over = {}) => ({ id: 'memo000001', title: '가고 싶은 곳', body: '설악산', ...over });
+
+    expect((await s.call('saveMemo', a, { memo: memo() })).data.categoryId).toBe(null);
+    expect((await s.call('saveMemo', a, { memo: memo({ categoryId: mine.id }) })).data.categoryId).toBe(mine.id);
+    // 옛 앱은 categoryId 를 모른다 → 고쳐도 카테고리는 그대로
+    expect((await s.call('saveMemo', b, { memo: memo({ body: '설악산, 지리산' }) })).data).toMatchObject({ categoryId: mine.id, body: '설악산, 지리산' });
+    if (todo) expect((await s.call('saveMemo', a, { memo: memo({ categoryId: todo.id }) })).data.categoryId).toBe(null);
+    expect((await s.call('saveMemo', a, { memo: memo({ categoryId: 'nosuchcat1' }) })).data.categoryId).toBe(null);
+    expect((await s.call('saveMemo', a, { memo: memo({ categoryId: mine.id }) })).data.categoryId).toBe(mine.id);
+
+    expect((await s.call('deleteCategory', a, { id: mine.id, moveTo: both.id })).ok).toBe(true);
+    const after = (await s.call('sync', b)).data.changes.memos;
+    expect(after).toEqual([expect.objectContaining({ id: 'memo000001', categoryId: both.id })]);
+  });
 });

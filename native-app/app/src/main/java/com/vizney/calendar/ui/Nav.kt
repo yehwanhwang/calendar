@@ -17,7 +17,7 @@ data class CaptureInput(val text: String, val uris: List<Uri>)
 sealed interface Screen {
     data class Event(val id: String, val date: String? = null) : Screen
     /** id 가 있으면 고치기, copyOf 가 있으면 그 일정을 복사해 새로 */
-    data class Editor(val id: String? = null, val date: String? = null, val copyOf: String? = null, val title: String? = null, val memo: String? = null, val capture: CaptureInput? = null, val annKind: String? = null) : Screen
+    data class Editor(val id: String? = null, val date: String? = null, val copyOf: String? = null, val title: String? = null, val memo: String? = null, val capture: CaptureInput? = null, val annKind: String? = null, val categoryId: String? = null) : Screen
     data class MemoEdit(val id: String? = null) : Screen
     data class DiaryWrite(val id: String? = null) : Screen
     data class DiaryPost(val id: String) : Screen
@@ -46,6 +46,8 @@ object Nav {
     var jumpTo by mutableStateOf<String?>(null)
     /** 아래 하루 일정 시트를 펼쳤는지 (평소엔 한 줄로 접혀 달력이 화면을 채운다) */
     var sheetOpen by mutableStateOf(false)
+    /** 메모 탭에서 거르는 카테고리 (null = 전체). 새 메모의 기본 카테고리도 이것 */
+    var memoFilter by mutableStateOf<String?>(null)
     /** 일정 복사 중: 이 일정을 달력에서 고른 날들(copyPicks)로 */
     var copyFrom by mutableStateOf<String?>(null)
     val copyPicks = mutableStateListOf<String>()

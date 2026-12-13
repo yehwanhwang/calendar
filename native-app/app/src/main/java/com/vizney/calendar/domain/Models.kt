@@ -82,6 +82,8 @@ data class Memo(
     val id: String,
     val title: String = "",
     val body: String = "",
+    /** 일정과 같은 카테고리(할 일 제외). 없으면 null */
+    val categoryId: String? = null,
     val createdBy: String? = null,
     val createdAt: String = "",
     val updatedAt: String = "",
