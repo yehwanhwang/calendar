@@ -44,18 +44,19 @@ fun IconBtn(icon: ImageVector, label: String, tint: Color = LocalPalette.current
 
 /** 검정 알약 버튼 (filled) 또는 테두리 알약 */
 @Composable
-fun Pill(text: String, filled: Boolean = false, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+fun Pill(text: String, filled: Boolean = false, modifier: Modifier = Modifier, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(999.dp)
+    val line = if (!enabled) p.faint else if (danger) p.red else p.ink
     Box(
         modifier
             .height(36.dp)
             .clip(shape)
-            .then(if (filled) Modifier.background(if (enabled) p.ink else p.faint) else Modifier.border(1.5.dp, if (enabled) p.ink else p.faint, shape))
+            .then(if (filled) Modifier.background(if (enabled) p.ink else p.faint) else Modifier.border(1.5.dp, line, shape))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(text, style = T.label, color = if (filled) p.onInk else if (enabled) p.ink else p.faint) }
+    ) { Text(text, style = T.label, color = if (filled) p.onInk else line) }
 }
 
 /** 큰 버튼 (화면 아래 저장 등) */

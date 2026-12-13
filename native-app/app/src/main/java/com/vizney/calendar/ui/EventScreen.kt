@@ -99,6 +99,8 @@ fun EventScreen(screen: Screen.Event) {
         TopBar({ Nav.pop() }) {
             Pill("복사") { Nav.startCopy(e.id, occ.date) }
             Pill("편집", filled = true) { Nav.push(Screen.Editor(id = e.id, date = occ.date)) }
+            // 확인 창 없이 바로 지우고, 달력 아래 '되돌리기'로 살린다
+            Pill("삭제", danger = true) { Repo.deleteEventUndoable(e.id); Nav.goHome(occ.date) }
             Spacer(Modifier.width(6.dp))
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(bottom = 12.dp)) {

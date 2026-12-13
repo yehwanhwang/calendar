@@ -114,9 +114,9 @@ export function Nav({ left, title, right, line = false }: { left?: ReactNode; ti
   );
 }
 
-export function TintButton({ children, onClick, bold = false, disabled = false, label }: { children: ReactNode; onClick: () => void; bold?: boolean; disabled?: boolean; label?: string }) {
+export function TintButton({ children, onClick, bold = false, disabled = false, danger = false, label }: { children: ReactNode; onClick: () => void; bold?: boolean; disabled?: boolean; danger?: boolean; label?: string }) {
   return (
-    <button type="button" className={`tint-btn ${bold ? 'bold' : ''}`} onClick={onClick} disabled={disabled} aria-label={label}>
+    <button type="button" className={`tint-btn ${bold ? 'bold' : ''} ${danger ? 'danger' : ''}`} onClick={onClick} disabled={disabled} aria-label={label}>
       {children}
     </button>
   );

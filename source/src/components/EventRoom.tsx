@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBackClose } from '../lib/backstack';
 import { SHOW_PHOTOS } from '../lib/features';
-import { back, go, useStore } from '../store';
+import { back, go, goHome, useStore } from '../store';
 import type { Comment } from '../lib/types';
 import { REACTIONS, REPEAT_LABEL } from '../lib/types';
 import { occurrenceAt } from '../lib/recurrence';
@@ -11,7 +11,7 @@ import { formatLunar } from '../lib/lunar';
 import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
 
 export function EventRoom({ id, date }: { id: string; date: string | null }) {
-  const { events, repo, user, nameOf, saveEvent, addComment, showToast, versions, confirm, catOf, canWriteTodo } = useStore();
+  const { events, repo, user, nameOf, saveEvent, deleteEvent, addComment, showToast, versions, confirm, catOf, canWriteTodo } = useStore();
   const event = events.find((e) => e.id === id);
   const [comments, setComments] = useState<Comment[]>([]);
   const [text, setText] = useState('');
@@ -123,6 +123,19 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
     }
   };
 
+  // 편집 화면까지 가지 않고 여기서 바로 지운다
+  const removeEvent = async () => {
+    if (!event) return;
+    const msg = isTodo ? '이 날의 할 일 목록을 지울까요?' : event.repeat === 'none' ? '이 일정을 지울까요?' : '반복되는 일정 전체가 지워져요. 지울까요?';
+    if (!(await confirm(msg))) return;
+    try {
+      await deleteEvent(event);
+      goHome(occ.date);
+    } catch (e) {
+      showToast((e as Error).message);
+    }
+  };
+
   const groupReactions = (c: Comment) => {
     const map = new Map<string, { emoji: string; count: number; mine: boolean }>();
     for (const r of c.reactions) {
@@ -148,6 +161,9 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
                 복사
               </TintButton>
               <TintButton onClick={() => go(`/edit/${event.id}`)}>편집</TintButton>
+              <TintButton label="일정 삭제" danger onClick={() => void removeEvent()}>
+                삭제
+              </TintButton>
             </>
           )
         }

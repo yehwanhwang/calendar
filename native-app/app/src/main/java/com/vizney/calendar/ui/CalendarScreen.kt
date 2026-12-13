@@ -645,7 +645,10 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
                 }
             }
         }
-        items(occs, key = { it.key }) { o -> OccRow(o, date, s, commentsBy[o.event.id] ?: 0) }
+        // 일정도 왼쪽으로 밀면 지운다(아래 '되돌리기'로 살린다)
+        items(occs, key = { it.key }) { o ->
+            SwipeToDelete(Modifier.animateItem(), onDelete = { Repo.deleteEventUndoable(o.event.id) }) { OccRow(o, date, s, commentsBy[o.event.id] ?: 0) }
+        }
         // 할 일: 제목·시간 없이 이 날의 체크 목록. 옆으로 밀면 지운다.
         item {
             Text("할 일", style = T.sans(12.sp, FontWeight.Bold), color = p.muted, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
@@ -701,7 +704,13 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
                     }
                 },
             )
-            if (todoItems.any { (e, _) -> e.createdBy == null || e.createdBy == s.userId }) Text("할 일은 눌러서 고치고, 왼쪽으로 밀면 지워져요.", style = T.small, color = p.faint)
+            val myTodos = todoItems.any { (e, _) -> e.createdBy == null || e.createdBy == s.userId }
+            when {
+                occs.isNotEmpty() && myTodos -> "일정과 할 일은 왼쪽으로 밀면 지워져요. 할 일은 눌러서 고쳐요."
+                occs.isNotEmpty() -> "일정은 왼쪽으로 밀면 지워져요."
+                myTodos -> "할 일은 눌러서 고치고, 왼쪽으로 밀면 지워져요."
+                else -> null
+            }?.let { Text(it, style = T.small, color = p.faint) }
         }
         }
     }
