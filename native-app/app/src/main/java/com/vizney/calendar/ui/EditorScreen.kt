@@ -135,6 +135,7 @@ fun EditorScreen(screen: Screen.Editor) {
         if (out.endDate < out.startDate) out = out.copy(endDate = out.startDate)
         if (out.startTime != null && out.startDate == out.endDate && (out.endTime ?: "") < out.startTime!!) out = out.copy(endTime = plusHour(out.startTime!!))
         if (out.repeat != "weekly") out = out.copy(repeatDays = emptyList())
+        out = out.copy(checklist = out.checklist.map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() })
         if (checkDraft.isNotBlank()) out = out.copy(checklist = out.checklist + ChecklistItem(Dates.newId(), checkDraft.trim()))
         if (out.repeat == "lunar_yearly" && (original?.startDate != out.startDate)) out = out.copy(lunarMonth = null, lunarDay = null)
         Repo.saveEvent(Lunar.withLunar(out))
@@ -294,7 +295,15 @@ fun EditorScreen(screen: Screen.Editor) {
                     for (c in e.checklist) {
                         Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             CheckBox(c.done) { e = e.copy(checklist = e.checklist.map { if (it.id == c.id) it.copy(done = !it.done, doneBy = if (!it.done) Repo.myId else null) else it }) }
-                            Text(c.text, style = T.body, modifier = Modifier.weight(1f))
+                            // 글자를 누르면 바로 고친다 (비우면 저장할 때 빠진다)
+                            BasicTextField(
+                                c.text, { v -> e = e.copy(checklist = e.checklist.map { if (it.id == c.id) it.copy(text = v.take(200)) else it }) },
+                                singleLine = true,
+                                textStyle = T.body.copy(color = p.ink),
+                                cursorBrush = SolidColor(p.ink),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                modifier = Modifier.weight(1f).padding(vertical = 10.dp),
+                            )
                             IconBtn(Ic.close, "빼기", tint = p.muted, size = 18.dp) { e = e.copy(checklist = e.checklist.filterNot { it.id == c.id }) }
                         }
                     }
