@@ -280,7 +280,7 @@ describe('여러 커플 서버', () => {
     const mine = cats.find((c) => c.owner === 'a').id;
     const mk = (title, uid) => ev({ title, categoryId: both, sourceUid: `timetree:${uid}` });
     const first = [mk('클라이밍', 'u1'), mk('할 일', 'u2'), mk('미용실', 'u3'), mk('보관 메모', 'u4')];
-    expect((await s.call('importBundle', a, { events: first, comments: [] })).data).toEqual({ events: 4, comments: 0, skipped: 0, updated: 0, removed: 0 });
+    expect((await s.call('importBundle', a, { events: first, comments: [] })).data).toEqual({ events: 4, comments: 0, memos: 0, skipped: 0, updated: 0, removed: 0 });
     // 가져온 뒤 직접 고친 일정은 그대로 둔다
     s.tick(60000);
     await s.call('saveEvent', a, { event: { ...first[2], title: '미용실 3시' } });
@@ -291,15 +291,49 @@ describe('여러 커플 서버', () => {
     // sync: u1 은 카테고리를 고치고, u2 는 지우고, 손댄 u3·u4 는 그대로, 새 u5 는 넣는다
     const next = [again[0], again[2], mk('등산', 'u5')];
     const r = (await s.call('importBundle', a, { events: next, comments: [], sync: true, drop: ['timetree:u2', 'timetree:u4', 'timetree:none'] })).data;
-    expect(r).toEqual({ events: 1, comments: 0, skipped: 1, updated: 1, removed: 1 });
+    expect(r).toEqual({ events: 1, comments: 0, memos: 0, skipped: 1, updated: 1, removed: 1 });
     const rows = (await s.call('sync', a)).data.changes.events;
     expect(Object.fromEntries(rows.map((e) => [e.title, e.categoryId]))).toEqual({ 클라이밍: mine, '미용실 3시': both, '보관 메모(남길 것)': both, 등산: both });
     // 한 번 더 해도 같다
-    expect((await s.call('importBundle', a, { events: next, comments: [], sync: true, drop: ['timetree:u2'] })).data).toEqual({ events: 0, comments: 0, skipped: 3, updated: 0, removed: 0 });
+    expect((await s.call('importBundle', a, { events: next, comments: [], sync: true, drop: ['timetree:u2'] })).data).toEqual({ events: 0, comments: 0, memos: 0, skipped: 3, updated: 0, removed: 0 });
     // 지울 것만 보낼 수도 있다
     expect((await s.call('importBundle', a, { events: [], comments: [], sync: true, drop: ['timetree:u5'] })).data).toMatchObject({ removed: 1 });
     expect((await s.call('importBundle', a, { events: [], comments: [], sync: true, drop: [1] })).error).toBe('bad_input:drop');
   });
+
+  it('가져오기: 전에 가져온 일정에도 대화를 붙이고, 메모를 넣는다. 다시 해도 겹치지 않는다', async () => {
+    const s = setup();
+    const { a, b } = await couple(s);
+    const aId = (await s.call('me', a)).data.user.id;
+    const bId = (await s.call('me', b)).data.user.id;
+    const e1 = ev({ title: '클라이밍', sourceUid: 'timetree:u1' });
+    expect((await s.call('importBundle', a, { events: [e1], comments: [] })).data).toMatchObject({ events: 1, comments: 0 });
+    // 같은 파일을 다시: 일정은 이미 있으니 새 id 로 와도 건너뛰고, 대화는 sourceUid 로 찾아 붙인다
+    const again = { ...e1, id: crypto.randomUUID() };
+    const comments = [
+      { id: 'tt_c1aaaa', eventId: again.id, eventSourceUid: 'timetree:u1', authorId: bId, authorName: '짝', body: '몇 시에 가?', createdAt: '2026-01-02T03:04:05.000Z' },
+      { id: 'tt_c2aaaa', eventId: again.id, eventSourceUid: 'timetree:u1', authorId: 'k-stranger', authorName: '누구', body: '7시', createdAt: 'x' },
+      { id: 'tt_c3aaaa', eventId: 'nope00', eventSourceUid: 'timetree:none', authorName: '누구', body: '갈 곳 없음', createdAt: '2026-01-02T03:04:05.000Z' },
+    ];
+    const memos = [{ id: 'tt_m1aaaa', title: '여행 준비물', body: '여권', createdBy: bId, createdAt: '2026-01-01T00:00:00.000Z' }];
+    const bundle = { events: [again], comments, memos, sync: true, drop: [] };
+    expect((await s.call('importBundle', a, bundle)).data).toEqual({ events: 0, comments: 2, memos: 1, skipped: 1, updated: 0, removed: 0 });
+    const ch = (await s.call('sync', a)).data.changes;
+    const evId = ch.events.find((e) => e.sourceUid === 'timetree:u1').id;
+    expect(ch.comments.map((c) => [c.eventId, c.authorId, c.body])).toEqual(
+      expect.arrayContaining([
+        [evId, bId, '몇 시에 가?'],
+        [evId, null, '7시'],
+      ]),
+    );
+    expect(ch.comments.find((c) => c.id === 'tt_c1aaaa').createdAt).toBe('2026-01-02T03:04:05.000Z');
+    expect(ch.memos).toEqual([expect.objectContaining({ id: 'tt_m1aaaa', title: '여행 준비물', body: '여권', createdBy: bId, createdAt: '2026-01-01T00:00:00.000Z' })]);
+    expect(aId).not.toBe(bId);
+    // 한 번 더: 아무것도 늘지 않는다. 지운 메모도 되살리지 않는다
+    await s.call('deleteMemo', a, { id: 'tt_m1aaaa' });
+    expect((await s.call('importBundle', a, bundle)).data).toEqual({ events: 0, comments: 0, memos: 0, skipped: 1, updated: 0, removed: 0 });
+  });
+
   it('일정 대화에 사진: 사진만 보내도 되고, 짝이 받아 볼 수 있고, 말·일정을 지우면 사진도 지운다', async () => {
     const s = setup();
     const { a, b } = await couple(s);

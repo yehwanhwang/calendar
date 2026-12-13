@@ -5,9 +5,12 @@
 // - 장소·메모 → 메모(첫 줄 '장소: …')
 // - 달력에 이미 있는 카테고리 이름에 맞춰 나눈다: '운동' 카테고리가 있으면 운동 일정은 거기로, '출근'이 있으면 출근 일정은 거기로,
 //   그 밖에는 제목에 카테고리 이름이 들어 있으면 그 카테고리로
-// - 넣지 않는 것: 타임트리 Keep(달력에 안 보이는 보관 메모), 할 일·메모용 빈 일정('To do', '5월 정리', 그림만 있는 제목), 달력에 이미 있는 일정
-// 원본 모양: { source:'timetree', version:1, calendar, me, users:[{id,name}], labels:[{id,name,color}], events:[타임트리 events/sync 의 일정] }
-import type { AnnKind, CalEvent, Category, Repeat } from './types';
+// - 타임트리 메모(category 2, 달력에 안 보이는 것) → 우리 메모. 메모에 달린 대화는 메모 글 아래에 붙인다
+// - 일정 안 대화(글) → 일정 대화(쓴 사람 그대로). 대화 사진은 아직 옮기지 않는다
+// - 넣지 않는 것: 할 일·메모용 빈 일정('To do', '5월 정리', 그림만 있는 제목), 달력에 이미 있는 일정
+// 원본 모양: { source:'timetree', version:2, calendar, me, users:[{id,name}], labels:[{id,name,color}], events:[타임트리 events/sync 의 일정],
+//   comments:[{id, event_id, author_id, content, created_at}] (version 2부터, 일정마다 activities 의 글 대화), photos: 대화 사진 수 }
+import type { AnnKind, CalEvent, Category, Comment, Memo, Repeat } from './types';
 import { newId, pad } from './dates';
 
 export interface TimeTreeRawEvent {
@@ -29,6 +32,16 @@ export interface TimeTreeRawEvent {
   url?: string | null;
   note?: string | null;
   deactivated_at?: number | null;
+  created_at?: number;
+}
+
+/** 일정 안 대화 한 줄(타임트리 activities 의 type 0 글) */
+export interface TimeTreeRawComment {
+  id: string;
+  event_id: string;
+  author_id?: number;
+  content: string;
+  created_at?: number;
 }
 
 export interface TimeTreeDump {
@@ -40,7 +53,14 @@ export interface TimeTreeDump {
   users: Array<{ id: number; name: string }>;
   labels: Array<{ id: number; name?: string; color?: number }>;
   events: TimeTreeRawEvent[];
+  comments?: TimeTreeRawComment[];
+  /** 대화에 올린 사진 수(아직 옮기지 않는다) */
+  photos?: number;
 }
+
+/** 가져올 대화: 일정은 sourceUid 로 찾는다(전에 가져온 일정에도 붙도록) */
+export type TtComment = Pick<Comment, 'id' | 'eventId' | 'authorId' | 'authorName' | 'body' | 'createdAt'> & { eventSourceUid: string };
+export type TtMemo = Pick<Memo, 'id' | 'title' | 'body' | 'createdBy' | 'createdAt'>;
 
 /** 누구 일정인지: 가져오는 사람 기준 */
 export type TtWho = 'both' | 'me' | 'partner';
@@ -104,8 +124,12 @@ export interface TimeTreePlan {
   routes: TtRoute[];
   /** 할 일·메모용 빈 일정 */
   junk: { count: number; samples: string[] };
-  /** 타임트리 Keep 이라 넣지 않는 수 */
-  keep: number;
+  /** 타임트리 메모(Keep) → 우리 메모 */
+  memos: TtMemo[];
+  /** 일정 대화(글) */
+  comments: TtComment[];
+  /** 옮기지 못하는 대화 사진 수 */
+  photos: number;
   /** 달력에 이미 있어 넣지 않는 수 */
   dupes: number;
   /** 이 파일에 든 모든 일정의 sourceUid(넣지 않기로 한 것 포함) */
@@ -204,9 +228,9 @@ export function planTimeTree(dump: TimeTreeDump, me: TtPerson, partner: TtPerson
   const whoOfUser = (id: number | undefined): TtWho | null => (id == null ? null : id === dump.me ? 'me' : 'partner');
 
   const valid = dump.events.filter((e) => !e.deactivated_at && Number.isFinite(e.start_at) && e.start_at > Date.UTC(1900, 0, 1));
-  // Keep(category 2)은 타임트리 달력에 안 보이는 보관 메모라 넣지 않는다
+  // 메모(Keep, category 2)는 달력에 안 보이는 보관 메모라 일정이 아니라 메모로 넣는다
   const live = valid.filter((e) => e.category !== 2);
-  const keep = valid.length - live.length;
+  const keeps = valid.filter((e) => e.category === 2);
 
   // 지금 달력의 카테고리: 누구 것인지에 따라 넣는 기본 카테고리(함께·나·짝)는 빼고, 이름으로 나눌 것만
   const cats = (cal.categories ?? []).filter((c) => c.kind === 'event');
@@ -377,7 +401,9 @@ export function planTimeTree(dump: TimeTreeDump, me: TtPerson, partner: TtPerson
     anniversaries,
     routes: [],
     junk: { count: 0, samples: [] },
-    keep,
+    memos: [],
+    comments: [],
+    photos: dump.photos ?? 0,
     dupes,
     allUids: valid.map((e) => `timetree:${e.uuid ?? e.id}`),
     catOwner,
@@ -401,7 +427,53 @@ export function planTimeTree(dump: TimeTreeDump, me: TtPerson, partner: TtPerson
   }
   plan.routes = named.filter((c) => tally.has(c.id)).map((c) => ({ categoryId: c.id, name: c.name, count: tally.get(c.id)!.length, samples: [...new Set(tally.get(c.id)!)].slice(0, 3) }));
   plan.junk = { count: junkTitles.length, samples: [...new Set(junkTitles)].slice(0, 4) };
+
+  // 대화: 쓴 사람을 우리 달력의 사람으로(원본을 뽑은 사람 = 나)
+  const personOf = (authorId: number | undefined) => (authorId == null ? null : authorId === dump.me ? me : authorId === ttPartner?.id ? partner : null);
+  const nameOf = (authorId: number | undefined) => personOf(authorId)?.name ?? dump.users.find((u) => u.id === authorId)?.name ?? null;
+  const iso = (ms: number | undefined) => (Number.isFinite(ms) ? new Date(ms!).toISOString() : now);
+  const byEvent = new Map<string, TimeTreeRawComment[]>();
+  for (const c of dump.comments ?? []) {
+    if (!c?.id || !c.event_id || !(c.content ?? '').trim()) continue;
+    if (!byEvent.has(c.event_id)) byEvent.set(c.event_id, []);
+    byEvent.get(c.event_id)!.push(c);
+  }
+  for (const list of byEvent.values()) list.sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0));
+  const ttId = (v: string) => `tt_${v.replace(/[^A-Za-z0-9_-]/g, '')}`.slice(0, 64);
+  for (const raw of live) {
+    const uid = raw.uuid ?? raw.id;
+    if (!uid) continue;
+    for (const c of byEvent.get(raw.id ?? uid) ?? []) {
+      plan.comments.push({
+        id: ttId(c.id),
+        eventId: '',
+        eventSourceUid: `timetree:${uid}`,
+        authorId: personOf(c.author_id)?.userId ?? null,
+        authorName: nameOf(c.author_id),
+        body: c.content.trim().slice(0, 2000),
+        createdAt: iso(c.created_at),
+      });
+    }
+  }
+  for (const raw of keeps) {
+    const uid = raw.uuid ?? raw.id;
+    if (!uid) continue;
+    const note = (raw.note ?? '').trim();
+    const title = (raw.title ?? '').trim() || note.split('\n')[0].slice(0, 60) || '(제목 없음)';
+    const talk = (byEvent.get(raw.id ?? uid) ?? []).map((c) => `${nameOf(c.author_id) ?? ''} · ${kstText(c.created_at)}\n${c.content.trim()}`);
+    const body = [note, raw.location ? `장소: ${raw.location.trim()}` : '', (raw.url ?? '').trim(), talk.length ? `— 대화 —\n${talk.join('\n\n')}` : '']
+      .filter(Boolean)
+      .join('\n\n')
+      .slice(0, 20000);
+    plan.memos.push({ id: ttId(uid), title: title.slice(0, 200), body, createdBy: personOf(raw.author_id)?.userId ?? null, createdAt: iso(raw.created_at ?? raw.start_at) });
+  }
   return plan;
+}
+
+/** 메모에 붙이는 대화 시각: '2026-10-17 14:03'(한국 시간) */
+function kstText(ms: number | undefined): string {
+  if (!Number.isFinite(ms)) return '';
+  return new Date(ms! + KST_MS).toISOString().slice(0, 16).replace('T', ' ');
 }
 
 /** 제목으로 보낼 카테고리: 그 카테고리가 '함께' 것이거나 일정 주인의 것일 때만. 없으면 null */
@@ -439,7 +511,7 @@ export const STAMP_MAX = 400;
 export function buildTimeTreeImport(
   plan: TimeTreePlan,
   opts: { owners: Record<number, TtWho>; categoryOf: (who: TtWho) => string | null; useStamps: boolean; today: string; routesOff?: Record<string, boolean>; keepJunk?: boolean },
-): { events: CalEvent[]; stampDates: string[]; unstampDates: string[]; drop: string[] } {
+): { events: CalEvent[]; stampDates: string[]; unstampDates: string[]; drop: string[]; comments: TtComment[]; memos: TtMemo[] } {
   const oldest = shiftDays(opts.today, -366);
   // 날짜 찍기로 옮길 수 있는 날(최근 1년, 최대 400일). 못 옮기는 출근은 일정으로 남긴다
   const stampable = new Set(opts.useStamps ? plan.stampDates.filter((d) => d >= oldest).slice(-STAMP_MAX) : []);
@@ -459,6 +531,9 @@ export function buildTimeTreeImport(
     stampDates: [...stampable].sort(),
     unstampDates: opts.useStamps ? [] : plan.stampDates.filter((d) => d >= oldest),
     drop: plan.allUids.filter((u) => !going.has(u)),
+    // 대화는 이번에 넣는 일정(이미 있는 것 포함)에만. 메모는 다 보낸다(이미 있으면 서버가 건너뛴다)
+    comments: plan.comments.filter((c) => going.has(c.eventSourceUid)),
+    memos: plan.memos,
   };
 }
 
