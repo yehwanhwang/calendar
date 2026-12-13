@@ -209,7 +209,8 @@ fun CalendarScreen() {
             }
             Text("${month.monthValue}월", style = T.num(20.sp, FontWeight.ExtraBold))
         } else
-        // 머리 한 줄: 12월 (2026) · 오늘 · 검색 · 카테고리 · 설정. 기념일은 그 아래 띠(AnniversaryBand)
+        // 머리 한 줄: 12월 (2026) · (빈 칸) · 오늘 · 검색 · 카테고리 · 설정. 기념일은 그 아래 띠(AnniversaryBand)
+        // 아이콘 묶음은 늘 오른쪽 끝. '오늘'이 보이든 말든 설정 톱니바퀴 자리는 그대로
         Column {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(
@@ -482,7 +483,7 @@ private fun MarkBar(month: YearMonth, saved: Map<String, List<String>>) {
                     style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            BigButton("완료") {
+            BigButton("완료", modifier = Modifier.padding(start = 12.dp).widthIn(min = 88.dp).height(48.dp)) {
                 if (changed > 0) {
                     Repo.setMarks(add = addWork, remove = removeWork, set = setDays)
                     Repo.emitError("달력 표시를 저장했어요.")
@@ -556,7 +557,7 @@ private fun CopyBar(src: CalEvent) {
                 style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
-        BigButton("복사하기", enabled = n > 0) {
+        BigButton("복사하기", modifier = Modifier.padding(start = 12.dp).widthIn(min = 88.dp).height(48.dp), enabled = n > 0) {
             val dates = Nav.copyPicks.toList()
             val done = Repo.copyEventTo(src.id, dates)
             Nav.endCopy()
