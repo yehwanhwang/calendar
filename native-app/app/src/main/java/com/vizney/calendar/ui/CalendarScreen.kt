@@ -134,7 +134,7 @@ fun CalendarScreen() {
     val visible = remember(s) { s.visibleEvents }
     val calEvents = remember(visible, todoId) { visible.filter { it.categoryId != todoId || todoId == null } }
     val todoLists = remember(s) { s.visibleTodoLists }
-    val anniversaries = remember(s.events, today) { Anniversaries.upcoming(s.events.values, today) }
+    val anniversaries = remember(s.events, today) { bandItems(Anniversaries.upcoming(s.events.values, today)) }
     var showFilter by remember { mutableStateOf(false) }
     // 달력 표시: 밑줄 친 날(출근 등)은 날짜 숫자 밑줄, 스티커(이모지)는 칸 맨 아래
     val myMarks = s.me?.prefs?.marks
@@ -209,36 +209,26 @@ fun CalendarScreen() {
             }
             Text("${month.monthValue}월", style = T.num(20.sp, FontWeight.ExtraBold))
         } else
-        // 머리 한 줄: 12월 (2026) · D-day · 오늘 · 검색 · 카테고리 · 설정
-        Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "오늘로") { goToday() },
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Text("${month.monthValue}", style = T.num(34.sp, FontWeight.ExtraBold, (-0.04).em).copy(lineHeight = 36.sp))
-                Text("월", style = T.sans(18.sp, FontWeight.Bold), modifier = Modifier.padding(bottom = 3.dp, start = 1.dp))
-                if (month.year != LocalDate.parse(today).year) {
-                    Text("${month.year}", style = T.num(13.sp, FontWeight.SemiBold), color = p.muted, modifier = Modifier.padding(bottom = 6.dp, start = 6.dp))
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            anniversaries.firstOrNull()?.let { a ->
+        // 머리 한 줄: 12월 (2026) · 오늘 · 검색 · 카테고리 · 설정. 기념일은 그 아래 띠(AnniversaryBand)
+        Column {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(
-                    Modifier.weight(1f, fill = false).clip(RoundedCornerShape(999.dp)).border(1.dp, p.line, RoundedCornerShape(999.dp))
-                        .clickable(onClickLabel = "기념일 아이디어") { Nav.push(Screen.AnniversaryDetail(a.event.id, a.date)) }.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "오늘로") { goToday() },
+                    verticalAlignment = Alignment.Bottom,
                 ) {
-                    Icon(Ic.heart, null, tint = p.ink, modifier = Modifier.size(11.dp))
-                    Text(a.title, style = T.sans(12.sp, FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Text(a.ddayLabel, style = T.num(12.sp, FontWeight.ExtraBold), maxLines = 1)
+                    Text("${month.monthValue}", style = T.num(34.sp, FontWeight.ExtraBold, (-0.04).em).copy(lineHeight = 36.sp))
+                    Text("월", style = T.sans(18.sp, FontWeight.Bold), modifier = Modifier.padding(bottom = 3.dp, start = 1.dp))
+                    if (month.year != LocalDate.parse(today).year) {
+                        Text("${month.year}", style = T.num(13.sp, FontWeight.SemiBold), color = p.muted, modifier = Modifier.padding(bottom = 6.dp, start = 6.dp))
+                    }
                 }
+                Spacer(Modifier.weight(1f))
+                if (month != YearMonth.from(LocalDate.parse(today))) Pill("오늘") { goToday() }
+                IconBtn(Ic.search, "검색") { Nav.push(Screen.Search) }
+                IconBtn(Ic.layers, "카테고리 보기") { showFilter = true }
+                IconBtn(Ic.settings, "설정") { Nav.push(Screen.Settings) }
             }
-            Spacer(Modifier.weight(0.01f).widthIn(min = 4.dp))
-            if (month != YearMonth.from(LocalDate.parse(today))) Pill("오늘") { goToday() }
-            IconBtn(Ic.search, "검색") { Nav.push(Screen.Search) }
-            IconBtn(Ic.layers, "카테고리 보기") { showFilter = true }
-            IconBtn(Ic.settings, "설정") { Nav.push(Screen.Settings) }
+            AnniversaryBand(anniversaries) { Nav.push(Screen.Anniversaries) }
         }
         // 요일
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
