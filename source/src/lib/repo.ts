@@ -10,7 +10,10 @@ export interface AuthUser {
 
 export interface ImportBundle {
   events: CalEvent[];
-  comments: Array<Pick<Comment, 'id' | 'eventId' | 'authorName' | 'body' | 'createdAt'>>;
+  /** eventSourceUid 가 있으면 전에 가져온 일정에도 붙는다. authorId 는 이 커플 사람일 때만 남는다 */
+  comments: Array<Pick<Comment, 'id' | 'eventId' | 'authorName' | 'body' | 'createdAt'> & { authorId?: string | null; eventSourceUid?: string }>;
+  /** 메모(타임트리 메모). 같은 id 가 이미 있으면 건너뛴다 */
+  memos?: Array<Pick<Memo, 'id' | 'title' | 'body' | 'createdBy' | 'createdAt'>>;
   /** 같은 파일을 다시 가져올 때: 전에 넣고 손대지 않은 일정의 카테고리를 이번 것으로 고치고, drop 의 일정은 지운다 */
   sync?: boolean;
   /** 이번에는 넣지 않기로 한 일정의 sourceUid */
@@ -20,6 +23,7 @@ export interface ImportBundle {
 export interface ImportResult {
   events: number;
   comments: number;
+  memos?: number;
   skipped: number;
   /** 카테고리를 고친 수 */
   updated: number;

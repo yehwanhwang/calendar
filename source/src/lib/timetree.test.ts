@@ -164,7 +164,7 @@ describe('타임트리 원본 가져오기', () => {
       const out = buildTimeTreeImport(p2, { owners, categoryOf: catOf2, useStamps: true, today: '2026-12-12' });
       const titles = out.events.map((e) => e.title);
       for (const t of ['보관만 한 메모', 'To do', '5월 혜선', '☎️', '혜선할일', '아쉬탕가', '지운 일정']) expect(titles).not.toContain(t);
-      expect(p2.keep).toBe(1);
+      expect(p2.memos.map((m) => m.title)).toEqual(['보관만 한 메모']);
       expect(p2.junk).toEqual({ count: 4, samples: ['☎️', '5월 혜선', 'To do', '혜선할일'] });
       expect(p2.dupes).toBe(1);
       // 타임트리에서 온 일정은 겹침으로 보지 않는다(다시 가져올 때 카테고리를 고쳐야 하니)
@@ -178,6 +178,32 @@ describe('타임트리 원본 가져오기', () => {
       // 할 일용 일정도 넣겠다고 하면 넣는다
       const keep = buildTimeTreeImport(p2, { owners, categoryOf: catOf2, useStamps: true, today: '2026-12-12', keepJunk: true });
       expect(keep.events.map((e) => e.title)).toEqual(expect.arrayContaining(['To do', '혜선할일']));
+    });
+
+    it('타임트리 메모는 메모로, 일정 안 대화는 쓴 사람 그대로 일정 대화로 옮긴다', () => {
+      const memo = ev('여행 준비물', kst('2026-10-17T10:00'), { category: 2, author_id: PARTNER, note: '여권\n충전기', id: 'memo-1', uuid: 'memo-1' });
+      const climb = ev('양재 클라이밍', kst('2026-11-02T10:00'), { id: 'ev-1', uuid: 'ev-1' });
+      const todo = ev('To do', kst('2026-11-03T10:00'), { id: 'ev-2', uuid: 'ev-2' });
+      const comments = [
+        { id: 'c2', event_id: 'ev-1', author_id: ME, content: '7시 어때', created_at: kst('2026-11-01T09:05') },
+        { id: 'c1', event_id: 'ev-1', author_id: PARTNER, content: '몇 시에 가?', created_at: kst('2026-11-01T09:00') },
+        { id: 'c3', event_id: 'ev-2', author_id: ME, content: '빼는 일정의 대화', created_at: kst('2026-11-01T09:00') },
+        { id: 'c4', event_id: 'memo-1', author_id: ME, content: '선크림도', created_at: kst('2026-10-17T14:03') },
+        { id: 'c5', event_id: 'ev-1', author_id: ME, content: '  ', created_at: kst('2026-11-01T09:10') },
+      ];
+      const p = planTimeTree({ ...dump, version: 2, events: [memo, climb, todo], comments, photos: 3 }, me, partner);
+      expect(p.photos).toBe(3);
+      expect(p.memos).toEqual([
+        { id: 'tt_memo-1', title: '여행 준비물', body: '여권\n충전기\n\n— 대화 —\n황예환 · 2026-10-17 14:03\n선크림도', createdBy: 'k2', createdAt: expect.any(String) },
+      ]);
+      const out = buildTimeTreeImport(p, { owners: {}, categoryOf: catOf, useStamps: true, today: '2026-12-12' });
+      expect(out.memos).toHaveLength(1);
+      // 빈 대화는 빼고, 시간 순으로. 넣지 않는 일정(To do)의 대화는 보내지 않는다
+      expect(out.comments.map((c) => [c.id, c.eventSourceUid, c.authorId, c.authorName, c.body])).toEqual([
+        ['tt_c1', 'timetree:ev-1', 'k2', '혜선', '몇 시에 가?'],
+        ['tt_c2', 'timetree:ev-1', 'k1', '황예환', '7시 어때'],
+      ]);
+      expect(out.comments[0].createdAt).toBe('2026-11-01T00:00:00.000Z');
     });
 
     it('운동으로 보는 제목', () => {

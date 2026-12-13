@@ -120,11 +120,13 @@ export function SettingsView() {
         plan = ttBuild(false);
       }
       // sync: 전에 같은 파일로 넣은 일정이 있으면 카테고리를 이번 것으로 고치고, 이번에 빼기로 한 일정은 지운다(손댄 일정은 그대로)
-      const r = await repo.importBundle({ events: plan.events, comments: [], sync: true, drop: plan.drop });
+      const r = await repo.importBundle({ events: plan.events, comments: plan.comments, memos: plan.memos, sync: true, drop: plan.drop });
       await reload();
       setTt(null);
       const parts = [
         r.events ? `일정 ${r.events}개를 가져왔어요` : '',
+        r.comments ? `대화 ${r.comments}개` : '',
+        r.memos ? `메모 ${r.memos}개` : '',
         stamped ? `출근 ${stamped}일을 찍었어요` : '',
         r.updated ? `${r.updated}개는 카테고리를 고쳤어요` : '',
         r.removed ? `${r.removed}개는 지웠어요` : '',
@@ -297,6 +299,9 @@ export function SettingsView() {
               <div className="row">
                 <span className="k">
                   일정 {ttPreview?.events.length ?? 0}개{tt.anniversaries ? ` · 기념일 ${tt.anniversaries}개` : ''}
+                  {ttPreview && ttPreview.comments.length > 0 ? ` · 대화 ${ttPreview.comments.length}개` : ''}
+                  {tt.memos.length > 0 ? ` · 메모 ${tt.memos.length}개` : ''}
+                  {tt.memos.length > 0 && <small className="tt-note">타임트리 메모는 메모 탭으로 가요(달린 대화는 메모 글 아래에)</small>}
                 </span>
               </div>
               {tt.stampDates.length > 0 && (
@@ -331,10 +336,10 @@ export function SettingsView() {
                   <input type="checkbox" checked={!ttJunk} onChange={(e) => setTtJunk(!e.target.checked)} aria-label="할 일·메모용 일정은 빼기" />
                 </label>
               )}
-              {(tt.keep > 0 || tt.dupes > 0) && (
+              {(tt.dupes > 0 || tt.photos > 0) && (
                 <div className="row">
                   <span className="k tt-note">
-                    {[tt.keep ? `타임트리 달력에 안 보이던 보관 메모 ${tt.keep}개` : '', tt.dupes ? `달력에 이미 있는 일정 ${tt.dupes}개` : ''].filter(Boolean).join(', ')}는 넣지 않아요.
+                    {[tt.dupes ? `달력에 이미 있는 일정 ${tt.dupes}개는 넣지 않아요.` : '', tt.photos ? `대화에 올린 사진 ${tt.photos}장은 아직 옮기지 못해요.` : ''].filter(Boolean).join(' ')}
                   </span>
                 </div>
               )}

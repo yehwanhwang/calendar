@@ -587,17 +587,26 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     void send([`events:${id}`, ...comments.map((c) => `comments:${c.id}`)], 'deleteEvent', { id });
   },
   async importBundle(b: ImportBundle) {
-    const sum = { events: 0, comments: 0, skipped: 0, updated: 0, removed: 0 };
+    const sum = { events: 0, comments: 0, memos: 0, skipped: 0, updated: 0, removed: 0 };
     const add = (r: Partial<typeof sum>) => {
       for (const k of Object.keys(sum) as Array<keyof typeof sum>) sum[k] += r[k] ?? 0;
     };
     // 지울 것은 먼저 따로 보낸다(일정이 하나도 없어도)
     const drop = b.sync ? (b.drop ?? []) : [];
     for (let i = 0; i < drop.length; i += 1500) add(await rpc<Partial<typeof sum>>('importBundle', { events: [], comments: [], sync: true, drop: drop.slice(i, i + 1500) }));
+    const sent = new Set<string>();
     for (let i = 0; i < b.events.length; i += 300) {
       const part = b.events.slice(i, i + 300);
       const ids = new Set(part.map((e) => e.id));
-      add(await rpc<Partial<typeof sum>>('importBundle', { events: part, comments: b.comments.filter((c) => ids.has(c.eventId)), ...(b.sync ? { sync: true } : {}) }));
+      const comments = b.comments.filter((c) => ids.has(c.eventId));
+      comments.forEach((c) => sent.add(c.id));
+      add(await rpc<Partial<typeof sum>>('importBundle', { events: part, comments, ...(b.sync ? { sync: true } : {}) }));
+    }
+    // 전에 가져온 일정에 붙일 대화(eventSourceUid)와 메모는 일정을 다 넣은 뒤에 나눠 보낸다
+    const rest = b.comments.filter((c) => !sent.has(c.id) && c.eventSourceUid);
+    const memos = b.memos ?? [];
+    for (let i = 0; i < Math.max(rest.length, memos.length); i += 500) {
+      add(await rpc<Partial<typeof sum>>('importBundle', { events: [], comments: rest.slice(i, i + 500), memos: memos.slice(i, i + 500) }));
     }
     await pull();
     return sum;

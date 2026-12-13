@@ -458,13 +458,26 @@ export const localRepo: Repo = {
       events++;
     }
     let comments = 0;
+    const people = new Set(data.members.map((m) => m.userId));
+    const known = new Set(data.comments.map((c) => c.id));
     for (const c of b.comments) {
-      if (!kept.has(c.eventId)) continue;
-      data.comments.push({ ...c, authorId: null, reactions: [] });
+      const eventId = kept.has(c.eventId) ? c.eventId : c.eventSourceUid ? bySource.get(c.eventSourceUid)?.id : undefined;
+      if (!eventId || known.has(c.id)) continue;
+      const { eventSourceUid: _src, ...rest } = c;
+      data.comments.push({ ...rest, eventId, authorId: c.authorId && people.has(c.authorId) ? c.authorId : null, reactions: [] });
+      known.add(c.id);
       comments++;
     }
+    let memos = 0;
+    for (const m of b.memos ?? []) {
+      if (data.memos.some((x) => x.id === m.id)) continue;
+      data.memos.push({ ...m, createdBy: m.createdBy ?? data.me, updatedAt: m.createdAt });
+      memos++;
+    }
     changed('events');
-    return { events, comments, skipped, updated, removed };
+    if (comments) changed('comments');
+    if (memos) changed('memos');
+    return { events, comments, memos, skipped, updated, removed };
   },
 
   async listComments(eventId) {
