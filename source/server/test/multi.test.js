@@ -317,8 +317,7 @@ describe('여러 커플 서버', () => {
     await s.call('deleteEvent', a, { id: list.id });
     expect(pushes()).toEqual([]);
     const acts = (await s.call('sync', b)).data.changes.activity;
-    expect(acts.find((x) => x.kind === 'checklist')).toMatchObject({ detail: '✓ 우유 사기' });
-    expect(acts.some((x) => x.kind === 'event_deleted')).toBe(false);
+    expect(acts.some((x) => x.kind === 'checklist' || x.kind === 'event_deleted')).toBe(false);
 
     // 일정은 그대로 온다
     s.calls.length = 0;
@@ -336,6 +335,18 @@ describe('여러 커플 서버', () => {
     expect(got.map((m) => m.notification.title)).toEqual(['이름1님이 등산 체크리스트를 체크했어요']);
     expect(got[0].notification.body).toBe('물');
     expect(got[0].android.notification.tag).toBe(`todo-${e.id}`);
+    const acts2 = (await s.call('sync', b)).data.changes.activity;
+    expect(acts2.find((x) => x.kind === 'checklist')).toMatchObject({ detail: '✓ 물' });
+
+    // 할 일 목록 체크도 켜면 온다
+    s.calls.length = 0;
+    const list2 = ev({ title: '할 일', categoryId: todo.id, checklist: [item('item-egg', '달걀')] });
+    await s.call('saveEvent', a, { event: list2 });
+    await s.call('saveEvent', a, { event: { ...list2, checklist: [item('item-egg', '달걀', true)] } });
+    expect(pushes().map((m) => [m.notification.title, m.notification.body])).toEqual([
+      ['이름1님이 할 일을 추가했어요', '달걀'],
+      ['이름1님이 할 일을 체크했어요', '달걀'],
+    ]);
 
     // seenAt 만 저장해도 알림 범위는 남는다
     await s.call('savePrefs', b, { prefs: { seenAt: '2026-12-12T01:00:00Z' } });

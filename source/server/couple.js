@@ -281,7 +281,8 @@ export function createCoupleApp(env) {
         const checks = () => {
           const ch = checklistChange(prev?.checklist ?? [], saved.checklist);
           const count = `${saved.checklist.filter((c) => c.done).length}/${saved.checklist.length} 완료`;
-          log(me, eventLog(saved, 'checklist', ch.done.length ? `✓ ${ch.done.join(', ')}` : ch.added.length ? `+ ${ch.added.join(', ')}` : count));
+          // 할 일 목록은 예전처럼 알림 탭에 남기지 않는다(옛 앱은 범위로 거르지 못해 배지가 늘어난다)
+          if (!todoList) log(me, eventLog(saved, 'checklist', ch.done.length ? `✓ ${ch.done.join(', ')}` : ch.added.length ? `+ ${ch.added.join(', ')}` : count));
           const what = todoList ? '할 일을' : `${saved.title} 체크리스트를`;
           if (ch.done.length) queuePush(me, { title: `${nim(me.name)}이 ${what} 체크했어요`, body: ch.done.join(', ').slice(0, 200), url: where, tag: `todo-${saved.id}` }, 'todo');
           else if (ch.added.length) queuePush(me, { title: `${nim(me.name)}이 ${what} 추가했어요`, body: ch.added.join(', ').slice(0, 200), url: where, tag: `todo-${saved.id}` }, 'todo');
