@@ -753,6 +753,15 @@ object Repo {
         if (rest.isEmpty()) deleteEvent(e.id) else saveEvent(e.copy(checklist = rest))
     }
 
+    /** 할 일 글자 고치기. 비우면 지운다. */
+    fun renameTodo(eventId: String, itemId: String, text: String) {
+        val e = _data.value?.events?.get(eventId) ?: return
+        val t = text.trim().take(200)
+        if (t.isEmpty()) { removeTodo(eventId, itemId); return }
+        if (e.checklist.none { it.id == itemId && it.text != t }) return
+        saveEvent(e.copy(checklist = e.checklist.map { if (it.id == itemId) it.copy(text = t) else it }))
+    }
+
     fun toggleCheck(eventId: String, itemId: String) {
         val e = _data.value?.events?.get(eventId) ?: return
         saveEvent(e.copy(checklist = e.checklist.map { if (it.id == itemId) it.copy(done = !it.done, doneBy = if (!it.done) myId else null) else it }))
