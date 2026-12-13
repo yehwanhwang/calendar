@@ -613,10 +613,13 @@ object Repo {
 
     // ---- 대화 ----
 
-    fun addComment(eventId: String, body: String) {
-        val c = Comment(id = Dates.newId(), eventId = eventId, authorId = myId, body = body, createdAt = Dates.nowIso())
+    fun addComment(eventId: String, body: String, photos: List<DiaryPhoto> = emptyList()) {
+        val c = Comment(id = Dates.newId(), eventId = eventId, authorId = myId, body = body, createdAt = Dates.nowIso(), photos = photos)
         edit { it.copy(comments = it.comments + (c.id to c)) }
-        send(listOf("comments:${c.id}"), "addComment", buildJsonObject { put("id", c.id); put("eventId", eventId); put("body", body) }) { d ->
+        send(listOf("comments:${c.id}"), "addComment", buildJsonObject {
+            put("id", c.id); put("eventId", eventId); put("body", body)
+            if (photos.isNotEmpty()) put("photos", JsonArray(photos.map { enc(DiaryPhoto.serializer(), it) }))
+        }) { d ->
             val saved = json.decodeFromJsonElement(Comment.serializer(), d)
             edit { it.copy(comments = it.comments + (saved.id to saved)) }
         }

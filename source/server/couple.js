@@ -26,6 +26,11 @@ const SYNCED = ['members', 'categories', 'events', 'comments', 'memos', 'activit
 /** 사진 한 장(base64 JPEG) 최대 크기: 긴 변 2560px 사진이 넉넉히 들어간다 */
 const PHOTO_MAX_B64 = 12 * 1024 * 1024;
 const PHOTOS_PER_POST = 20;
+/** 일정 대화 한 마디에 붙이는 사진 수 */
+const COMMENT_PHOTOS = 10;
+/** 사진만 보낸 말은 알림·기록에 '사진 2장' 으로 */
+const commentText = (c) => c.body || `사진 ${c.photos?.length ?? 0}장`;
+const photoFiles = (c) => (c.photos ?? []).flatMap((x) => [x.f, x.t]);
 const fileId = (v) => (typeof v === 'string' && /^[A-Za-z0-9_-]{10,100}$/.test(v) ? v : fail('bad_input:photo'));
 
 /** 새 커플의 기본 카테고리. 두 번째 사람의 카테고리는 들어올 때 만든다. */
@@ -288,39 +293,59 @@ export function createCoupleApp(env) {
         return saved;
       }),
 
-    deleteEvent: (p, who) =>
-      write(who, (me) => {
+    deleteEvent: async (p, who) => {
+      let files = [];
+      const out = await write(who, (me) => {
         const e = data('events', id(p.id));
         if (!e) return { id: p.id };
         store.remove('events', e.id);
-        for (const c of live('comments')) if (c.data.eventId === e.id) store.remove('comments', c.id);
+        for (const c of live('comments')) {
+          if (c.data.eventId !== e.id) continue;
+          files.push(...photoFiles(c.data));
+          store.remove('comments', c.id);
+        }
         if (notifies(e)) {
           log(me, eventLog(e, 'event_deleted'));
           queuePush(me, { title: `${nim(me.name)}이 일정을 지웠어요`, body: `${e.title} · ${fmtDay(e.startDate)}`, url: './#/' });
         }
         return { id: e.id };
-      }),
+      });
+      if (files.length && env.photos) await env.photos.remove(files);
+      return out;
+    },
 
+    /** 일정 대화 한 마디. 사진(uploadPhoto 로 먼저 올린 {f, t, w, h})만 보내도 된다. */
     addComment: (p, who) =>
       write(who, (me) => {
         const e = data('events', id(p.eventId)) ?? fail('not_found');
         const cid = id(p.id);
         if (data('comments', cid)) return data('comments', cid);
-        const c = { id: cid, eventId: e.id, authorId: me.userId, authorName: null, body: text(p.body, 2000, 'body', false), createdAt: nowIso(), reactions: [] };
-        store.put('comments', cid, c, `${e.title}: ${c.body.slice(0, 40)}`);
-        log(me, eventLog(e, 'comment', c.body.slice(0, 120)));
-        queuePush(me, { title: `${me.name} · ${e.title}`, body: c.body.slice(0, 200), url: `./#/event/${e.id}`, tag: `comments-${e.id}` });
+        const photos = cleanPhotos(p.photos ?? []);
+        if (photos.length > COMMENT_PHOTOS) fail('bad_input:photos');
+        const body = text(p.body ?? '', 2000, 'body');
+        if (!body && photos.length === 0) fail('bad_input:body');
+        const c = { id: cid, eventId: e.id, authorId: me.userId, authorName: null, body, createdAt: nowIso(), reactions: [] };
+        if (photos.length) c.photos = photos;
+        const said = commentText(c);
+        store.put('comments', cid, c, `${e.title}: ${said.slice(0, 40)}`);
+        log(me, eventLog(e, 'comment', said.slice(0, 120)));
+        queuePush(me, { title: `${me.name} · ${e.title}`, body: said.slice(0, 200), url: `./#/event/${e.id}`, tag: `comments-${e.id}` });
         return c;
       }),
 
-    deleteComment: (p, who) =>
-      write(who, (me) => {
+    deleteComment: async (p, who) => {
+      let files = [];
+      const out = await write(who, (me) => {
         const c = data('comments', id(p.id));
         if (!c) return { id: p.id };
         if (c.authorId && c.authorId !== me.userId) fail('forbidden');
+        files = photoFiles(c);
         store.remove('comments', c.id);
         return { id: c.id };
-      }),
+      });
+      if (files.length && env.photos) await env.photos.remove(files);
+      return out;
+    },
 
     toggleReaction: (p, who) =>
       write(who, (me) => {
@@ -328,9 +353,9 @@ export function createCoupleApp(env) {
         const emoji = EMOJI.includes(p.emoji) ? p.emoji : fail('bad_input:emoji');
         const has = c.reactions.some((r) => r.userId === me.userId && r.emoji === emoji);
         const next = { ...c, reactions: has ? c.reactions.filter((r) => !(r.userId === me.userId && r.emoji === emoji)) : [...c.reactions, { userId: me.userId, emoji }] };
-        store.put('comments', c.id, next, `${c.body.slice(0, 40)}`);
+        store.put('comments', c.id, next, commentText(c).slice(0, 40));
         const e = data('events', c.eventId);
-        if (!has && e) log(me, eventLog(e, 'reaction', `${emoji} ${c.body.slice(0, 60)}`));
+        if (!has && e) log(me, eventLog(e, 'reaction', `${emoji} ${commentText(c).slice(0, 60)}`));
         return next;
       }),
 
@@ -441,14 +466,12 @@ export function createCoupleApp(env) {
       return { f, t };
     },
 
-    /** 사진을 꺼내 base64 로 돌려준다. 일기에 붙은 사진만. */
+    /** 사진을 꺼내 base64 로 돌려준다. 일기·일정 대화·프로필에 붙은 사진만. */
     photos: async (p, who) => {
       requireMember(who);
       if (!env.photos) fail('photos_not_ready');
       const ids = Array.isArray(p.ids) ? p.ids.slice(0, 12).map(fileId) : fail('bad_input:ids');
-      const known = new Set();
-      for (const r of live('diary')) for (const x of r.data.photos) known.add(x.f).add(x.t);
-      for (const r of live('members')) if (r.data.avatar) known.add(r.data.avatar.f).add(r.data.avatar.t);
+      const known = knownPhotos();
       const want = ids.filter((x) => known.has(x));
       return want.length ? await env.photos.read(want) : {};
     },
@@ -604,10 +627,11 @@ export function createCoupleApp(env) {
       }),
   };
 
-  /** 사진 일기·프로필에 붙은 사진 id 전부 */
+  /** 사진 일기·일정 대화·프로필에 붙은 사진 id 전부 */
   function knownPhotos() {
     const known = new Set();
     for (const r of live('diary')) for (const x of r.data.photos) known.add(x.f).add(x.t);
+    for (const r of live('comments')) for (const f of photoFiles(r.data)) known.add(f);
     for (const r of live('members')) if (r.data.avatar) known.add(r.data.avatar.f).add(r.data.avatar.t);
     return known;
   }

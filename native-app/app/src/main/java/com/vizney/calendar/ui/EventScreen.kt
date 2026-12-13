@@ -1,5 +1,8 @@
 package com.vizney.calendar.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,17 +47,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.vizney.calendar.data.ChatUploads
 import com.vizney.calendar.data.Repo
 import com.vizney.calendar.domain.CalEvent
 import com.vizney.calendar.domain.Comment
 import com.vizney.calendar.domain.Dates
+import com.vizney.calendar.domain.DiaryPhoto
 import com.vizney.calendar.domain.Labels
 import com.vizney.calendar.domain.Lunar
 import com.vizney.calendar.domain.Recurrence
@@ -88,11 +96,20 @@ fun EventScreen(screen: Screen.Event) {
     val list = rememberLazyListState()
     var draft by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf<Comment?>(null) }
+    var viewing by remember { mutableStateOf<Pair<List<DiaryPhoto>, Int>?>(null) }
+    val context = LocalContext.current
+    val allSending by ChatUploads.sending.collectAsState()
+    val sending = allSending.filter { it.eventId == e.id }
+    // 사진 고르기: 고르면 바로 올려서 보낸다(준비물 캡처 등)
+    val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ChatUploads.MAX)) { uris ->
+        ChatUploads.send(context, e.id, uris)
+    }
     // 처음 열 때는 일정 내용부터 보이고, 새 메시지가 오면 아래로
-    var seenCount by remember(e.id) { mutableStateOf(comments.size) }
-    LaunchedEffect(comments.size) {
-        if (comments.size > seenCount) list.animateScrollToItem(list.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
-        seenCount = comments.size
+    val shown = comments.size + sending.size
+    var seenCount by remember(e.id) { mutableStateOf(shown) }
+    LaunchedEffect(shown) {
+        if (shown > seenCount) list.animateScrollToItem(list.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
+        seenCount = shown
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
@@ -158,14 +175,23 @@ fun EventScreen(screen: Screen.Event) {
                     style = T.sans(12.sp, FontWeight.Bold, 0.04.em),
                     modifier = Modifier.padding(start = 24.dp, top = 14.dp, bottom = 8.dp),
                 )
-                if (comments.isEmpty()) Text("이 일정에 대해 이야기해 보세요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 24.dp))
+                if (comments.isEmpty() && sending.isEmpty()) Text("이 일정에 대해 이야기하거나 준비물 캡처를 올려 보세요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 24.dp))
             }
             items(comments, key = { it.id }) { c ->
-                Bubble(c, mine = c.authorId == s.userId, name = c.authorName ?: s.nameOf(c.authorId), photo = s.avatarOf(c.authorId), onLong = { picking = c }, onReact = { Repo.toggleReaction(c.id, it) })
+                Bubble(
+                    c, mine = c.authorId == s.userId, name = c.authorName ?: s.nameOf(c.authorId), photo = s.avatarOf(c.authorId),
+                    onLong = { picking = c }, onReact = { Repo.toggleReaction(c.id, it) }, onPhoto = { viewing = c.photos to it },
+                )
             }
+            items(sending, key = { it.key }) { job -> SendingBubble(job) }
         }
         // 보내기
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                Modifier.size(46.dp).clip(CircleShape).border(1.5.dp, p.ink, CircleShape)
+                    .clickable(onClickLabel = "사진 보내기") { pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Ic.photo, "사진 보내기", tint = p.ink, modifier = Modifier.size(22.dp)) }
             BasicTextField(
                 draft, { draft = it },
                 textStyle = T.body.copy(color = p.ink),
@@ -182,6 +208,8 @@ fun EventScreen(screen: Screen.Event) {
             ) { Icon(Ic.send, "보내기", tint = p.onInk, modifier = Modifier.size(20.dp)) }
         }
     }
+
+    viewing?.let { (photos, i) -> PhotoViewer(photos, i) { viewing = null } }
 
     picking?.let { c ->
         ModalBottomSheet(onDismissRequest = { picking = null }, containerColor = p.bg) {
@@ -220,7 +248,7 @@ private fun DetailRow(icon: androidx.compose.ui.graphics.vector.ImageVector, con
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = null, onLong: () -> Unit, onReact: (String) -> Unit) {
+private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = null, onLong: () -> Unit, onReact: (String) -> Unit, onPhoto: (Int) -> Unit) {
     val p = LocalPalette.current
     val shape = if (mine) RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp) else RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
     val grouped = c.reactions.groupBy { it.emoji }
@@ -230,8 +258,18 @@ private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = nul
         verticalAlignment = Alignment.Bottom,
     ) {
         if (!mine) { Avatar(name, filled = false, size = 28.dp, photo = photo); Spacer(Modifier.width(8.dp)) }
-        Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-            Text(
+        Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (c.photos.isNotEmpty()) {
+                PhotoGrid(c.photos.size, ratioOf = { c.photos[it].w.toFloat() / c.photos[it].h.coerceAtLeast(1) }) { i, mod ->
+                    val ph = c.photos[i]
+                    DriveImage(
+                        ph.t,
+                        mod.combinedClickable(onClickLabel = "사진 크게 보기", onClick = { onPhoto(i) }, onLongClick = onLong, onLongClickLabel = "반응·지우기"),
+                        alignment = Alignment.TopCenter,
+                    )
+                }
+            }
+            if (c.body.isNotBlank()) Text(
                 c.body,
                 style = T.body.copy(lineHeight = 21.sp),
                 color = if (mine) p.onInk else p.ink,
@@ -240,7 +278,7 @@ private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = nul
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             )
             if (grouped.isNotEmpty()) {
-                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for ((em, rs) in grouped) {
                         Text(
                             if (rs.size > 1) "$em ${rs.size}" else em, fontSize = 13.sp,
@@ -249,7 +287,44 @@ private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = nul
                     }
                 }
             }
-            Text(Dates.stamp(c.createdAt), style = T.sans(11.sp), color = p.muted, modifier = Modifier.padding(top = 3.dp, start = 4.dp, end = 4.dp))
+            Text(Dates.stamp(c.createdAt), style = T.sans(11.sp), color = p.muted, modifier = Modifier.padding(horizontal = 4.dp))
+        }
+    }
+}
+
+/**
+ * 말풍선 속 사진 자리. 한 장이면 220dp 너비에 사진 비율대로(세로로 긴 캡처는 위쪽부터 잘라 보임),
+ * 여러 장이면 두 장씩 정사각형으로.
+ */
+@Composable
+private fun PhotoGrid(count: Int, ratioOf: ((Int) -> Float)? = null, cell: @Composable (Int, Modifier) -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    // 흰 캡처도 바탕과 구분되게 옅은 테두리
+    val edge = Modifier.clip(shape).border(1.dp, LocalPalette.current.line, shape)
+    if (count == 1) {
+        cell(0, Modifier.width(220.dp).aspectRatio((ratioOf?.invoke(0) ?: 0.75f).coerceIn(0.6f, 1.6f)).then(edge))
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        for (row in (0 until count).chunked(2)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (i in row) cell(i, Modifier.size(108.dp).then(edge))
+            }
+        }
+    }
+}
+
+/** 올리는 중인 사진: 고른 사진을 흐리게 두고 '올리는 중 1/3' */
+@Composable
+private fun SendingBubble(job: ChatUploads.Sending) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), horizontalArrangement = Arrangement.End) {
+        Column(horizontalAlignment = Alignment.End) {
+            Box {
+                PhotoGrid(job.uris.size) { i, mod -> UriImage(job.uris[i], mod) }
+                Box(Modifier.matchParentSize().clip(RoundedCornerShape(14.dp)).background(Color(0x99FFFFFF)))
+            }
+            Text("올리는 중 ${job.done}/${job.uris.size}", style = T.sans(11.sp), color = p.muted, modifier = Modifier.padding(top = 3.dp, end = 4.dp))
         }
     }
 }

@@ -44,7 +44,7 @@ function useNear<T extends Element>(margin = '600px') {
 }
 
 /** 드라이브 사진 한 장. 큰 것(full)을 원하면 작은 것을 먼저 보여 주고 바꿔 끼운다. */
-function PhotoImg({ photo, full = false, eager = false, alt }: { photo: DiaryPhoto; full?: boolean; eager?: boolean; alt: string }) {
+export function PhotoImg({ photo, full = false, eager = false, alt }: { photo: DiaryPhoto; full?: boolean; eager?: boolean; alt: string }) {
   const { repo } = useStore();
   const [ref, near] = useNear<HTMLDivElement>();
   const [src, setSrc] = useState<string | null>(null);
@@ -110,8 +110,8 @@ function Carousel({ photos, ratio, onOpen, label }: { photos: DiaryPhoto[]; rati
   );
 }
 
-/** 사진을 눌렀을 때: 검은 바탕에 큰 사진 */
-function Viewer({ photos, start, onClose }: { photos: DiaryPhoto[]; start: number; onClose: () => void }) {
+/** 사진을 눌렀을 때: 검은 바탕에 큰 사진. 세로로 긴 캡처는 너비에 맞춰 위아래로 넘겨 읽는다 */
+export function Viewer({ photos, start, onClose }: { photos: DiaryPhoto[]; start: number; onClose: () => void }) {
   useBackClose(true, onClose);
   const strip = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(start);
@@ -131,7 +131,7 @@ function Viewer({ photos, start, onClose }: { photos: DiaryPhoto[]; start: numbe
       </div>
       <div ref={strip} className="viewer-strip" onScroll={(e) => setIndex(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))}>
         {photos.map((p, i) => (
-          <div key={p.f} className="viewer-slide">
+          <div key={p.f} className={`viewer-slide ${p.h > p.w * 2 ? 'tall' : ''}`}>
             {Math.abs(i - index) <= 1 && <PhotoImg photo={p} full eager alt={`사진 ${i + 1}`} />}
           </div>
         ))}
