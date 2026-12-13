@@ -11,6 +11,7 @@ import { b64url, sha256hex } from './util.js';
 import { pushRequest } from './webpush.js';
 import { AppError, fail } from './errors.js';
 import { FEATURES } from './features/index.js';
+import { checklistChange, wantsNotify } from '../src/lib/notify.ts';
 
 export { AppError };
 const COLLAPSE_MS = 10 * 60000;
@@ -155,9 +156,10 @@ export function createCoupleApp(env) {
   }
 
   const nim = (n) => (n.endsWith('님') ? n : `${n}님`);
-  function queuePush(actor, message) {
+  /** actor 의 짝에게 보낸다. group(event|talk|todo|suggest)을 받는 사람이 꺼 두었으면 보내지 않는다(없으면 늘 보냄). */
+  function queuePush(actor, message, group) {
     const partner = partnerOf(actor);
-    if (partner) pushes.push({ to: partner.userId, message });
+    if (partner && wantsNotify(partner.prefs, group)) pushes.push({ to: partner.userId, message });
   }
 
   /** 안드로이드 앱 알림(FCM) 한 건 */
@@ -274,15 +276,28 @@ export function createCoupleApp(env) {
         const now = nowIso();
         const saved = { ...e, sourceUid: prev ? prev.sourceUid : e.sourceUid, createdBy: prev ? prev.createdBy : me.userId, createdAt: prev ? prev.createdAt : now, updatedBy: me.userId, updatedAt: now };
         store.put('events', e.id, saved, `${e.startDate} ${e.title}`);
-        if (notifies(saved)) {
+        const where = `./#/event/${saved.id}?d=${saved.startDate}`;
+        const todoList = data('categories', saved.categoryId ?? '')?.kind === 'todo';
+        const checks = () => {
+          const ch = checklistChange(prev?.checklist ?? [], saved.checklist);
+          const count = `${saved.checklist.filter((c) => c.done).length}/${saved.checklist.length} 완료`;
+          log(me, eventLog(saved, 'checklist', ch.done.length ? `✓ ${ch.done.join(', ')}` : ch.added.length ? `+ ${ch.added.join(', ')}` : count));
+          const what = todoList ? '할 일을' : `${saved.title} 체크리스트를`;
+          if (ch.done.length) queuePush(me, { title: `${nim(me.name)}이 ${what} 체크했어요`, body: ch.done.join(', ').slice(0, 200), url: where, tag: `todo-${saved.id}` }, 'todo');
+          else if (ch.added.length) queuePush(me, { title: `${nim(me.name)}이 ${what} 추가했어요`, body: ch.added.join(', ').slice(0, 200), url: where, tag: `todo-${saved.id}` }, 'todo');
+        };
+        if (todoList) {
+          // 할 일 목록은 카테고리 알림 스위치와 상관없이 '할 일 체크' 범위로만 알린다
+          if (JSON.stringify(prev?.checklist ?? []) !== JSON.stringify(saved.checklist)) checks();
+        } else if (notifies(saved)) {
           if (!prev) {
             log(me, eventLog(saved, 'event_created'));
-            queuePush(me, { title: `${nim(me.name)}이 일정을 추가했어요`, body: `${saved.title} · ${fmtDay(saved.startDate)}`, url: `./#/event/${saved.id}?d=${saved.startDate}`, tag: `event-${saved.id}` });
+            queuePush(me, { title: `${nim(me.name)}이 일정을 추가했어요`, body: `${saved.title} · ${fmtDay(saved.startDate)}`, url: where, tag: `event-${saved.id}` }, 'event');
           } else if (strip(prev) !== strip(saved)) {
             log(me, eventLog(saved, 'event_updated'));
-            queuePush(me, { title: `${nim(me.name)}이 일정을 바꿨어요`, body: `${saved.title} · ${fmtDay(saved.startDate)}`, url: `./#/event/${saved.id}?d=${saved.startDate}`, tag: `event-${saved.id}` });
+            queuePush(me, { title: `${nim(me.name)}이 일정을 바꿨어요`, body: `${saved.title} · ${fmtDay(saved.startDate)}`, url: where, tag: `event-${saved.id}` }, 'event');
           } else if (JSON.stringify(prev.checklist) !== JSON.stringify(saved.checklist)) {
-            log(me, eventLog(saved, 'checklist', `${saved.checklist.filter((c) => c.done).length}/${saved.checklist.length} 완료`));
+            checks();
           }
         }
         return saved;
@@ -294,9 +309,10 @@ export function createCoupleApp(env) {
         if (!e) return { id: p.id };
         store.remove('events', e.id);
         for (const c of live('comments')) if (c.data.eventId === e.id) store.remove('comments', c.id);
-        if (notifies(e)) {
+        // 할 일 목록이 비어 지워질 때는 알리지 않는다
+        if (notifies(e) && data('categories', e.categoryId ?? '')?.kind !== 'todo') {
           log(me, eventLog(e, 'event_deleted'));
-          queuePush(me, { title: `${nim(me.name)}이 일정을 지웠어요`, body: `${e.title} · ${fmtDay(e.startDate)}`, url: './#/' });
+          queuePush(me, { title: `${nim(me.name)}이 일정을 지웠어요`, body: `${e.title} · ${fmtDay(e.startDate)}`, url: './#/' }, 'event');
         }
         return { id: e.id };
       }),
@@ -309,7 +325,7 @@ export function createCoupleApp(env) {
         const c = { id: cid, eventId: e.id, authorId: me.userId, authorName: null, body: text(p.body, 2000, 'body', false), createdAt: nowIso(), reactions: [] };
         store.put('comments', cid, c, `${e.title}: ${c.body.slice(0, 40)}`);
         log(me, eventLog(e, 'comment', c.body.slice(0, 120)));
-        queuePush(me, { title: `${me.name} · ${e.title}`, body: c.body.slice(0, 200), url: `./#/event/${e.id}`, tag: `comments-${e.id}` });
+        queuePush(me, { title: `${me.name} · ${e.title}`, body: c.body.slice(0, 200), url: `./#/event/${e.id}`, tag: `comments-${e.id}` }, 'talk');
         return c;
       }),
 
@@ -392,7 +408,12 @@ export function createCoupleApp(env) {
         const prefs = {};
         if (Array.isArray(p.prefs?.hidden)) prefs.hidden = p.prefs.hidden.filter((x) => typeof x === 'string').slice(0, 50).map((x) => x.slice(0, 64));
         if (typeof p.prefs?.seenAt === 'string' && !Number.isNaN(Date.parse(p.prefs.seenAt))) prefs.seenAt = p.prefs.seenAt;
-        // 다른 기능이 prefs 에 둔 값(예: 쉬는 날 패턴)은 그대로 둔다
+        // 알림 받을 범위: 아는 묶음의 true/false 만
+        if (p.prefs?.notify && typeof p.prefs.notify === 'object') {
+          prefs.notify = {};
+          for (const k of ['event', 'talk', 'todo', 'suggest']) if (typeof p.prefs.notify[k] === 'boolean') prefs.notify[k] = p.prefs.notify[k];
+        }
+        // 다른 기능이 prefs 에 둔 값(예: 쉬는 날 패턴)은 그대로 둔다. 보내지 않은 알림 범위도 그대로
         const { hidden: _h, seenAt: _s, ...others } = me.prefs ?? {};
         const saved = { ...me, prefs: { ...others, ...prefs } };
         store.put('members', me.userId, saved, `${me.role} ${me.name}`);
@@ -482,7 +503,7 @@ export function createCoupleApp(env) {
         store.put('diary', did, saved, `${saved.date} ${body.slice(0, 40)} (사진 ${photos.length})`);
         if (!prev) {
           log(me, { kind: 'diary_created', diaryId: did, title: body.split('\n')[0].slice(0, 60) || `사진 ${photos.length}장`, eventDate: saved.date });
-          queuePush(me, { title: `${nim(me.name)}이 사진 일기를 올렸어요`, body: `${fmtDay(saved.date)}${body ? ` · ${body.slice(0, 80)}` : ` · 사진 ${photos.length}장`}`, url: `./#/diary?open=${did}`, tag: `diary-${did}` });
+          queuePush(me, { title: `${nim(me.name)}이 사진 일기를 올렸어요`, body: `${fmtDay(saved.date)}${body ? ` · ${body.slice(0, 80)}` : ` · 사진 ${photos.length}장`}`, url: `./#/diary?open=${did}`, tag: `diary-${did}`  }, 'talk');
         }
         return saved;
       });
@@ -512,7 +533,7 @@ export function createCoupleApp(env) {
         store.put('diary', d.id, next, `${d.date} ${d.body.slice(0, 40)} (사진 ${d.photos.length})`);
         if (!has && d.createdBy !== me.userId) {
           log(me, { kind: 'diary_like', diaryId: d.id, title: d.body.split('\n')[0].slice(0, 60) || `사진 ${d.photos.length}장`, eventDate: d.date });
-          queuePush(me, { title: `${nim(me.name)}이 일기에 하트를 남겼어요`, body: `${fmtDay(d.date)}${d.body ? ` · ${d.body.slice(0, 60)}` : ''}`, url: `./#/diary?open=${d.id}`, tag: `diary-${d.id}` });
+          queuePush(me, { title: `${nim(me.name)}이 일기에 하트를 남겼어요`, body: `${fmtDay(d.date)}${d.body ? ` · ${d.body.slice(0, 60)}` : ''}`, url: `./#/diary?open=${d.id}`, tag: `diary-${d.id}`  }, 'talk');
         }
         return next;
       }),
@@ -527,7 +548,7 @@ export function createCoupleApp(env) {
         const next = { ...d, comments: [...d.comments, c] };
         store.put('diary', d.id, next, `${d.date} ${d.body.slice(0, 40)} (사진 ${d.photos.length})`);
         log(me, { kind: 'diary_comment', diaryId: d.id, title: d.body.split('\n')[0].slice(0, 60) || `사진 ${d.photos.length}장`, detail: c.body.slice(0, 120), eventDate: d.date });
-        queuePush(me, { title: `${me.name} · 사진 일기`, body: c.body.slice(0, 200), url: `./#/diary?open=${d.id}`, tag: `diary-${d.id}` });
+        queuePush(me, { title: `${me.name} · 사진 일기`, body: c.body.slice(0, 200), url: `./#/diary?open=${d.id}`, tag: `diary-${d.id}`  }, 'talk');
         return next;
       }),
 

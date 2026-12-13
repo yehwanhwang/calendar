@@ -12,6 +12,7 @@ import com.vizney.calendar.domain.DiaryPhoto
 import com.vizney.calendar.domain.DiaryPost
 import com.vizney.calendar.domain.Lunar
 import com.vizney.calendar.domain.Marks
+import com.vizney.calendar.domain.Notify
 import com.vizney.calendar.domain.Member
 import com.vizney.calendar.domain.MemberPrefs
 import com.vizney.calendar.domain.Memo
@@ -109,9 +110,11 @@ data class Snapshot(
     /** 새 일정의 기본 카테고리: '함께' 일정 카테고리 */
     val defaultCategoryId: String? get() = sortedCategories.firstOrNull { !it.isTodo && it.owner == "both" }?.id ?: sortedCategories.firstOrNull { !it.isTodo }?.id
     val visibleEvents get() = me?.prefs?.hidden?.toSet().orEmpty().let { hidden -> events.values.filter { it.categoryId == null || it.categoryId !in hidden } }
+    /** 알림 범위에서 끈 묶음(기본: 할 일 체크)을 뺀 알림 탭 기록 */
+    val shownActivity: List<Activity> get() = activity.values.filter { Notify.wants(me?.prefs, Notify.groupOf(it.kind)) }
     val unseenActivity: Int get() {
         val seen = me?.prefs?.seenAt ?: ""
-        return activity.values.count { it.actorId != userId && it.createdAt > seen }
+        return shownActivity.count { it.actorId != userId && it.createdAt > seen }
     }
 }
 
@@ -722,10 +725,16 @@ object Repo {
         edit { s -> s.copy(members = s.members + (uid to saved)) }
     }
 
+    /** 알림 받을 범위 하나 켜고 끄기(나한테만) */
+    fun setNotify(group: String, on: Boolean) {
+        val me = _data.value?.me ?: return
+        savePrefs(me.prefs.copy(notify = Notify.with(me.prefs, group, on)))
+    }
+
     fun markActivitySeen() {
         val snap = _data.value ?: return
         val me = snap.me ?: return
-        val latest = snap.activity.values.maxOfOrNull { it.createdAt } ?: return
+        val latest = snap.shownActivity.maxOfOrNull { it.createdAt } ?: return
         if ((me.prefs.seenAt ?: "") >= latest) return // 이미 다 봤으면 저장하지 않는다
         val now = Dates.nowIso()
         savePrefs(me.prefs.copy(seenAt = if (now > latest) now else latest))

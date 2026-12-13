@@ -120,6 +120,8 @@ data class MemberPrefs(
     val aiConsent: String? = null,
     /** 달력 표시: 밑줄 친 날과 날짜 스티커(서버 setMarks 가 저장) */
     val marks: Marks? = null,
+    /** 알림 받을 범위(event·talk·todo·suggest). 없는 묶음은 기본값, 할 일 체크만 꺼짐 (domain/Notify.kt) */
+    val notify: Map<String, Boolean>? = null,
 )
 
 /**

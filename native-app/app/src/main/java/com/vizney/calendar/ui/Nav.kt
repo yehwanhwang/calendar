@@ -33,6 +33,8 @@ sealed interface Screen {
     data class AnniversaryDetail(val eventId: String, val date: String) : Screen
     /** 짝 초대(초대 코드 보여 주기·보내기) */
     data object Invite : Screen
+    /** 설정 → 알림: 받을 알림 고르기 */
+    data object Notify : Screen
 }
 
 object Nav {

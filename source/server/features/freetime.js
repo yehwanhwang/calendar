@@ -155,7 +155,7 @@ export default (ctx) => {
           // queuePush(보낸 사람, …) 는 그 사람의 짝에게 간다
           for (const [from, to] of [[r.a, r.b], [r.b, r.a]]) {
             if (to.prefs?.weeklyNudge === false) continue;
-            ctx.queuePush(from, { title: msg.title, body: msg.body, url: `./#${msg.url}`, tag: key });
+            ctx.queuePush(from, { title: msg.title, body: msg.body, url: `./#${msg.url}`, tag: key }, 'suggest');
             sent++;
           }
           store.put('freetime', key, { id: key, sentAt: ctx.nowIso() }, key);

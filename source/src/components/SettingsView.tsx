@@ -10,7 +10,8 @@ import type { Category } from '../lib/types';
 import { resetDemo, switchDemoUser } from '../lib/localRepo';
 import { APK_URL, appInfo, isNativeApp } from '../lib/native';
 import { isAndroid } from '../lib/device';
-import { Avatar, BackButton, Dot, Icon, Nav, Segmented } from './ui';
+import { Avatar, BackButton, Dot, Icon, Nav, Segmented, Switch } from './ui';
+import { NOTIFY_ITEMS, wantsNotify } from '../lib/notify';
 import { ownerLabel } from '../lib/types';
 import { APP_DOWNLOAD_URL, BRAND_NAME, LEGAL_PAGES_LIVE, PRIVACY_URL, TERMS_URL, partnerCall } from '../lib/brand';
 import { CategoryEditorSheet, blankCategory } from './CategoryViews';
@@ -26,7 +27,7 @@ const PUSH_TEXT: Record<PushResult, string> = {
 };
 
 export function SettingsView() {
-  const { me, partner, repo, user, reload, refreshAuth, showToast, confirm, categories, events, defaultCategoryId } = useStore();
+  const { me, partner, repo, user, reload, refreshAuth, showToast, confirm, categories, events, defaultCategoryId, setNotify } = useStore();
   const [push, setPush] = useState<string>(() => (pushState() === 'on' ? PUSH_TEXT.ok : ''));
   const [bundle, setBundle] = useState<ImportBundle | null>(null);
   const [importCat, setImportCat] = useState<string>('');
@@ -255,8 +256,22 @@ export function SettingsView() {
           {push ||
             (isIOS() && !isStandalone() && !isDemo
               ? '아이폰은 먼저 공유 버튼 > 홈 화면에 추가를 해 주세요.'
-              : `${partnerCall(partner?.name)}이 일정을 추가·수정·삭제하거나 댓글을 달면 알려 줘요.`)}
+              : `${partnerCall(partner?.name)}이 무언가 하면 아래에서 고른 것만 알려 줘요.`)}
         </p>
+
+        <p className="group-label">알림 받기</p>
+        <div className="group">
+          {NOTIFY_ITEMS.map((x) => (
+            <label key={x.key} className="row">
+              <span className="k two-line">
+                {x.label}
+                <span className="sub">{x.sub}</span>
+              </span>
+              <Switch label={x.label} checked={wantsNotify(me?.prefs, x.key)} onChange={(on) => void setNotify(x.key, on)} />
+            </label>
+          ))}
+        </div>
+        <p className="group-foot">끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.</p>
 
         {native ? (
           <>

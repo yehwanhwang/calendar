@@ -211,13 +211,18 @@ export function CategoryEditorSheet({ category, onClose }: { category: Category;
             : '할 일 목록은 날짜마다 체크리스트로 적고, 달력에는 막대 대신 작은 체크 표시로 보여요.'}
         </p>
 
-        <div className="group">
-          <label className="row">
-            <span className="k">{partnerName}에게 알림</span>
-            <Switch label={`${partnerName}에게 알림`} checked={c.notify} onChange={(notify) => set({ notify })} />
-          </label>
-        </div>
-        <p className="group-foot">끄면 이 카테고리 일정은 {partnerCall(partner?.name)}에게 폰 알림이 가지 않고 알림 탭에도 남지 않아요. 출근·운동처럼 늘 반복되는 일정에 좋아요.</p>
+        {/* 할 일 목록은 설정 → 알림 받기의 '할 일 체크'로 고른다 */}
+        {c.kind !== 'todo' && (
+          <>
+            <div className="group">
+              <label className="row">
+                <span className="k">{partnerName}에게 알림</span>
+                <Switch label={`${partnerName}에게 알림`} checked={c.notify} onChange={(notify) => set({ notify })} />
+              </label>
+            </div>
+            <p className="group-foot">끄면 이 카테고리 일정은 {partnerCall(partner?.name)}에게 폰 알림이 가지 않고 알림 탭에도 남지 않아요. 출근·운동처럼 늘 반복되는 일정에 좋아요.</p>
+          </>
+        )}
 
         {!isNew && others.length > 0 && (
           <div className="group">

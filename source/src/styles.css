@@ -3810,3 +3810,17 @@ a.row:active,
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
+
+/* 설정 → 알림 받기: 이름 아래 작은 설명 */
+.row .k.two-line {
+  white-space: normal;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 0;
+}
+.row .k.two-line .sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--label2);
+}

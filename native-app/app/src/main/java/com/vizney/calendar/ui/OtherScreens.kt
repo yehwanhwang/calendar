@@ -68,6 +68,7 @@ import com.vizney.calendar.Brand
 import com.vizney.calendar.BuildConfig
 import com.vizney.calendar.data.Push
 import com.vizney.calendar.data.Repo
+import com.vizney.calendar.domain.Notify
 import com.vizney.calendar.domain.Category
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.Labels
@@ -96,7 +97,7 @@ fun ActivityScreen() {
     val s = snap ?: return
     val multi by Repo.multi.collectAsState()
     val seen = remember { s.me?.prefs?.seenAt ?: "" }
-    val list = remember(s.activity) { s.activity.values.sortedByDescending { it.createdAt }.take(200) }
+    val list = remember(s.activity, s.me?.prefs?.notify) { s.shownActivity.sortedByDescending { it.createdAt }.take(200) }
     LaunchedEffect(list.firstOrNull()?.id) { Repo.markActivitySeen() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { TabHeader("알림") }
@@ -133,6 +134,37 @@ fun ActivityScreen() {
                 }
                 if (fresh) Box(Modifier.padding(top = 8.dp).size(8.dp).clip(CircleShape).background(p.red))
             }
+        }
+    }
+}
+
+// ---- 알림 받기 ----
+
+/** 설정 → 알림: 이 폰에서 알림 켜기 + 받을 알림 고르기(나한테만 적용) */
+@Composable
+fun NotifyScreen() {
+    val p = LocalPalette.current
+    val snap by Repo.data.collectAsState()
+    val s = snap ?: return
+    val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) { Push.register(); Repo.emitError("알림을 켰어요.") } else Repo.emitError("폰 설정 → 애플리케이션 → ${Brand.NAME} → 알림에서 켤 수 있어요.")
+    }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        TopBar({ Nav.pop() }, title = "알림")
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            SettingRow(Ic.bell, "이 폰에서 알림 켜기", "알림이 안 오면 한 번 눌러 주세요") {
+                if (Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS) else { Push.register(); Repo.emitError("알림을 켰어요.") }
+            }
+            Divider()
+            SectionLabel("${s.partnerCall}이 이럴 때 알려 줘요", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
+            for (item in Notify.ITEMS) {
+                val on = Notify.wants(s.me?.prefs, item.key)
+                SettingRow(null, item.label, item.sub, trailing = { BwSwitch(on) { Repo.setNotify(item.key, it) } }) { Repo.setNotify(item.key, !on) }
+            }
+            Text(
+                "끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.",
+                style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            )
         }
     }
 }
@@ -281,9 +313,6 @@ fun SettingsScreen() {
         }
     }
     fun choosePhoto() = pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-    val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) { Push.register(); Repo.emitError("알림을 켰어요.") } else Repo.emitError("폰 설정 → 애플리케이션 → ${Brand.NAME} → 알림에서 켤 수 있어요.")
-    }
     fun open(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         TopBar({ Nav.pop() }, title = "설정")
@@ -340,9 +369,8 @@ fun SettingsScreen() {
             }
             SettingRow(Ic.heartLine, "기념일", "2주 전에 둘에게 맞는 일정 제안, 당일엔 축하") { Nav.push(Screen.Anniversaries) }
             Divider()
-            SettingRow(Ic.bell, "앱 알림", "${s.partnerCall}이 일정을 바꾸거나 댓글을 달면 알려 줘요") {
-                if (Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS) else { Push.register(); Repo.emitError("알림을 켰어요.") }
-            }
+            val offs = Notify.ITEMS.filter { !Notify.wants(me?.prefs, it.key) }.map { it.label }
+            SettingRow(Ic.bell, "알림", if (offs.isEmpty()) "모두 받아요" else "${offs.joinToString(", ")} 꺼짐") { Nav.push(Screen.Notify) }
             SettingRow(Ic.calendar, "웹으로 열기", "${Brand.WEB_HOST} · 컴퓨터에서도 같은 달력") { open(Brand.WEB_URL) }
             Divider()
             SettingRow(Ic.logout, "로그아웃") { confirmLogout = true }

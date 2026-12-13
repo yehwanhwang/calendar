@@ -136,3 +136,11 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 서버 `setMarks({ add, remove, set })` → `member.prefs.marks = { name, work, dates, days }`. `dates` = 밑줄 친 날(쉬는 날 찾기에서 일하는 날. 밑줄이 있는 달의 나머지는 쉬는 날), `days` = `{ 날짜: [이모지] }`(보이기만 함). 규칙 `source/server/freetime.js` 의 `applyMarks`·`withMarks`.
 - 웹은 보기만(`CalendarView.tsx`, `src/lib/marks.ts`). 타임트리 가져오기의 내 출근 → 밑줄.
 - 남은 할 일 수는 날짜 오른쪽 빨간 동그라미 안 숫자(알림 배지와 같은 빨강), 다 하면 옅은 테두리 동그라미 안 체크.
+
+## 알림 받을 범위 (2026-12-13)
+
+- 받는 사람이 고른다: `member.prefs.notify = { event, talk, todo, suggest }`(없는 묶음은 기본값). 기본은 **할 일 체크만 꺼짐**. 규칙은 웹·서버 공용 `source/src/lib/notify.ts`, 앱 `domain/Notify.kt`.
+- 묶음: 일정(추가·바꿈·지움, 메모 기록) / 대화·사진 일기(일정 방 대화·반응, 일기 글·하트·댓글) / 할 일 체크(할 일 목록과 일정 체크리스트의 추가·체크) / 기념일·쉬는 날 제안(cron). 짝 들어옴·연결 해제는 늘 보낸다.
+- 서버 `queuePush(actor, message, group)` 가 짝의 prefs 를 보고 거른다. 끈 묶음은 알림 탭에서도 숨긴다(웹 `store.tsx` 의 `activity`, 앱 `Snapshot.shownActivity`). 기록은 그대로 남아 다시 켜면 보인다.
+- 할 일 목록(할 일 카테고리)은 카테고리의 '짝에게 알림' 스위치를 쓰지 않고 이 범위로만 알린다. 켜면 새로 체크한(없으면 새로 넣은) 항목을 보내고 tag `todo-{일정 id}` 라 폰에서 한 목록당 한 알림으로 겹친다. 목록이 비어 지워질 때는 알리지 않는다.
+- 화면: 앱 설정 '알림' 줄 → `Screen.Notify`(이 폰에서 알림 켜기 + 스위치 4개), 웹 설정 '알림 받기' 묶음.
