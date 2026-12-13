@@ -282,6 +282,19 @@ await wait(500);
   check('복사 저장 후 달력의 새 날짜로', !page.url().includes('/new') && !page.url().includes('/event') && (await page.$eval('.grip-date', (e) => e.textContent)).includes('12월 18일'));
 }
 
+// 일정 화면 위 '삭제' → 확인 → 달력으로, 일정 없어짐
+await clickText('.ev-row', '복사할 저녁');
+await wait();
+{ const b = await page.$$eval('.nav .tint-btn', (b) => b.map((x) => x.textContent.trim())); check('일정 화면 위 복사·편집·삭제', b.join(',').endsWith('복사,편집,삭제'), b.join(',')); }
+await clickText('.nav .tint-btn', '삭제');
+await wait();
+await page.click('.dialog-actions .destructive');
+await wait(500);
+{
+  const list = (await demo()).events.filter((e) => e.title === '복사할 저녁');
+  check('일정 화면에서 바로 삭제', list.length === 1 && list[0].startDate === '2026-12-11' && !page.url().includes('/event'), JSON.stringify(list.map((e) => e.startDate)));
+}
+
 // 빈 날짜를 누르면 그 날짜로 일정 만들기, 일정 있는 날은 그날 목록
 await go('/');
 {
