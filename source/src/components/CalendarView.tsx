@@ -10,7 +10,7 @@ import { REPEAT_LABEL } from '../lib/types';
 import { formatLunar } from '../lib/lunar';
 import { dayStickers, stickersOf } from '../lib/marks';
 import { isDemo } from '../lib/config';
-import { Icon, IconBtn, SettingsButton } from './ui';
+import { Icon, IconBtn, SettingsButton, Sheet } from './ui';
 import { CategoryFilterSheet } from './CategoryViews';
 
 export interface CalCursor {
@@ -35,6 +35,7 @@ const BAR_H = 17;
 export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCursor: (c: CalCursor) => void }) {
   const { events, holidays, ensureHolidays, catOf, hidden, todoCategory, canWriteTodo, me, partner } = useStore();
   const [showCats, setShowCats] = useState(false);
+  const [showAnns, setShowAnns] = useState(false);
   const [open, setOpenState] = useState(sheetWasOpen);
   const setOpen = (v: boolean) => {
     sheetWasOpen = v;
@@ -184,7 +185,7 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
 
       {isDemo && <p className="demo-note">미리보기예요. 예시 데이터라 고친 내용은 이 기기에만 남아요.</p>}
 
-      {anniversaries.length > 0 && <AnniversaryTicker items={anniversaries} />}
+      {anniversaries.length > 0 && <AnniversaryTicker items={anniversaries} onOpen={() => setShowAnns(true)} />}
 
       <div className="weekdays" aria-hidden="true">
         {WEEKDAYS.map((w, i) => (
@@ -301,6 +302,7 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
       />
 
       {showCats && <CategoryFilterSheet onClose={() => setShowCats(false)} />}
+      {showAnns && <AnniversaryListSheet events={visible} today={today} onClose={() => setShowAnns(false)} />}
     </div>
   );
 }
@@ -435,8 +437,8 @@ function DaySheet({
 
 const PEEK = 64;
 
-/** 기념일 한 줄: 가까운 순으로 4초마다 넘어가고, 오늘이 기념일이면 그것만 고정 */
-function AnniversaryTicker({ items }: { items: AnniversaryInfo[] }) {
+/** 기념일 띠: 가까운 순으로 4초마다 넘어가고, 오늘이 기념일이면 그것만 고정. 누르면 기념일 목록 */
+function AnniversaryTicker({ items, onOpen }: { items: AnniversaryInfo[]; onOpen: () => void }) {
   const count = items.length;
   const pinned = items[0].dday === 0;
   const [s, setS] = useState({ cur: 0, prev: -1, n: 0 });
@@ -463,35 +465,69 @@ function AnniversaryTicker({ items }: { items: AnniversaryInfo[] }) {
     <button
       type="button"
       className="ticker"
-      onClick={() => go(`/event/${cur.event.id}?d=${cur.date}`)}
+      onClick={onOpen}
       onPointerDown={() => (held.current = true)}
       onPointerUp={() => (held.current = false)}
       onPointerLeave={() => (held.current = false)}
       aria-label={`기념일: ${text(cur)}, ${ddayLabel(cur.dday)}${count > 1 && !pinned ? `, ${count}개 중 ${(s.cur % count) + 1}번째` : ''}`}
     >
       <span className="ticker-heart">
-        <Icon name="heart" size={16} filled />
+        <Icon name="heart" size={13} filled />
       </span>
       <span className="ticker-window">
         {prev && (
           <span key={`out-${s.n}`} className="ticker-item out">
             <span className="t">{text(prev)}</span>
+            <span className="w">{formatDay(prev.date)}</span>
             <span className="d">{ddayLabel(prev.dday)}</span>
           </span>
         )}
         <span key={`in-${s.n}`} className={`ticker-item ${s.n > 0 ? 'in' : ''}`}>
           <span className="t">{text(cur)}</span>
+          <span className="w">{formatDay(cur.date)}</span>
           <span className="d">{ddayLabel(cur.dday)}</span>
         </span>
       </span>
       {count > 1 && !pinned && (
         <span className="ticker-dots" aria-hidden="true">
           {items.map((a, i) => (
-            <i key={a.event.id} className={i === s.cur % count ? 'on' : ''} />
+            <i key={a.key} className={i === s.cur % count ? 'on' : ''} />
           ))}
         </span>
       )}
     </button>
+  );
+}
+
+/** 기념일 전체 목록(띠를 누르면). 하나를 누르면 그 기념일 일정 */
+function AnniversaryListSheet({ events, today, onClose }: { events: CalEvent[]; today: string; onClose: () => void }) {
+  const list = useMemo(() => upcomingAnniversaries(events, today, 400).slice(0, 30), [events, today]);
+  const thisYear = today.slice(0, 4);
+  return (
+    <Sheet title="기념일" onClose={onClose}>
+      <div className="group-wrap">
+        <div className="group">
+          {list.map((a) => (
+            <button
+              key={a.key}
+              type="button"
+              className="row ann-row"
+              onClick={() => {
+                onClose();
+                go(`/event/${a.event.id}?d=${a.date}`);
+              }}
+            >
+              <span className="k">
+                {a.label}
+                <small>{formatDay(a.date, a.date.slice(0, 4) !== thisYear)}</small>
+              </span>
+              <span className="v d">{ddayLabel(a.dday)}</span>
+            </button>
+          ))}
+        </div>
+        <p className="group-foot">알림은 두 번만 와요. 2주 전에 일정 제안, 당일에 축하 한마디예요.</p>
+      </div>
+    </Sheet>
   );
 }
 
