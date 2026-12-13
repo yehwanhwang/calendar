@@ -1255,6 +1255,37 @@ textarea {
   padding: 10px 16px;
 }
 
+/* 카테고리 막대: 왼쪽 가는 세로줄 (달력 막대와 같은 색) */
+.memo-row.has-cat {
+  position: relative;
+}
+
+.memo-row.has-cat::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 12px;
+  bottom: 12px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--c);
+}
+
+.chips.memo-filter {
+  flex: none;
+  padding: 4px 16px 0;
+}
+
+.memo-filter + .group-wrap > .group:first-child {
+  margin-top: 8px;
+}
+
+/* 메모 창: 제목 아래 카테고리 칩 줄 */
+.row-block.memo-cats {
+  display: flex;
+  padding: 10px 0 10px 16px;
+}
+
 .memo-row strong {
   font-size: 17px;
   font-weight: 600;

@@ -159,7 +159,8 @@ export function seed(today = todayKST()): DemoData {
     c(trip.id, PERSON_B, '렌터카는 내가 예약할게요', 600, [{ userId: PERSON_A, emoji: '👍' }]),
   ];
   const memos: Memo[] = [
-    { id: newId(), title: '가고 싶은 곳', body: '양양 서피비치\n강릉 커피거리', createdBy: PERSON_B, createdAt: ago(4000), updatedAt: ago(30) },
+    { id: newId(), title: '가고 싶은 곳', body: '양양 서피비치\n강릉 커피거리', categoryId: CAT.both, createdBy: PERSON_B, createdAt: ago(4000), updatedAt: ago(30) },
+    { id: newId(), title: '클라이밍 다음 목표', body: '초록 난이도 다 풀기', categoryId: CAT.workout, createdBy: PERSON_A, createdAt: ago(4500), updatedAt: ago(900) },
     { id: newId(), title: '사고 싶은 것', body: '로봇청소기 필터', createdBy: PERSON_A, createdAt: ago(5000), updatedAt: ago(5000) },
   ];
   const a = (kind: Activity['kind'], actorId: string, minutesAgo: number, target: CalEvent | Memo, detail = ''): Activity => ({

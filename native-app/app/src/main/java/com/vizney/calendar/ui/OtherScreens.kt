@@ -14,6 +14,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -176,18 +178,51 @@ fun MemoScreen() {
     val p = LocalPalette.current
     val snap by Repo.data.collectAsState()
     val s = snap ?: return
-    val list = remember(s.memos) { s.memos.values.sortedByDescending { it.updatedAt } }
+    val all = remember(s.memos) { s.memos.values.sortedByDescending { it.updatedAt } }
+    // 메모에 붙은 카테고리만 거르기 칩으로 (하나도 없으면 칩 줄을 안 보인다)
+    val used = remember(s.memos, s.categories) { s.sortedCategories.filter { c -> !c.isTodo && s.memos.values.any { it.categoryId == c.id } } }
+    val filter = Nav.memoFilter?.takeIf { f -> used.any { it.id == f } }
+    val list = if (filter == null) all else all.filter { it.categoryId == filter }
+    // 거르던 카테고리의 메모가 다 없어지면 전체로 (새 메모 기본값도 함께 풀린다)
+    LaunchedEffect(filter) { if (filter == null) Nav.memoFilter = null }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { TabHeader("메모") { IconBtn(Ic.plus, "새 메모") { Nav.push(Screen.MemoEdit()) } } }
-        if (list.isEmpty()) item { Empty("장 볼 것, 가고 싶은 곳, 선물 아이디어… 두 사람이 같이 보는 메모예요. 오른쪽 위 +로 써 보세요.") }
+        if (used.isNotEmpty()) item {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Chip("전체", filter == null) { Nav.memoFilter = null }
+                for (c in used) CategoryChip(c, filter == c.id) { Nav.memoFilter = if (filter == c.id) null else c.id }
+            }
+        }
+        if (all.isEmpty()) item { Empty("장 볼 것, 가고 싶은 곳, 선물 아이디어… 두 사람이 같이 보는 메모예요. 오른쪽 위 +로 써 보세요.") }
         items(list, key = { it.id }) { m ->
-            Column(Modifier.fillMaxWidth().clickable { Nav.push(Screen.MemoEdit(m.id)) }.padding(horizontal = 20.dp, vertical = 14.dp)) {
-                Text(m.title.ifBlank { m.body.lineSequence().firstOrNull().orEmpty().ifBlank { "제목 없음" } }, style = T.bodyBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (m.body.isNotBlank()) Text(m.body, style = T.body, color = p.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text("${s.nameOf(m.createdBy)} · ${Dates.ago(m.updatedAt)}", style = T.small, color = p.muted, modifier = Modifier.padding(top = 4.dp))
+            val cat = m.categoryId?.let { s.categories[it] }?.takeIf { !it.isTodo }
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clickable { Nav.push(Screen.MemoEdit(m.id)) }.padding(start = 10.dp, end = 20.dp, top = 14.dp, bottom = 14.dp)) {
+                // 카테고리 막대 (달력 막대와 같은 색), 없으면 빈 자리
+                Box(Modifier.width(4.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).then(if (cat != null) Modifier.background(categoryColor(cat.color, p.dark)) else Modifier))
+                Spacer(Modifier.width(6.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(m.title.ifBlank { m.body.lineSequence().firstOrNull().orEmpty().ifBlank { "제목 없음" } }, style = T.bodyBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (m.body.isNotBlank()) Text(m.body, style = T.body, color = p.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("${s.nameOf(m.createdBy)} · ${Dates.ago(m.updatedAt)}", style = T.small, color = p.muted, modifier = Modifier.padding(top = 4.dp))
+                }
             }
             Divider(Modifier.padding(horizontal = 20.dp))
         }
+    }
+}
+
+/** 카테고리 칩: 색 막대 + 이름 (일정 만들기 화면과 같은 모양) */
+@Composable
+private fun CategoryChip(c: Category, on: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.height(36.dp).clip(RoundedCornerShape(999.dp))
+            .then(if (on) Modifier.background(p.ink) else Modifier.border(1.dp, p.line, RoundedCornerShape(999.dp)))
+            .clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ColorBar(categoryColor(c.color, p.dark), 12.dp, 4.dp)
+        Text(c.name, style = T.sans(13.sp, FontWeight.Bold), color = if (on) p.onInk else p.ink)
     }
 }
 
@@ -199,15 +234,21 @@ fun MemoEditScreen(screen: Screen.MemoEdit) {
     val original = screen.id?.let { s.memos[it] }
     var title by remember { mutableStateOf(original?.title.orEmpty()) }
     var body by remember { mutableStateOf(original?.body.orEmpty()) }
+    // 새 메모는 메모 탭에서 거르던 카테고리가 기본
+    var categoryId by remember { mutableStateOf(if (original != null) original.categoryId else Nav.memoFilter) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val cats = s.sortedCategories.filter { !it.isTodo }
     fun save() {
         if (title.isBlank() && body.isBlank()) { Nav.pop(); return }
-        Repo.saveMemo(Memo(id = original?.id ?: Dates.newId(), title = title.trim(), body = body.trim()))
+        val cat = categoryId?.takeIf { id -> cats.any { it.id == id } }
+        if (original == null || original.title != title.trim() || original.body != body.trim() || original.categoryId != cat) {
+            Repo.saveMemo(Memo(id = original?.id ?: Dates.newId(), title = title.trim(), body = body.trim(), categoryId = cat))
+        }
         Nav.pop()
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         TopBar({ Nav.pop() }) {
-            Pill("일정으로") { Nav.push(Screen.Editor(date = Nav.selected, title = title.ifBlank { body.lineSequence().firstOrNull().orEmpty() }.take(200), memo = body)) }
+            Pill("일정으로") { Nav.push(Screen.Editor(date = Nav.selected, title = title.ifBlank { body.lineSequence().firstOrNull().orEmpty() }.take(200), memo = body, categoryId = categoryId)) }
             if (original != null) Text("지우기", style = T.label, color = p.red, modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { confirmDelete = true }.padding(10.dp))
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
@@ -217,6 +258,11 @@ fun MemoEditScreen(screen: Screen.MemoEdit) {
                 modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                 decorationBox = { inner -> Box { if (title.isEmpty()) Text("제목", style = T.sans(26.sp, FontWeight.ExtraBold), color = p.faint); inner() } },
             )
+            // 카테고리: 일정과 같은 목록(할 일 제외). 고른 걸 다시 누르면 빠진다
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Chip("없음", categoryId == null) { categoryId = null }
+                for (c in cats) CategoryChip(c, categoryId == c.id) { categoryId = if (categoryId == c.id) null else c.id }
+            }
             BasicTextField(
                 body, { body = it.take(20000) },
                 textStyle = T.body.copy(color = p.ink, lineHeight = 24.sp), cursorBrush = SolidColor(p.ink),

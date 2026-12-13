@@ -152,3 +152,9 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 크기: 보통 사진은 일기와 같이 2560·1080px, 세로로 긴 캡처(긴 변이 짧은 변의 2배 넘게)는 글씨가 읽히게 짧은 변 1440px·긴 변 6144px(작은 것 720·2400px). 웹 `src/lib/photos.ts` 의 `chatScales`, 앱 `domain/PhotoSize.kt`(같은 값, 테스트 둘 다).
 - 앱: 올리기는 `data/ChatUploads.kt`(화면을 나가도 계속, 올리는 동안 흐린 말풍선 '올리는 중 1/3'). 크게 보기 `ui/PhotoViewer.kt` 는 일기와 같이 쓰고, 두 손가락 확대·두 번 눌러 확대(긴 캡처는 너비에 맞춰 위쪽부터)·확대 중 끌어 옮기기. 사진을 길게 누르면 반응·지우기.
 - 웹: `EventRoom.tsx`(숨은 파일 입력), 크게 보기는 `DiaryView.tsx` 의 `Viewer`(긴 캡처는 너비에 맞춰 위아래로 넘김), 사진을 길게 누르거나 오른쪽 클릭하면 반응·지우기.
+
+## 메모 카테고리 (2026-12-13)
+
+- 메모에도 일정과 같은 카테고리 목록(할 일 제외)을 붙인다. 새 설정은 없다. 메모 `categoryId`(없으면 null).
+- 서버 `saveMemo`: `categoryId` 를 보내지 않으면(옛 앱·옛 웹) 원래 카테고리를 그대로 둔다. 없는 카테고리·할 일은 null. `deleteCategory` 는 메모도 옮길 곳으로(할 일이면 null).
+- 화면: 메모 창 제목 아래 칩 줄(없음 + 카테고리, 고른 걸 다시 누르면 빠짐), 목록 왼쪽 카테고리 막대, 메모에 붙은 카테고리가 있을 때만 위에 거르기 칩(전체 + 쓰인 카테고리). 새 메모는 거르던 카테고리가 기본, '일정으로'는 그 카테고리로. 웹 `MemoView.tsx`, 앱 `ui/OtherScreens.kt`(`MemoScreen`·`MemoEditScreen`, 거르기 상태 `Nav.memoFilter`).
