@@ -66,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -664,10 +665,29 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
             val row: @Composable () -> Unit = {
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CheckBox(it.done, size = 18.dp, enabled = mine, onClick = if (mine) ({ Repo.toggleCheck(e.id, it.id) }) else null)
-                    Text(
-                        it.text, style = T.body.copy(textDecoration = if (it.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null),
-                        color = if (it.done || !mine) p.muted else p.ink, modifier = Modifier.weight(1f),
+                    val textStyle = T.body.copy(
+                        textDecoration = if (it.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                        color = if (it.done || !mine) p.muted else p.ink,
                     )
+                    if (mine) {
+                        // 내 할 일은 글자를 누르면 바로 고친다. 완료·포커스가 빠질 때 저장, 비우면 지운다.
+                        var text by remember(it.id, it.text) { mutableStateOf(it.text) }
+                        var focused by remember { mutableStateOf(false) }
+                        val commit: () -> Unit = { if (text.trim() != it.text) Repo.renameTodo(e.id, it.id, text) }
+                        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+                        BasicTextField(
+                            text, { v -> text = v.take(200) },
+                            singleLine = true,
+                            textStyle = textStyle,
+                            cursorBrush = SolidColor(p.ink),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+                            modifier = Modifier.weight(1f).padding(vertical = 10.dp).onFocusChanged { f ->
+                                if (focused && !f.isFocused) commit()
+                                focused = f.isFocused
+                            },
+                        )
+                    } else Text(it.text, style = textStyle, modifier = Modifier.weight(1f))
                     if (!mine) Text(s.nameOf(e.createdBy), style = T.small, color = p.muted)
                 }
             }
@@ -691,7 +711,7 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
                     }
                 },
             )
-            if (todoItems.any { (e, _) -> e.createdBy == null || e.createdBy == s.userId }) Text("할 일은 왼쪽으로 밀면 지워져요.", style = T.small, color = p.faint)
+            if (todoItems.any { (e, _) -> e.createdBy == null || e.createdBy == s.userId }) Text("할 일은 눌러서 고치고, 왼쪽으로 밀면 지워져요.", style = T.small, color = p.faint)
         }
         }
     }
