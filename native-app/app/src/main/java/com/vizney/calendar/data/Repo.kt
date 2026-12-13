@@ -565,6 +565,52 @@ object Repo {
         send(listOf("events:$id") + comments.map { "comments:${it.id}" }, "deleteEvent", buildJsonObject { put("id", id) })
     }
 
+    // ---- 되돌릴 수 있게 지우기 ----
+    // 화면(사본)에서는 바로 빼고, 서버에는 '되돌리기' 안내가 사라진 뒤에 보낸다.
+    // 서버에서 지우면 대화도 지워지고 상대에게 '지웠어요' 알림이 가서, 되돌리기는 보내기 전에만 한다.
+
+    class Trashed(val event: CalEvent, val comments: List<Comment>, val job: Job)
+    private val trashed = HashMap<String, Trashed>()
+    /** 방금 지운 일정(id, 안내 문구). 화면 아래 '되돌리기' 안내를 띄운다. */
+    private val _undo = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 8)
+    val undo: SharedFlow<Pair<String, String>> = _undo
+    private const val UNDO_MS = 8_000L
+
+    fun deleteEventUndoable(id: String) {
+        val s = _data.value ?: return
+        val e = s.events[id] ?: return
+        val comments = s.comments.values.filter { it.eventId == id }
+        // 보내기 전까지 동기화가 지운 일정을 다시 그리지 않게 붙잡아 둔다
+        trashKeys(e, comments).forEach { pending[it] = (pending[it] ?: 0) + 1 }
+        edit { it.copy(events = it.events - id, comments = it.comments - comments.map { c -> c.id }.toSet()) }
+        // 안내가 늦게 뜨거나 놓쳐도 잠시 뒤에는 서버에 보낸다
+        trashed[id] = Trashed(e, comments, scope.launch { delay(UNDO_MS); commitDelete(id) })
+        val msg = if (e.repeat != "none") "반복 일정 '${e.title}'을 모두 지웠어요" else "'${e.title}' 일정을 지웠어요"
+        _undo.tryEmit(id to msg)
+    }
+
+    fun undoDelete(id: String) {
+        val t = trashed.remove(id) ?: return
+        t.job.cancel()
+        release(trashKeys(t.event, t.comments))
+        edit { s -> s.copy(events = s.events + (t.event.id to t.event), comments = s.comments + t.comments.associateBy { it.id }) }
+    }
+
+    fun commitDelete(id: String) {
+        val t = trashed.remove(id) ?: return
+        t.job.cancel()
+        val keys = trashKeys(t.event, t.comments)
+        release(keys)
+        send(keys, "deleteEvent", buildJsonObject { put("id", id) })
+    }
+
+    /** 앱을 벗어날 때: 기다리던 지우기를 모두 서버에 보낸다(앱이 닫혀도 사본과 서버가 어긋나지 않게) */
+    fun commitAllDeletes() = trashed.keys.toList().forEach { commitDelete(it) }
+
+    private fun trashKeys(e: CalEvent, comments: List<Comment>) = listOf("events:${e.id}") + comments.map { "comments:${it.id}" }
+
+    private fun release(keys: List<String>) = keys.forEach { k -> val n = (pending[k] ?: 1) - 1; if (n <= 0) pending.remove(k) else pending[k] = n }
+
     // ---- 대화 ----
 
     fun addComment(eventId: String, body: String) {

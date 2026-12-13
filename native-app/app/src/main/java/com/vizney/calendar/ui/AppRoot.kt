@@ -33,7 +33,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,6 +64,7 @@ import com.vizney.calendar.data.Push
 import com.vizney.calendar.data.Repo
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -74,6 +77,17 @@ fun AppRoot() {
     val auth by Repo.auth.collectAsState()
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { Repo.errors.collect { snack.showSnackbar(it) } }
+    // 일정을 지우면 '되돌리기' 안내. 안내가 사라지거나 다음 것을 지우면 그때 서버에서 지운다.
+    LaunchedEffect(Unit) {
+        Repo.undo.collectLatest { (id, msg) ->
+            var undone = false
+            try {
+                undone = snack.showSnackbar(msg, actionLabel = "되돌리기", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed
+            } finally {
+                if (undone) Repo.undoDelete(id) else Repo.commitDelete(id)
+            }
+        }
+    }
     Box(Modifier.fillMaxSize().background(p.bg)) {
         when (val a = auth) {
             AuthState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = p.ink, strokeWidth = 2.dp) }
@@ -82,7 +96,7 @@ fun AppRoot() {
             AuthState.Ready -> Main()
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 84.dp)) {
-            Snackbar(it, containerColor = p.ink, contentColor = p.onInk, shape = RoundedCornerShape(14.dp))
+            Snackbar(it, containerColor = p.ink, contentColor = p.onInk, actionColor = p.onInk, shape = RoundedCornerShape(14.dp))
         }
     }
 }

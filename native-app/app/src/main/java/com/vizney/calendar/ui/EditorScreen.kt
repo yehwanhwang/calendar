@@ -116,7 +116,6 @@ fun EditorScreen(screen: Screen.Editor) {
     var checkDraft by remember { mutableStateOf("") }
     var titleFocused by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf<String?>(null) } // startDate | endDate | startTime | endTime
-    var confirmDelete by remember { mutableStateOf(false) }
     val isNew = original == null
     // 자동 입력(문자·캡처를 AI 로 읽어 채우기): 공유로 받았으면 바로 연다
     var capOpen by remember(screen) { mutableStateOf(isNew && screen.capture != null) }
@@ -143,10 +142,13 @@ fun EditorScreen(screen: Screen.Editor) {
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         TopBar({ Nav.pop() }, title = if (screen.copyOf != null) "일정 복사" else if (isNew) "새 일정" else "일정 고치기") {
-            if (!isNew) {
+            if (!isNew && original != null) {
+                // 확인 창 없이 바로 지우고, 달력 아래 '되돌리기'로 살린다
                 Text(
-                    "지우기", style = T.label, color = p.red,
-                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable(role = Role.Button) { confirmDelete = true }.padding(horizontal = 14.dp, vertical = 10.dp),
+                    "삭제", style = T.label, color = p.red,
+                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable(role = Role.Button) {
+                        Repo.deleteEventUndoable(original.id); Nav.goHome(screen.date ?: original.startDate)
+                    }.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
         }
@@ -390,17 +392,6 @@ fun EditorScreen(screen: Screen.Editor) {
                 },
             )
         }
-    }
-
-    if (confirmDelete && original != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            containerColor = p.bg,
-            title = { Text("이 일정을 지울까요?", style = T.sans(18.sp, FontWeight.Bold)) },
-            text = { Text(if (original.repeat != "none") "반복되는 일정 전체와 대화가 함께 지워져요." else "대화도 함께 지워져요.", style = T.body, color = p.muted) },
-            confirmButton = { TextButton({ confirmDelete = false; Repo.deleteEvent(original.id); Nav.goHome(screen.date ?: original.startDate) }) { Text("지우기", style = T.label, color = p.red) } },
-            dismissButton = { TextButton({ confirmDelete = false }) { Text("취소", style = T.label, color = p.muted) } },
-        )
     }
 }
 

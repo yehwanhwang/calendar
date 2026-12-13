@@ -239,6 +239,10 @@ textarea {
   font-weight: 600;
 }
 
+.tint-btn.danger {
+  color: var(--danger);
+}
+
 .icon-btn {
   width: 44px;
   height: 44px;

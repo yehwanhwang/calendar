@@ -34,6 +34,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        // 되돌리기를 기다리던 지우기는 앱을 벗어날 때 바로 서버에 보낸다
+        Repo.commitAllDeletes()
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
