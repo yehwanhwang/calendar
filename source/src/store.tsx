@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { NOTIFY_ITEMS, notifyGroupOf, wantsNotify, type NotifyGroup } from './lib/notify';
-import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, Memo } from './lib/types';
+import type { Activity, CalEvent, Category, Comment, DiaryPhoto, DiaryPost, Member, Memo } from './lib/types';
 import type { AuthUser, Repo, Table } from './lib/repo';
 import { isDemo } from './lib/config';
 import { localRepo } from './lib/localRepo';
@@ -50,7 +50,7 @@ interface StoreValue {
   canWriteTodo: boolean;
   saveEvent(e: CalEvent, isNew: boolean): Promise<CalEvent>;
   deleteEvent(e: CalEvent): Promise<void>;
-  addComment(e: CalEvent, body: string): Promise<Comment>;
+  addComment(e: CalEvent, body: string, photos?: DiaryPhoto[]): Promise<Comment>;
   addTodo(date: string, text: string): Promise<void>;
   defaultCategoryId(): string | null;
 }
@@ -263,8 +263,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const addComment = useCallback(
-    async (e: CalEvent, body: string) => {
-      const c = await repo.addComment(e.id, body);
+    async (e: CalEvent, body: string, photos?: DiaryPhoto[]) => {
+      const c = await repo.addComment(e.id, body, photos);
       setVersions((v) => ({ ...v, comments: v.comments + 1 }));
       return c;
     },

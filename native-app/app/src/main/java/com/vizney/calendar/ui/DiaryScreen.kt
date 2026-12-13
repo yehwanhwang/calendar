@@ -87,11 +87,11 @@ import java.time.ZoneOffset
 
 /** 드라이브 사진 한 장 (폰에 없으면 받아 온다) */
 @Composable
-fun DriveImage(id: String, modifier: Modifier, scale: ContentScale = ContentScale.Crop) {
+fun DriveImage(id: String, modifier: Modifier, scale: ContentScale = ContentScale.Crop, alignment: Alignment = Alignment.Center) {
     val p = LocalPalette.current
     val bmp by produceState(Photos.cached(id), id) { if (value == null) value = Photos.load(id) }
     Box(modifier.background(p.soft)) {
-        bmp?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = scale) }
+        bmp?.let { Image(it, null, Modifier.fillMaxSize(), alignment = alignment, contentScale = scale) }
     }
 }
 
@@ -228,20 +228,6 @@ private fun NameLine(name: String, body: String, maxLines: Int = Int.MAX_VALUE) 
         style = T.sans(14.5.sp).copy(lineHeight = 21.sp), maxLines = maxLines,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
     )
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun PhotoViewer(photos: List<DiaryPhoto>, start: Int, onClose: () -> Unit) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val pager = rememberPagerState(initialPage = start) { photos.size }
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            HorizontalPager(pager, Modifier.fillMaxSize()) { i ->
-                DriveImage(photos[i].f, Modifier.fillMaxSize().background(Color.Black), scale = ContentScale.Fit)
-            }
-            Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)) { IconBtn(Ic.close, "닫기", tint = Color.White, onClick = onClose) }
-        }
-    }
 }
 
 @Composable
@@ -403,8 +389,9 @@ fun DiaryWriteScreen(screen: Screen.DiaryWrite) {
     }
 }
 
+/** 폰에서 고른 사진(올리기 전) 미리보기 */
 @Composable
-private fun UriImage(uri: Uri, modifier: Modifier) {
+fun UriImage(uri: Uri, modifier: Modifier) {
     val context = LocalContext.current
     val bmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, uri) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

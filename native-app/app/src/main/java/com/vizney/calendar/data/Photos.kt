@@ -119,6 +119,29 @@ object Photos {
         }.getOrNull()
     }
 
+    /**
+     * 일정 대화에 올릴 사진. 보통 사진은 일기와 같은 크기(긴 변 2560px)로,
+     * 세로로 긴 캡처(긴 변이 짧은 변의 2배 넘게)는 글씨가 읽히게 짧은 변 1440px·긴 변 6144px 까지 둔다(domain/PhotoSize).
+     * 작은 것은 말풍선용(보통 1080px, 긴 캡처는 짧은 변 720px·긴 변 2400px).
+     */
+    suspend fun prepareChat(context: Context, uri: Uri): Prepared? = withContext(Dispatchers.IO) {
+        runCatching {
+            // 처음부터 올릴 크기로 열어 큰 사진도 메모리를 덜 쓰게
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
+            val long = max(bounds.outWidth, bounds.outHeight)
+            val target = if (long > 0) (long * com.vizney.calendar.domain.PhotoSize.chatScales(bounds.outWidth, bounds.outHeight).first).roundToInt() else 2560
+            val src = decodeMax(context, uri, target.coerceIn(1, 6144))
+            val (fs, ts) = com.vizney.calendar.domain.PhotoSize.chatScales(src.width, src.height)
+            val full = scaledBy(src, fs)
+            val thumb = scaledBy(src, ts)
+            Prepared(jpeg(full, 90), jpeg(thumb, 82), full.width, full.height, null)
+        }.getOrNull()
+    }
+
+    private fun scaledBy(b: Bitmap, s: Float): Bitmap =
+        if (s >= 1f) b else Bitmap.createScaledBitmap(b, maxOf(1, (b.width * s).roundToInt()), maxOf(1, (b.height * s).roundToInt()), true)
+
     /** 프로필 사진 자르기 화면에 띄울 사진: 짧은 변을 1600px 까지 줄이고 돌려 찍은 방향을 바로잡는다 */
     suspend fun loadForCrop(context: Context, uri: Uri): Bitmap? = withContext(Dispatchers.IO) {
         runCatching {
