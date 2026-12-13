@@ -701,6 +701,28 @@ export function createCoupleApp(env) {
       return want.length ? await env.photos.read(want) : {};
     },
 
+    /**
+     * 옮긴 뒤에도 옛 서버에 더 들어온 줄 중 새 서버에 없는 id 만 넣는다(이미 있거나 지운 줄은 건드리지 않는다).
+     * 그리고 모든 줄 번호를 옛 서버 번호보다 크게 올린다: 옛 서버 번호를 들고 업데이트한 기기도 빠짐없이 한 번 다 받게.
+     */
+    importMissing({ rev, tables }) {
+      const added = [];
+      env.lock(() => {
+        if (store.setRev) store.setRev(Math.max(Number(rev) || 0, store.rev()));
+        for (const t of SYNCED) {
+          for (const row of tables?.[t] ?? []) {
+            if (!row || typeof row.id !== 'string' || !row.id || !row.data || store.get(t, row.id)) continue;
+            store.put(t, row.id, row.data, row.summary ?? '');
+            added.push({ table: t, id: row.id, summary: String(row.summary ?? '') });
+          }
+        }
+        const fresh = new Set(added.map((a) => `${a.table}:${a.id}`));
+        if (store.touch) for (const t of SYNCED) for (const r of store.rows(t)) if (!fresh.has(`${t}:${r.id}`)) store.touch(t, r.id);
+        store.flush();
+      });
+      return { ok: true, rev: store.rev(), added };
+    },
+
     /** 옛 서버(구글 시트)에서 옮겨 온 줄을 그대로 넣는다. 번호는 옛 서버보다 크게 해서 기존 기기가 한 번 다 받게 한다. */
     importRows({ rev, tables }) {
       env.lock(() => {

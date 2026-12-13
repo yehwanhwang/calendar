@@ -487,17 +487,32 @@ export function createDirectory(env) {
    * 옛 서버(구글 시트)의 두 사람 데이터를 새 커플 하나로 옮긴다. 다시 해도 같은 커플에 덮어쓴다.
    * legacy = { rev, tables: { 표이름: [{id, data, summary}] }, sessions: [{id, data}], vapid?: {publicKey, privateKey} }
    */
-  async function importLegacy(legacy) {
+  /** 옛 서버 줄: husband/wife → a/b */
+  function legacyTables(legacy) {
     const roleOf = (r) => (r === 'husband' ? 'a' : r === 'wife' ? 'b' : r);
     const tables = {};
     for (const [t, rows] of Object.entries(legacy.tables ?? {})) {
-      tables[t] = rows.map((row) => {
+      if (!Array.isArray(rows)) continue;
+      tables[t] = rows.filter((row) => row && row.data).map((row) => {
         const d = { ...row.data };
         if (t === 'members') d.role = roleOf(d.role);
         if (t === 'categories') d.owner = roleOf(d.owner);
         return { id: row.id, data: d, summary: row.summary };
       });
     }
+    return tables;
+  }
+
+  /** 옮긴 뒤 옛 서버에 더 들어온 것 중 빠진 것만 넣는다(덮어쓰지 않는다) */
+  async function importMissing(legacy) {
+    const coupleId = data('config', 'legacyCouple')?.coupleId;
+    if (!coupleId) fail('import_first');
+    const res = await env.couple(coupleId).call('importMissing', { rev: legacy.rev, tables: legacyTables(legacy) });
+    return { coupleId, rev: res.rev, added: res.added };
+  }
+
+  async function importLegacy(legacy) {
+    const tables = legacyTables(legacy);
     const members = (tables.members ?? []).map((r) => r.data);
     if (members.length === 0 || members.length > 2) fail('bad_input:members');
     const c = lock(() => {
@@ -541,5 +556,5 @@ export function createDirectory(env) {
   /** 활성 커플 id 목록(cron 용) */
   const listCouples = () => store.rows('couples').filter((r) => !r.deleted && r.data?.state === 'active').map((r) => r.id);
 
-  return { handle, resolve, sweep, importLegacy, vapidKeys, listCouples, legacyCoupleId: () => data('config', 'legacyCouple')?.coupleId ?? null };
+  return { handle, resolve, sweep, importLegacy, importMissing, vapidKeys, listCouples, legacyCoupleId: () => data('config', 'legacyCouple')?.coupleId ?? null };
 }

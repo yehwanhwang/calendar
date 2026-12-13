@@ -22,6 +22,7 @@ function setup() { return CoupleCal.setup(); }
 function onOpen() { return CoupleCal.onOpen(); }
 function check() { return CoupleCal.check(); }
 function migrateToCloudflare() { return CoupleCal.migrateToCloudflare(); }
+function migrateMissing() { return CoupleCal.migrateMissing(); }
 `;
 fs.writeFileSync('apps-script/Code.gs', head + out.outputFiles[0].text + tail);
 fs.writeFileSync(

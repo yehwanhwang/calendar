@@ -56,6 +56,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 배포: `.github/workflows/server.yml` 이 main·multi-couple 에서 테스트 후 `wrangler deploy`(비밀 값 `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`). 기록은 `ci-logs-server` 브랜치의 `deploy.log`(배포 주소 포함).
 - 일꾼 비밀 값(대시보드 → Workers → calendar-api → 설정 → 변수 및 비밀): `KAKAO_CLIENT_SECRET`, `KAKAO_ADMIN_KEY`(계정 삭제 때 카카오 연결 끊기), `FCM_SERVICE_ACCOUNT`, `MIGRATE_KEY`(옮기기용). 공개 값은 `wrangler.jsonc` 의 `vars`.
 - 옮기기: 옛 Apps Script 에 스크립트 속성 `NEW_SERVER_URL`, `MIGRATE_KEY` 를 넣고 `migrateToCloudflare` 실행(옛 서버는 읽기 전용이 되고, 데이터·세션·알림 주소·사진을 같은 id 로 옮긴다. 사진이 많으면 여러 번 실행).
+- 옮긴 뒤 옛 앱이 옛 서버에 더 저장한 것: 같은 곳에서 `migrateMissing` 실행(메뉴 '빠진 것 더 옮기기'). 새 서버에 없는 id 만 넣고(있거나 지운 줄은 그대로), 모든 줄 번호를 옛 번호보다 올려 옛 번호를 든 기기도 다 받게 한다. 일꾼 `/admin/import-missing`. 2026-12-12 옮긴 뒤 Apps Script 를 새 버전으로 배포하지 않아 옛 앱 저장이 계속 받아졌다 → 옮길 때는 꼭 배포까지.
 - 확인: `cd source && npx vitest run server`, `cd source/cloudflare && npx wrangler dev --port 8799`(로컬, 카카오 로그인 대신 `/admin/import` 로 세션을 만든다).
 
 ## 옛 서버 (구글 시트 + Apps Script, 2026-12-12 부터 읽기 전용)
