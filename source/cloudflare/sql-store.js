@@ -26,6 +26,10 @@ export function sqlStore(sql, { tombstones = true } = {}) {
       if (tombstones) sql.exec(`UPDATE rows SET rev = ?, deleted = 1, summary = '', data = NULL WHERE tbl = ? AND id = ?`, next(), t, id);
       else sql.exec(`DELETE FROM rows WHERE tbl = ? AND id = ?`, t, id);
     },
+    /** 내용은 그대로 두고 번호만 올린다(지운 표시도) */
+    touch(t, id) {
+      sql.exec(`UPDATE rows SET rev = ? WHERE tbl = ? AND id = ?`, next(), t, id);
+    },
     rev,
     setRev(n) {
       sql.exec(`INSERT OR REPLACE INTO meta (k, v) VALUES ('rev', ?)`, String(n));

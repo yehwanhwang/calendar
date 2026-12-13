@@ -23,6 +23,11 @@ export function memoryStore(db = { rev: 0, tables: {} }) {
       if (!t(name).has(id)) return;
       t(name).set(id, { id, rev: nextRev(), deleted: true, data: null });
     },
+    /** 내용은 그대로 두고 번호만 올린다(지운 표시도) */
+    touch(name, id) {
+      const r = t(name).get(id);
+      if (r) r.rev = nextRev();
+    },
     rev: () => db.rev,
     setRev(n) {
       db.rev = n;

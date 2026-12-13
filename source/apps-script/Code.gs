@@ -28,6 +28,7 @@ var CoupleCal = (() => {
     check: () => check,
     doGet: () => doGet,
     doPost: () => doPost,
+    migrateMissing: () => migrateMissing,
     migrateToCloudflare: () => migrateToCloudflare,
     onOpen: () => onOpen,
     setup: () => setup
@@ -4391,6 +4392,11 @@ Content-Type: image/jpeg\r
         lock.releaseLock();
       }
     }
+    movePhotos(store, started, lines, "migrateToCloudflare");
+    console.log(lines.join("\n"));
+    return lines.join("\n");
+  }
+  function movePhotos(store, started, lines, again) {
     const ids = [];
     for (const r of store.rows("diary")) if (!r.deleted && r.data) for (const x of r.data.photos || []) ids.push(x.f, x.t);
     for (const r of store.rows("members")) if (!r.deleted && r.data && r.data.avatar) ids.push(r.data.avatar.f, r.data.avatar.t);
@@ -4407,9 +4413,31 @@ Content-Type: image/jpeg\r
       moveRequest("/admin/photos", { photos });
       moved += Object.keys(photos).length;
     }
-    lines.push(todo.length ? `사진 ${moved}장 옮김, ${todo.length}장 남음 → migrateToCloudflare 를 한 번 더 실행해 주세요.` : `사진까지 다 옮겼어요(${ids.length}장). 끝!`);
+    lines.push(todo.length ? `사진 ${moved}장 옮김, ${todo.length}장 남음 → ${again} 를 한 번 더 실행해 주세요.` : `사진까지 다 옮겼어요(${ids.length}장). 끝!`);
+  }
+  function migrateMissing() {
+    const started = Date.now();
+    const p = props();
+    if (!p.getProperty("MIGRATED_DATA")) throw new Error("먼저 migrateToCloudflare 를 실행해 주세요.");
+    p.setProperty("MOVED_TO", p.getProperty("NEW_SERVER_URL") || "cloudflare");
+    const store = sheetStore(SpreadsheetApp.getActiveSpreadsheet());
+    const tables = {};
+    for (const t of TABLES) {
+      if (t === "sessions" || t === "pushsubs") continue;
+      tables[t] = store.rows(t).filter((r) => !r.deleted && r.data).map((r) => ({ id: r.id, data: r.data, summary: missingLabel(t, r.data) }));
+    }
+    const res = moveRequest("/admin/import-missing", { rev: store.rev(), tables });
+    const shown = res.added.filter((a) => a.table !== "activity");
+    const lines = [shown.length ? `새 서버에 없던 것 ${shown.length}개를 넣었어요:` : "새 서버에 빠진 일정·일기가 없어요."];
+    for (const a of shown) lines.push(`- ${a.summary}`);
+    movePhotos(store, started, lines, "migrateMissing");
     console.log(lines.join("\n"));
     return lines.join("\n");
+  }
+  var TABLE_NAMES = { events: "일정", diary: "일기", comments: "댓글", memos: "메모", categories: "카테고리", members: "사람", activity: "알림" };
+  function missingLabel(t, d) {
+    const what = d.title || d.body || d.name || d.text || d.kind || "";
+    return `${TABLE_NAMES[t] || t} ${d.startDate || d.date || ""} ${String(what).split("\n")[0].slice(0, 40)}`.replace(/\s+/g, " ").trim();
   }
   function doGet() {
     return ContentService.createTextOutput("부부 캘린더 서버가 동작 중이에요.");
@@ -4433,7 +4461,7 @@ Content-Type: image/jpeg\r
     return "준비 끝";
   }
   function onOpen() {
-    SpreadsheetApp.getUi().createMenu("부부 캘린더").addItem("점검", "check").addItem("새 서버로 옮기기", "migrateToCloudflare").addToUi();
+    SpreadsheetApp.getUi().createMenu("부부 캘린더").addItem("점검", "check").addItem("새 서버로 옮기기", "migrateToCloudflare").addItem("빠진 것 더 옮기기", "migrateMissing").addToUi();
   }
   function fcmOk(json2) {
     try {
@@ -4468,3 +4496,4 @@ function setup() { return CoupleCal.setup(); }
 function onOpen() { return CoupleCal.onOpen(); }
 function check() { return CoupleCal.check(); }
 function migrateToCloudflare() { return CoupleCal.migrateToCloudflare(); }
+function migrateMissing() { return CoupleCal.migrateMissing(); }
