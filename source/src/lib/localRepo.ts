@@ -472,12 +472,12 @@ export const localRepo: Repo = {
       .comments.filter((c) => c.eventId === eventId)
       .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
   },
-  async addComment(eventId, body) {
+  async addComment(eventId, body, photos = []) {
     const data = load();
-    const c: Comment = { id: newId(), eventId, authorId: data.me, authorName: null, body, createdAt: stamp(), reactions: [] };
+    const c: Comment = { id: newId(), eventId, authorId: data.me, authorName: null, body, createdAt: stamp(), reactions: [], ...(photos.length ? { photos } : {}) };
     data.comments.push(c);
     const e = data.events.find((x) => x.id === eventId);
-    if (e) log(data, eventLog(e, 'comment', body.slice(0, 120)));
+    if (e) log(data, eventLog(e, 'comment', (body || `사진 ${photos.length}장`).slice(0, 120)));
     changed('comments');
     changed('activity');
     return c;

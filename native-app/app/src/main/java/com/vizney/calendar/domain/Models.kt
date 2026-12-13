@@ -73,6 +73,8 @@ data class Comment(
     val body: String = "",
     val createdAt: String = "",
     val reactions: List<Reaction> = emptyList(),
+    /** 대화에 올린 사진(준비물 캡처 등). 사진만 보내면 body 는 빈 글 */
+    val photos: List<DiaryPhoto> = emptyList(),
 )
 
 @Serializable

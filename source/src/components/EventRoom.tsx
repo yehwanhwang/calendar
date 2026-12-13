@@ -2,13 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBackClose } from '../lib/backstack';
 import { SHOW_PHOTOS } from '../lib/features';
 import { back, go, goHome, useStore } from '../store';
-import type { Comment } from '../lib/types';
+import type { Comment, DiaryPhoto } from '../lib/types';
 import { REACTIONS, REPEAT_LABEL } from '../lib/types';
 import { occurrenceAt } from '../lib/recurrence';
 import { yearsAt } from '../lib/anniversary';
 import { WEEKDAYS, formatDay, formatStamp, formatTime, todayKST } from '../lib/dates';
 import { formatLunar } from '../lib/lunar';
+import { preparePhoto } from '../lib/photos';
+import { PhotoImg, Viewer } from './DiaryView';
 import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
+
+/** 한 번에 보내는 사진 수 */
+const MAX_PHOTOS = 10;
 
 export function EventRoom({ id, date }: { id: string; date: string | null }) {
   const { events, repo, user, nameOf, saveEvent, deleteEvent, addComment, showToast, versions, confirm, catOf, canWriteTodo } = useStore();
@@ -18,6 +23,10 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   const [sending, setSending] = useState(false);
   const [picker, setPicker] = useState<string | null>(null);
   useBackClose(picker !== null, () => setPicker(null));
+  // 사진: 올리는 중(고른 사진 미리보기와 올린 수), 크게 보기
+  const [uploading, setUploading] = useState<{ previews: string[]; done: number } | null>(null);
+  const [viewer, setViewer] = useState<{ photos: DiaryPhoto[]; start: number } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const firstLoad = useRef(true);
@@ -40,7 +49,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
       return;
     }
     endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
-  }, [comments.length]);
+  }, [comments.length, uploading !== null]);
 
   // 입력창이 글에 맞춰 늘어나게
   useEffect(() => {
@@ -99,6 +108,38 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
     } finally {
       setSending(false);
       inputRef.current?.focus();
+    }
+  };
+
+  // 사진 고르면 바로 올려서 사진 말 하나로 보낸다(준비물 캡처 등)
+  const sendPhotos = async (files: File[]) => {
+    if (!files.length || uploading) return;
+    const list = files.slice(0, MAX_PHOTOS);
+    if (files.length > MAX_PHOTOS) showToast(`사진은 한 번에 ${MAX_PHOTOS}장까지 보내요.`);
+    const previews = list.map((f) => URL.createObjectURL(f));
+    setUploading({ previews, done: 0 });
+    const photos: DiaryPhoto[] = [];
+    try {
+      for (const f of list) {
+        const prep = await preparePhoto(f, { chat: true });
+        URL.revokeObjectURL(prep.preview);
+        const ids = await repo.uploadPhoto(prep.full, prep.thumb, todayKST());
+        photos.push({ ...ids, w: prep.w, h: prep.h });
+        setUploading((u) => (u ? { ...u, done: photos.length } : u));
+      }
+    } catch (e) {
+      showToast(`${(e as Error).message || '사진을 올리지 못했어요.'} 다시 해 주세요.`);
+    }
+    try {
+      if (photos.length) {
+        const c = await addComment(event, '', photos);
+        setComments((l) => (l.some((x) => x.id === c.id) ? l : [...l, c]));
+      }
+    } catch (e) {
+      showToast((e as Error).message);
+    } finally {
+      previews.forEach((u) => URL.revokeObjectURL(u));
+      setUploading(null);
     }
   };
 
@@ -235,7 +276,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
         )}
 
         <p className="d-section-title">대화</p>
-        {comments.length === 0 && <p className="hint pad-x">첫 마디를 남겨 보세요.</p>}
+        {comments.length === 0 && !uploading && <p className="hint pad-x">첫 마디를 남기거나 준비물 캡처를 올려 보세요.</p>}
         <ul className="bubbles">
           {comments.map((c, i) => {
             const mine = c.authorId === user?.id;
@@ -246,9 +287,30 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
             return (
               <li key={c.id} className={mine ? 'mine' : 'theirs'}>
                 {showAuthor && <span className="author">{who}</span>}
-                <button type="button" className="bubble" aria-expanded={picker === c.id} onClick={() => setPicker(picker === c.id ? null : c.id)}>
-                  {c.body}
-                </button>
+                {c.photos && c.photos.length > 0 && (
+                  <div className={`bubble-photos ${c.photos.length === 1 ? 'one' : ''}`}>
+                    {c.photos.map((p, k) => (
+                      <button
+                        type="button"
+                        key={p.f}
+                        style={c.photos!.length === 1 ? { aspectRatio: String(Math.min(1.6, Math.max(0.6, p.w / p.h))) } : undefined}
+                        onClick={() => setViewer({ photos: c.photos!, start: k })}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setPicker(c.id);
+                        }}
+                        aria-label={`사진 ${k + 1} 크게 보기`}
+                      >
+                        <PhotoImg photo={p} alt={`${who}의 사진 ${k + 1}`} />
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {(c.body || !c.photos?.length) && (
+                  <button type="button" className="bubble" aria-expanded={picker === c.id} onClick={() => setPicker(picker === c.id ? null : c.id)}>
+                    {c.body}
+                  </button>
+                )}
                 {grouped.length > 0 && (
                   <span className="reactions">
                     {grouped.map((g) => (
@@ -277,11 +339,40 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
               </li>
             );
           })}
+          {uploading && (
+            <li className="mine">
+              <div className={`bubble-photos sending ${uploading.previews.length === 1 ? 'one' : ''}`}>
+                {uploading.previews.map((u) => (
+                  <button type="button" key={u} disabled>
+                    <img src={u} alt="" />
+                  </button>
+                ))}
+              </div>
+              <span className="stamp">
+                올리는 중 {uploading.done}/{uploading.previews.length}
+              </span>
+            </li>
+          )}
         </ul>
         <div ref={endRef} />
       </div>
 
       <div className="composer">
+        <button type="button" className="attach" disabled={!!uploading} onClick={() => fileRef.current?.click()} aria-label="사진 보내기">
+          <Icon name="photo" size={20} />
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = '';
+            void sendPhotos(files);
+          }}
+        />
         <div className="composer-field">
           <textarea
             ref={inputRef}
@@ -304,6 +395,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
           </button>
         </div>
       </div>
+      {viewer && <Viewer photos={viewer.photos} start={viewer.start} onClose={() => setViewer(null)} />}
     </div>
   );
 }
