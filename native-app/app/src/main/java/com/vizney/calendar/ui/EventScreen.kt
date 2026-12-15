@@ -45,6 +45,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -63,6 +67,7 @@ import com.vizney.calendar.domain.Comment
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.DiaryPhoto
 import com.vizney.calendar.domain.Labels
+import com.vizney.calendar.domain.Occurrence
 import com.vizney.calendar.domain.Lunar
 import com.vizney.calendar.domain.Recurrence
 import com.vizney.calendar.ui.theme.LocalPalette
@@ -93,7 +98,6 @@ fun EventScreen(screen: Screen.Event) {
     val occ = remember(e, screen.date) { Recurrence.at(e, screen.date) }
     val cat = s.categories[e.categoryId]
     val comments = remember(s.comments, e.id) { s.comments.values.filter { it.eventId == e.id }.sortedBy { it.createdAt } }
-    val list = rememberLazyListState()
     var draft by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf<Comment?>(null) }
     var viewing by remember { mutableStateOf<Pair<List<DiaryPhoto>, Int>?>(null) }
@@ -104,11 +108,14 @@ fun EventScreen(screen: Screen.Event) {
     val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ChatUploads.MAX)) { uris ->
         ChatUploads.send(context, e.id, uris)
     }
-    // 처음 열 때는 일정 내용부터 보이고, 새 메시지가 오면 아래로
+    // 대화는 메신저처럼 아래부터 쌓는다(reverseLayout: 0번 = 가장 최근 말). 처음 열 때도,
+    // 위 요약을 펼치거나 키보드가 떠서 칸이 줄어도 최근 말이 보인다.
     val shown = comments.size + sending.size
+    val list = rememberLazyListState()
+    var detailOpen by remember(e.id) { mutableStateOf(false) }
     var seenCount by remember(e.id) { mutableStateOf(shown) }
     LaunchedEffect(shown) {
-        if (shown > seenCount) list.animateScrollToItem(list.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)
+        if (shown > seenCount) list.animateScrollToItem(0)
         seenCount = shown
     }
 
@@ -120,70 +127,19 @@ fun EventScreen(screen: Screen.Event) {
             Pill("삭제", danger = true) { Repo.deleteEventUndoable(e.id); Nav.goHome(occ.date) }
             Spacer(Modifier.width(6.dp))
         }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(bottom = 12.dp)) {
-            item {
-                Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ColorBar(categoryColor(cat?.color, p.dark), 18.dp, 4.dp)
-                        Text(cat?.name ?: "카테고리 없음", style = T.label)
-                        if (e.isAnniversary) { Icon(Ic.heart, null, tint = p.ink, modifier = Modifier.size(13.dp)); Text("기념일", style = T.label) }
-                    }
-                    Text(e.title, style = T.sans(30.sp, FontWeight.ExtraBold, (-0.02).em).copy(lineHeight = 36.sp))
-                    if (e.startTime == null) {
-                        Column {
-                            Text(if (occ.multiDay) "${Dates.formatDay(occ.date)} – ${Dates.formatDay(occ.endDate)}" else Dates.formatDayLong(occ.date), style = T.sans(18.sp, FontWeight.Bold))
-                            Text(Dates.duration(occ.date, occ.endDate, null, null), style = T.small, color = p.muted)
-                        }
-                    } else {
-                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Column {
-                                Text(Dates.formatDayLong(occ.date), style = T.small, color = p.muted)
-                                Text(e.startTime, style = T.num(26.sp, FontWeight.Bold, (-0.02).em))
-                            }
-                            Box(Modifier.weight(1f).padding(bottom = 15.dp).height(1.5.dp).background(p.ink))
-                            Column(horizontalAlignment = Alignment.End) {
-                                Text(if (occ.multiDay) Dates.formatDayLong(occ.endDate) else Dates.duration(occ.date, occ.endDate, e.startTime, e.endTime), style = T.small, color = p.muted)
-                                Text(e.endTime ?: "", style = T.num(26.sp, FontWeight.Bold, (-0.02).em))
-                            }
-                        }
-                    }
-                }
+        // 일정 요약은 위에 고정하고, 아래 대화만 넘긴다. 누르면 메모·준비물이 펼쳐진다.
+        EventSummary(e, occ, cat?.name, categoryColor(cat?.color, p.dark), expanded = detailOpen, onToggle = { detailOpen = !detailOpen }, nameOf = { s.nameOf(it) })
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true, contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp)) {
+            if (comments.isEmpty() && sending.isEmpty()) item {
+                Text("이 일정에 대해 이야기하거나 준비물 캡처를 올려 보세요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
             }
-            item {
-                val rep = repeatText(e)
-                if (rep != null || e.memo.isNotBlank() || e.checklist.isNotEmpty()) {
-                    Column(Modifier.padding(horizontal = 24.dp, vertical = 10.dp)) {
-                        Divider()
-                        Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (rep != null) DetailRow(Ic.repeat) { Text(rep, style = T.body) }
-                            if (e.memo.isNotBlank()) DetailRow(Ic.note) { Text(e.memo, style = T.body.copy(lineHeight = 22.sp)) }
-                            for (c in e.checklist) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.heightIn(min = 32.dp)) {
-                                    CheckBox(c.done) { Repo.toggleCheck(e.id, c.id) }
-                                    Text(c.text, style = T.body.copy(textDecoration = if (c.done) TextDecoration.LineThrough else null), color = if (c.done) p.muted else p.ink)
-                                    if (c.done && c.doneBy != null) Text(s.nameOf(c.doneBy), style = T.small, color = p.muted)
-                                }
-                            }
-                        }
-                        Divider()
-                    }
-                }
-            }
-            item {
-                Text(
-                    if (comments.isEmpty()) "대화" else "대화 ${comments.size}",
-                    style = T.sans(12.sp, FontWeight.Bold, 0.04.em),
-                    modifier = Modifier.padding(start = 24.dp, top = 14.dp, bottom = 8.dp),
-                )
-                if (comments.isEmpty() && sending.isEmpty()) Text("이 일정에 대해 이야기하거나 준비물 캡처를 올려 보세요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 24.dp))
-            }
-            items(comments, key = { it.id }) { c ->
+            items(sending.asReversed(), key = { it.key }) { job -> SendingBubble(job) }
+            items(comments.asReversed(), key = { it.id }) { c ->
                 Bubble(
                     c, mine = c.authorId == s.userId, name = c.authorName ?: s.nameOf(c.authorId), photo = s.avatarOf(c.authorId),
                     onLong = { picking = c }, onReact = { Repo.toggleReaction(c.id, it) }, onPhoto = { viewing = c.photos to it },
                 )
             }
-            items(sending, key = { it.key }) { job -> SendingBubble(job) }
         }
         // 보내기
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -236,6 +192,78 @@ fun EventScreen(screen: Screen.Event) {
             }
         }
     }
+}
+
+/**
+ * 일정 화면 위에 고정되는 한 줄 바(시안 A): 카테고리 색 막대 · 제목 / 날짜와 시간 · 펼치기.
+ * 누르면 카테고리·반복·메모·준비물이 펼쳐지고(바로 체크), 다시 누르면 접힌다. 길면 그 안에서 넘긴다.
+ */
+@Composable
+private fun EventSummary(
+    e: CalEvent, occ: Occurrence, catName: String?, catColor: Color,
+    expanded: Boolean, onToggle: () -> Unit, nameOf: (String?) -> String,
+) {
+    val p = LocalPalette.current
+    val rep = repeatText(e)
+    val hasDetail = rep != null || e.memo.isNotBlank() || e.checklist.isNotEmpty()
+    val whenText = if (e.startTime == null) {
+        if (occ.multiDay) "${Dates.formatDay(occ.date)} – ${Dates.formatDay(occ.endDate)}" else Dates.formatDay(occ.date)
+    } else if (occ.multiDay) {
+        "${Dates.formatDay(occ.date)} ${e.startTime} – ${Dates.formatDay(occ.endDate)} ${e.endTime ?: ""}"
+    } else {
+        "${Dates.formatDay(occ.date)} · ${e.startTime} – ${e.endTime ?: ""}"
+    }
+    val dur = Dates.duration(occ.date, occ.endDate, e.startTime, e.endTime)
+    Column(Modifier.fillMaxWidth()) {
+        // 한 줄 바: 카테고리 색 막대 · 제목 / 날짜와 시간 · 펼치기
+        Row(
+            Modifier.fillMaxWidth()
+                .then(if (hasDetail) Modifier.clickable(onClickLabel = if (expanded) "접기" else "펼치기", onClick = onToggle) else Modifier)
+                .padding(start = 20.dp, end = 16.dp, top = 2.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ColorBar(catColor, 4.dp, 36.dp)
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (e.isAnniversary) Icon(Ic.heart, "기념일", tint = p.ink, modifier = Modifier.size(13.dp))
+                    Text(
+                        e.title, style = T.sans(16.sp, FontWeight.ExtraBold, (-0.01).em),
+                        maxLines = if (expanded) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(whenText, style = T.sans(13.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (dur.isNotBlank()) Text("  $dur", style = T.small, color = p.muted, maxLines = 1)
+                }
+            }
+            if (hasDetail) {
+                Text(if (expanded) "접기" else "펼치기", style = T.small, color = p.muted)
+                Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(14.dp).rotate(if (expanded) -90f else 90f))
+            }
+        }
+        if (expanded) {
+            Column(
+                Modifier.padding(start = 34.dp, end = 20.dp, bottom = 12.dp).heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ColorBar(catColor, 16.dp, 4.dp)
+                    Text(catName ?: "카테고리 없음", style = T.label)
+                }
+                if (rep != null) DetailRow(Ic.repeat) { Text(rep, style = T.body) }
+                if (e.memo.isNotBlank()) DetailRow(Ic.note) { Text(e.memo, style = T.body.copy(lineHeight = 22.sp)) }
+                for (c in e.checklist) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.heightIn(min = 32.dp)) {
+                        CheckBox(c.done) { Repo.toggleCheck(e.id, c.id) }
+                        Text(c.text, style = T.body.copy(textDecoration = if (c.done) TextDecoration.LineThrough else null), color = if (c.done) p.muted else p.ink)
+                        if (c.done && c.doneBy != null) Text(nameOf(c.doneBy), style = T.small, color = p.muted)
+                    }
+                }
+            }
+        }
+    }
+    Divider()
 }
 
 @Composable
