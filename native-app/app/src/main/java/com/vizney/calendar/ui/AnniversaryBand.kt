@@ -33,12 +33,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vizney.calendar.domain.Anniversary
@@ -94,10 +96,10 @@ fun AnniversaryBand(items: List<Anniversary>, onClick: () -> Unit) {
             modifier = Modifier.weight(1f).clipToBounds(),
             label = "anniversary",
         ) { x ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text(x.label, style = T.sans(14.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Text(Dates.formatDay(x.date), style = T.sans(12.sp), color = p.muted, maxLines = 1)
-                Spacer(Modifier.weight(1f))
+            // D-day 는 늘 오른쪽 끝. 남은 자리는 이름이 먼저 쓰고, 날짜는 다 들어갈 때만 보인다.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                LabelAndDate(x.label, Dates.formatDay(x.date), Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
                 Text(x.ddayLabel, style = T.num(14.sp, FontWeight.ExtraBold), maxLines = 1)
             }
         }
@@ -107,6 +109,33 @@ fun AnniversaryBand(items: List<Anniversary>, onClick: () -> Unit) {
                     Box(Modifier.size(5.dp).clip(CircleShape).background(if (i == cur % count) p.ink else p.faint))
                 }
             }
+        }
+    }
+}
+
+/**
+ * 이름 + 날짜. 이름을 먼저 재서 자리를 다 주고(정말 길 때만 말줄임),
+ * 날짜는 남은 자리에 통째로 들어갈 때만 놓는다(잘린 날짜는 안 보임).
+ */
+@Composable
+private fun LabelAndDate(label: String, date: String, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    Layout(
+        content = {
+            Text(label, style = T.sans(14.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(date, style = T.sans(12.sp), color = p.muted, maxLines = 1, softWrap = false)
+        },
+        modifier = modifier,
+    ) { ms, c ->
+        val gap = 7.dp.roundToPx()
+        val name = ms[0].measure(c.copy(minWidth = 0))
+        val day = ms[1].measure(Constraints())
+        val showDay = name.width + gap + day.width <= c.maxWidth
+        val h = maxOf(name.height, if (showDay) day.height else 0)
+        val w = if (c.hasBoundedWidth) c.maxWidth else name.width + if (showDay) gap + day.width else 0
+        layout(w, h) {
+            name.placeRelative(0, (h - name.height) / 2)
+            if (showDay) day.placeRelative(name.width + gap, (h - day.height) / 2)
         }
     }
 }

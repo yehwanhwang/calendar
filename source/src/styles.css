@@ -3891,6 +3891,24 @@ a.row:active,
   gap: 7px;
 }
 
+/* 이름 + 날짜: 자리가 모자라면 날짜가 다음 줄로 넘어가 안 보이고, 이름은 정말 길 때만 말줄임 */
+.ticker-item .tw {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  column-gap: 7px;
+}
+
+.ticker-item .tw > span {
+  line-height: 38px;
+  max-width: 100%;
+}
+
 .ticker-item .w {
   color: var(--label2);
   font-size: 12px;

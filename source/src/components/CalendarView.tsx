@@ -477,14 +477,18 @@ function AnniversaryTicker({ items, onOpen }: { items: AnniversaryInfo[]; onOpen
       <span className="ticker-window">
         {prev && (
           <span key={`out-${s.n}`} className="ticker-item out">
-            <span className="t">{text(prev)}</span>
-            <span className="w">{formatDay(prev.date)}</span>
+            <span className="tw">
+              <span className="t">{text(prev)}</span>
+              <span className="w">{formatDay(prev.date)}</span>
+            </span>
             <span className="d">{ddayLabel(prev.dday)}</span>
           </span>
         )}
         <span key={`in-${s.n}`} className={`ticker-item ${s.n > 0 ? 'in' : ''}`}>
-          <span className="t">{text(cur)}</span>
-          <span className="w">{formatDay(cur.date)}</span>
+          <span className="tw">
+            <span className="t">{text(cur)}</span>
+            <span className="w">{formatDay(cur.date)}</span>
+          </span>
           <span className="d">{ddayLabel(cur.dday)}</span>
         </span>
       </span>
