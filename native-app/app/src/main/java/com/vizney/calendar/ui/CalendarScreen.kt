@@ -41,6 +41,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -117,7 +121,7 @@ private fun weeksOf(m: YearMonth): Int {
     return (lead + m.lengthOfMonth() + 6) / 7
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CalendarScreen() {
     val p = LocalPalette.current
@@ -184,6 +188,9 @@ fun CalendarScreen() {
     }
 
     BackHandler(enabled = Nav.sheetOpen && Nav.stack.isEmpty() && copying == null && !Nav.marking) { Nav.sheetOpen = false }
+    // 펼친 시트에서 할 일을 쓰는 동안(키보드가 떠 있을 때)은 달력을 잠깐 빼고 시트가 키보드 위를 다 쓴다.
+    // 화면을 키보드 위까지 줄이는 것은 AppRoot 의 Home(imePadding).
+    val typing = WindowInsets.isImeVisible && Nav.sheetOpen && copying == null && !Nav.marking
     BackHandler(enabled = Nav.marking && Nav.stack.isEmpty()) { Nav.endMarking() }
     BackHandler(enabled = copying != null && Nav.stack.isEmpty()) { Nav.endCopy() }
 
@@ -232,7 +239,7 @@ fun CalendarScreen() {
             AnniversaryBand(anniversaries) { Nav.push(Screen.Anniversaries) }
         }
         // 요일
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        if (!typing) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Dates.WEEKDAYS.forEachIndexed { i, w ->
                 Text(w, style = T.sans(11.sp, FontWeight.Bold), color = if (i == 0) p.red else p.muted, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
@@ -242,12 +249,15 @@ fun CalendarScreen() {
             // 접힌 시트는 한 줄, 펼치면 아래 절반 남짓
             val sheetH by animateDpAsState(if (Nav.sheetOpen) (full * 0.56f) else SHEET_PEEK, tween(240), label = "sheet")
             Column(Modifier.fillMaxSize()) {
-                HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1) { page ->
+                if (!typing) HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1) { page ->
                     MonthGrid(monthOf(page), calEvents, todoLists, s, today, marks, ::openDay, ::longDay)
                 }
                 if (Nav.marking) MarkBar(month, myMarks?.days.orEmpty()) else
                 if (copying != null) CopyBar(copying) else
-                DaySheet(Nav.selected, today, calEvents, todoLists, s, marks, Modifier.fillMaxWidth().height(sheetH))
+                DaySheet(
+                    Nav.selected, today, calEvents, todoLists, s, marks,
+                    if (typing) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(sheetH),
+                )
             }
         }
     }
@@ -567,6 +577,7 @@ private fun CopyBar(src: CalEvent) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, todoLists: List<CalEvent>, s: Snapshot, marks: MarkInput, modifier: Modifier) {
     val p = LocalPalette.current
@@ -588,6 +599,16 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
     val holiday = Holidays.name(date)
     val commentsBy = remember(s.comments) { s.comments.values.groupingBy { it.eventId }.eachCount() }
     var adding by remember(date) { mutableStateOf("") }
+    // '할 일 추가' 칸을 누르면 키보드가 다 올라온 뒤 맨 아래(그 칸)까지 내리고, 하나 넣을 때마다 다시 내린다
+    val listState = rememberLazyListState()
+    var addFocused by remember { mutableStateOf(false) }
+    val imeOpen = WindowInsets.isImeVisible
+    LaunchedEffect(addFocused, imeOpen, todoItems.size) {
+        if (!addFocused || !imeOpen) return@LaunchedEffect
+        kotlinx.coroutines.delay(300)
+        val last = listState.layoutInfo.totalItemsCount - 1
+        if (last >= 0) listState.animateScrollToItem(last)
+    }
     var drag by remember { mutableStateOf(0f) }
     val open = Nav.sheetOpen
     val summary = when {
@@ -637,7 +658,7 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
                 IconBtn(Ic.plus, "이 날 일정 추가", size = 20.dp) { Nav.push(Screen.Editor(date = date)) }
             }
         }
-        if (open) LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 16.dp)) {
+        if (open) LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 16.dp)) {
         if (occs.isEmpty()) {
             item {
                 Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -697,7 +718,7 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
                 cursorBrush = SolidColor(p.ink),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (adding.isNotBlank()) { Repo.addTodo(date, adding.trim()); adding = "" } }),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 12.dp).onFocusChanged { addFocused = it.isFocused },
                 decorationBox = { inner ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Ic.plus, null, tint = p.muted, modifier = Modifier.size(18.dp))
