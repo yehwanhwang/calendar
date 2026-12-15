@@ -30,6 +30,8 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const firstLoad = useRef(true);
+  const [detailOpen, setDetailOpen] = useState(false);
+  useBackClose(detailOpen, () => setDetailOpen(false));
 
   useEffect(() => {
     let alive = true;
@@ -53,6 +55,11 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
     }
     endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
   }, [comments.length, uploading !== null]);
+
+  // 위 요약을 펼치거나 접어 대화 칸 높이가 바뀌어도 최근 말이 보이게
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: 'end' });
+  }, [detailOpen]);
 
   // 입력창이 글에 맞춰 늘어나게
   useEffect(() => {
@@ -192,6 +199,10 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   };
 
   const doneCount = event.checklist.filter((c) => c.done).length;
+  const hasDetail = !!repeatText || !!event.memo || event.checklist.length > 0;
+  const whenLine = multi
+    ? `${formatDay(occ.date, withYear)}${event.startTime ? ` ${formatTime(event.startTime)}` : ''} – ${formatDay(occ.endDate, withYear)}${event.endTime ? ` ${formatTime(event.endTime)}` : ''}`
+    : `${formatDay(occ.date, withYear)} · ${event.startTime ? `${formatTime(event.startTime)} – ${formatTime(event.endTime)}` : '하루 종일'}`;
 
   return (
     <div className="screen detail">
@@ -213,61 +224,62 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
         }
       />
 
-      <div className="detail-scroll">
-        <section className="detail-head">
-          <h1>
+      {/* 일정 요약은 위에 고정하고 아래 대화만 넘긴다. 누르면 메모·준비물이 펼쳐진다. */}
+      <section className={`room-sum ${detailOpen ? 'open' : ''}`}>
+        <button type="button" className="room-sum-head" disabled={!hasDetail} aria-expanded={hasDetail ? detailOpen : undefined} onClick={() => setDetailOpen((v) => !v)}>
+          <span className="room-cat">
+            <Dot color={cat.color} small />
+            {cat.name}
+          </span>
+          <span className="room-title">
             {isTodo ? `${formatDay(occ.date)} ${cat.name}` : event.title}
             {years > 0 && <span className="anniv-chip">{years}주년</span>}
-          </h1>
-          {!isTodo &&
-            (multi ? (
-              <p className="when">
-                {`${formatDay(occ.date, withYear)}${event.startTime ? ` ${formatTime(event.startTime)}` : ''}부터`}
-                <br />
-                {`${formatDay(occ.endDate, withYear)}${event.endTime ? ` ${formatTime(event.endTime)}` : ''}까지`}
-              </p>
-            ) : (
-              <p className="when">
-                {formatDay(occ.date, withYear)}
-                <br />
-                {event.startTime ? `${formatTime(event.startTime)} – ${formatTime(event.endTime)}` : '하루 종일'}
-              </p>
-            ))}
-          {repeatText && <p>{repeatText}</p>}
-        </section>
-
-        <div className="d-row">
-          <span className="k">카테고리</span>
-          <Dot color={cat.color} small />
-          <span>{cat.name}</span>
-        </div>
-        {event.memo && <div className="d-memo">{event.memo}</div>}
-
-        {event.checklist.length > 0 && (
-          <>
-            <p className="d-section-title">
-              {isTodo ? '할 일' : '준비물'} {doneCount}/{event.checklist.length}
-            </p>
-            <div className={`d-checks c-${cat.color}`}>
-              {event.checklist.map((c) => (
-                <div key={c.id} className={`todo-item ${c.done ? 'done' : ''}`}>
-                  {canCheck ? (
-                    <button type="button" role="checkbox" aria-checked={c.done} aria-label={c.text} className={`circle-check ${c.done ? 'on' : ''}`} onClick={() => toggleCheck(c.id)}>
-                      {c.done && <Icon name="check" size={13} weight={2.6} />}
-                    </button>
-                  ) : (
-                    <span className={`circle-check ${c.done ? 'on' : ''}`} role="img" aria-label={c.done ? '했어요' : '아직'}>
-                      {c.done && <Icon name="check" size={13} weight={2.6} />}
-                    </span>
-                  )}
-                  <span className="txt">{c.text}</span>
-                  {c.done && c.doneBy && c.doneBy !== user?.id && <span className="by">{nameOf(c.doneBy)}</span>}
-                </div>
-              ))}
-            </div>
-          </>
+          </span>
+          {!isTodo && <span className="room-when">{whenLine}</span>}
+          {hasDetail && !detailOpen && (
+            <span className="room-chips">
+              {repeatText && <span className="room-chip">{repeatText}</span>}
+              {event.memo && <span className="room-chip">메모</span>}
+              {event.checklist.length > 0 && (
+                <span className="room-chip">
+                  {isTodo ? '할 일' : '준비물'} <b>{doneCount}/{event.checklist.length}</b>
+                </span>
+              )}
+              <span className="room-more-label">자세히</span>
+            </span>
+          )}
+        </button>
+        {detailOpen && (
+          <div className="room-more">
+            {repeatText && <div className="d-memo">{repeatText}</div>}
+            {event.memo && <div className="d-memo">{event.memo}</div>}
+            {event.checklist.length > 0 && (
+              <div className={`d-checks c-${cat.color}`}>
+                {event.checklist.map((c) => (
+                  <div key={c.id} className={`todo-item ${c.done ? 'done' : ''}`}>
+                    {canCheck ? (
+                      <button type="button" role="checkbox" aria-checked={c.done} aria-label={c.text} className={`circle-check ${c.done ? 'on' : ''}`} onClick={() => toggleCheck(c.id)}>
+                        {c.done && <Icon name="check" size={13} weight={2.6} />}
+                      </button>
+                    ) : (
+                      <span className={`circle-check ${c.done ? 'on' : ''}`} role="img" aria-label={c.done ? '했어요' : '아직'}>
+                        {c.done && <Icon name="check" size={13} weight={2.6} />}
+                      </span>
+                    )}
+                    <span className="txt">{c.text}</span>
+                    {c.done && c.doneBy && c.doneBy !== user?.id && <span className="by">{nameOf(c.doneBy)}</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+            <button type="button" className="room-fold" onClick={() => setDetailOpen(false)}>
+              접기
+            </button>
+          </div>
         )}
+      </section>
 
+      <div className="detail-scroll">
         {!isTodo && SHOW_PHOTOS && (
           <>
             <p className="d-section-title">사진·동영상</p>
@@ -277,8 +289,6 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
             </div>
           </>
         )}
-
-        <p className="d-section-title">대화</p>
         {comments.length === 0 && !uploading && <p className="hint pad-x">첫 마디를 남기거나 준비물 캡처를 올려 보세요.</p>}
         <ul className="bubbles">
           {comments.map((c, i) => {

@@ -65,7 +65,7 @@ await clickText('.days-pick button', '월');
 await clickText('.days-pick button', '수');
 await clickText('.ed-bar button', '저장');
 await wait(500);
-check('매주 여러 요일 반복', (await text()).includes('반복') && /매주 .*월.*수/.test(await text()), (await page.$eval('.detail-head', (e) => e.innerText)).replace(/\n/g, ' / '));
+check('매주 여러 요일 반복', (await text()).includes('반복') && /매주 .*월.*수/.test(await text()), (await page.$eval('.room-sum', (e) => e.innerText)).replace(/\n/g, ' / '));
 await go('/?d=2026-12-10');
 check('날짜를 받아 열면 그날 목록이 펼쳐짐', !!(await page.$('.day-sheet.open')));
 await page.keyboard.press('Escape'); // 접으면 달력에 막대
