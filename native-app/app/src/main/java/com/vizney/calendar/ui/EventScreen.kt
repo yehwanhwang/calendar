@@ -195,8 +195,8 @@ fun EventScreen(screen: Screen.Event) {
 }
 
 /**
- * 일정 화면 위에 고정되는 요약: 카테고리 · 제목 · 날짜와 시간, 메모·준비물 칩.
- * 누르면 반복·메모·준비물이 펼쳐지고(바로 체크), 다시 누르면 접힌다. 길면 그 안에서 넘긴다.
+ * 일정 화면 위에 고정되는 한 줄 바(시안 A): 카테고리 색 막대 · 제목 / 날짜와 시간 · 펼치기.
+ * 누르면 카테고리·반복·메모·준비물이 펼쳐지고(바로 체크), 다시 누르면 접힌다. 길면 그 안에서 넘긴다.
  */
 @Composable
 private fun EventSummary(
@@ -214,43 +214,43 @@ private fun EventSummary(
         "${Dates.formatDay(occ.date)} · ${e.startTime} – ${e.endTime ?: ""}"
     }
     val dur = Dates.duration(occ.date, occ.endDate, e.startTime, e.endTime)
-    Column(
-        Modifier.fillMaxWidth()
-            .then(if (hasDetail) Modifier.clickable(onClickLabel = if (expanded) "접기" else "자세히 보기", onClick = onToggle) else Modifier)
-            .padding(start = 24.dp, end = 20.dp, top = 2.dp, bottom = 12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ColorBar(catColor, 16.dp, 4.dp)
-            Text(catName ?: "카테고리 없음", style = T.label)
-            if (e.isAnniversary) { Icon(Ic.heart, null, tint = p.ink, modifier = Modifier.size(12.dp)); Text("기념일", style = T.label) }
-        }
-        Text(
-            e.title, style = T.sans(22.sp, FontWeight.ExtraBold, (-0.02).em).copy(lineHeight = 28.sp),
-            maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(whenText, style = T.sans(13.sp, FontWeight.Bold))
-            if (dur.isNotBlank()) Text("  $dur", style = T.small, color = p.muted)
-        }
-        if (hasDetail && !expanded) {
-            Row(Modifier.fillMaxWidth().padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (rep != null) SummaryChip { Icon(Ic.repeat, null, tint = p.ink, modifier = Modifier.size(13.dp)); Text(rep, style = T.small, maxLines = 1) }
-                if (e.memo.isNotBlank()) SummaryChip { Icon(Ic.note, null, tint = p.ink, modifier = Modifier.size(13.dp)); Text("메모", style = T.small) }
-                if (e.checklist.isNotEmpty()) SummaryChip {
-                    Text("준비물", style = T.small)
-                    Text("${e.checklist.count { it.done }}/${e.checklist.size}", style = T.sans(12.sp, FontWeight.Bold))
+    Column(Modifier.fillMaxWidth()) {
+        // 한 줄 바: 카테고리 색 막대 · 제목 / 날짜와 시간 · 펼치기
+        Row(
+            Modifier.fillMaxWidth()
+                .then(if (hasDetail) Modifier.clickable(onClickLabel = if (expanded) "접기" else "펼치기", onClick = onToggle) else Modifier)
+                .padding(start = 20.dp, end = 16.dp, top = 2.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            ColorBar(catColor, 4.dp, 36.dp)
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    if (e.isAnniversary) Icon(Ic.heart, "기념일", tint = p.ink, modifier = Modifier.size(13.dp))
+                    Text(
+                        e.title, style = T.sans(16.sp, FontWeight.ExtraBold, (-0.01).em),
+                        maxLines = if (expanded) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Spacer(Modifier.weight(1f))
-                Text("자세히", style = T.small, color = p.muted)
-                Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(14.dp).rotate(90f))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(whenText, style = T.sans(13.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (dur.isNotBlank()) Text("  $dur", style = T.small, color = p.muted, maxLines = 1)
+                }
+            }
+            if (hasDetail) {
+                Text(if (expanded) "접기" else "펼치기", style = T.small, color = p.muted)
+                Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(14.dp).rotate(if (expanded) -90f else 90f))
             }
         }
         if (expanded) {
             Column(
-                Modifier.padding(top = 10.dp).heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                Modifier.padding(start = 34.dp, end = 20.dp, bottom = 12.dp).heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ColorBar(catColor, 16.dp, 4.dp)
+                    Text(catName ?: "카테고리 없음", style = T.label)
+                }
                 if (rep != null) DetailRow(Ic.repeat) { Text(rep, style = T.body) }
                 if (e.memo.isNotBlank()) DetailRow(Ic.note) { Text(e.memo, style = T.body.copy(lineHeight = 22.sp)) }
                 for (c in e.checklist) {
@@ -261,22 +261,9 @@ private fun EventSummary(
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                Text("접기", style = T.small, color = p.muted)
-                Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(14.dp).rotate(-90f))
-            }
         }
     }
     Divider()
-}
-
-@Composable
-private fun SummaryChip(content: @Composable () -> Unit) {
-    val p = LocalPalette.current
-    Row(
-        Modifier.clip(RoundedCornerShape(999.dp)).border(1.dp, p.line, RoundedCornerShape(999.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) { content() }
 }
 
 @Composable

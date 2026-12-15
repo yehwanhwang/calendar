@@ -198,7 +198,6 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
     return Array.from(map.values());
   };
 
-  const doneCount = event.checklist.filter((c) => c.done).length;
   const hasDetail = !!repeatText || !!event.memo || event.checklist.length > 0;
   const whenLine = multi
     ? `${formatDay(occ.date, withYear)}${event.startTime ? ` ${formatTime(event.startTime)}` : ''} – ${formatDay(occ.endDate, withYear)}${event.endTime ? ` ${formatTime(event.endTime)}` : ''}`
@@ -227,30 +226,23 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
       {/* 일정 요약은 위에 고정하고 아래 대화만 넘긴다. 누르면 메모·준비물이 펼쳐진다. */}
       <section className={`room-sum ${detailOpen ? 'open' : ''}`}>
         <button type="button" className="room-sum-head" disabled={!hasDetail} aria-expanded={hasDetail ? detailOpen : undefined} onClick={() => setDetailOpen((v) => !v)}>
-          <span className="room-cat">
-            <Dot color={cat.color} small />
-            {cat.name}
-          </span>
-          <span className="room-title">
-            {isTodo ? `${formatDay(occ.date)} ${cat.name}` : event.title}
-            {years > 0 && <span className="anniv-chip">{years}주년</span>}
-          </span>
-          {!isTodo && <span className="room-when">{whenLine}</span>}
-          {hasDetail && !detailOpen && (
-            <span className="room-chips">
-              {repeatText && <span className="room-chip">{repeatText}</span>}
-              {event.memo && <span className="room-chip">메모</span>}
-              {event.checklist.length > 0 && (
-                <span className="room-chip">
-                  {isTodo ? '할 일' : '준비물'} <b>{doneCount}/{event.checklist.length}</b>
-                </span>
-              )}
-              <span className="room-more-label">자세히</span>
+          <span className={`room-bar c-${cat.color}`} />
+          <span className="room-text">
+            <span className="room-title">
+              {isTodo ? `${formatDay(occ.date)} ${cat.name}` : event.title}
+              {years > 0 && <span className="anniv-chip">{years}주년</span>}
             </span>
-          )}
+            {!isTodo && <span className="room-when">{whenLine}</span>}
+          </span>
+          {hasDetail && <span className="room-more-label">{detailOpen ? '접기' : '펼치기'}</span>}
         </button>
         {detailOpen && (
           <div className="room-more">
+            <div className="d-row">
+              <span className="k">카테고리</span>
+              <Dot color={cat.color} small />
+              <span>{cat.name}</span>
+            </div>
             {repeatText && <div className="d-memo">{repeatText}</div>}
             {event.memo && <div className="d-memo">{event.memo}</div>}
             {event.checklist.length > 0 && (
@@ -272,9 +264,6 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
                 ))}
               </div>
             )}
-            <button type="button" className="room-fold" onClick={() => setDetailOpen(false)}>
-              접기
-            </button>
           </div>
         )}
       </section>
