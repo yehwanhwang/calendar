@@ -93,7 +93,6 @@ fun EventScreen(screen: Screen.Event) {
     val occ = remember(e, screen.date) { Recurrence.at(e, screen.date) }
     val cat = s.categories[e.categoryId]
     val comments = remember(s.comments, e.id) { s.comments.values.filter { it.eventId == e.id }.sortedBy { it.createdAt } }
-    val list = rememberLazyListState()
     var draft by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf<Comment?>(null) }
     var viewing by remember { mutableStateOf<Pair<List<DiaryPhoto>, Int>?>(null) }
@@ -104,8 +103,10 @@ fun EventScreen(screen: Screen.Event) {
     val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ChatUploads.MAX)) { uris ->
         ChatUploads.send(context, e.id, uris)
     }
-    // 처음 열 때는 일정 내용부터 보이고, 새 메시지가 오면 아래로
+    // 대화가 있으면 처음부터 맨 아래(최근 말)에서 연다. 일정 내용은 위로 올리면 보인다.
+    // 앞의 세 줄(일정 정보·자세히·'대화' 제목) 뒤에 말과 올리는 중인 사진이 온다.
     val shown = comments.size + sending.size
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = if (shown > 0) 2 + shown else 0)
     var seenCount by remember(e.id) { mutableStateOf(shown) }
     LaunchedEffect(shown) {
         if (shown > seenCount) list.animateScrollToItem(list.layoutInfo.totalItemsCount.coerceAtLeast(1) - 1)

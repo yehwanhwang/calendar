@@ -42,10 +42,13 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
     };
   }, [id, repo, versions.comments, versions.reactions, showToast]);
 
-  // 처음 열 때는 위(일정 정보)부터, 새 말이 오면 아래로
+  // 대화가 있으면 처음 불러왔을 때 바로 맨 아래(최근 말)로, 그 뒤 새 말이 오면 부드럽게 아래로.
+  // 일정 정보는 위로 올리면 보인다.
   useEffect(() => {
     if (firstLoad.current) {
+      if (comments.length === 0) return;
       firstLoad.current = false;
+      endRef.current?.scrollIntoView({ block: 'end' });
       return;
     }
     endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
