@@ -28,6 +28,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -197,11 +201,15 @@ private fun Main() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Home() {
     val data by Repo.data.collectAsState()
     val unseen = data?.unseenActivity ?: 0
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    // 키보드가 올라오면(달력 시트의 할 일 입력) 화면을 키보드 위까지로 줄이고 아래 탭 줄은 숨긴다.
+    // enableEdgeToEdge 라 adjustResize 만으로는 줄지 않는다.
+    val keyboard = WindowInsets.isImeVisible
+    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
         Box(Modifier.weight(1f)) {
             when (Nav.tab) {
                 Tab.Calendar -> CalendarScreen()
@@ -210,7 +218,7 @@ private fun Home() {
                 Tab.Memo -> MemoScreen()
             }
         }
-        if (Nav.copyFrom == null || Nav.tab != Tab.Calendar) BottomNav(unseen)
+        if (!keyboard && (Nav.copyFrom == null || Nav.tab != Tab.Calendar)) BottomNav(unseen)
     }
 }
 
