@@ -579,7 +579,6 @@ private fun CopyBar(src: CalEvent) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 /**
  * 오늘 원 안 숫자 자리(2026-12-16, 사용자: "오늘 날짜 원이 미묘하게 가운데가 아니야").
  * 출근 밑줄이 원 안에 들어가면 숫자+밑줄 묶음이 원 가운데에 오도록 둘 다 이만큼 올린다(원 위·아래 여백이 같아짐).
@@ -590,6 +589,7 @@ private val TODAY_LINE_LIFT = 2.dp
 /** Inter Tight 의 '1' 은 왼쪽 깃발 때문에 글자 무게가 오른쪽으로 쏠려 보인다. 1로 시작하는 날짜(1, 10~19)만 살짝 왼쪽으로 */
 private fun numNudgeX(day: Int) = if (day == 1 || day in 10..19) (-0.5).dp else 0.dp
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, todoLists: List<CalEvent>, s: Snapshot, marks: MarkInput, modifier: Modifier) {
     val p = LocalPalette.current
