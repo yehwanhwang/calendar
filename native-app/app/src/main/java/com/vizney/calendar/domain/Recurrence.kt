@@ -98,6 +98,8 @@ data class Anniversary(
     val days: Int = 0,
     /** '사귄 날 100일', '결혼기념일 3주년', '예빵 생일' */
     val label: String = event.title,
+    /** 매년 돌아오는 기념일이 아닌 하트 일정(알림·제안 없음) */
+    val star: Boolean = false,
 ) {
     val ddayLabel get() = if (dday == 0L) "D-day" else "D-$dday"
     val title get() = label
@@ -169,6 +171,42 @@ object Anniversaries {
         }
         return out.sortedWith(compareBy<Anniversary> { it.dday }.thenBy { it.label })
     }
+
+    /** 하트를 켠 일정인가 (제목 옆 하트 하나로 통일: 달력 위 띠에 D-day 로 보인다) */
+    fun isHearted(e: CalEvent) = e.isAnniversary || e.starred
+
+    private val WEDDING = Regex("""결혼\s*기념""")
+    private val BIRTHDAY = Regex("""생일|생신""")
+
+    /** 제목으로 기념일 종류를 짐작한다(설정 칩을 없애서). 이미 정해 둔 종류가 있으면 그대로 */
+    fun guessKind(e: CalEvent): String = e.annKind ?: when {
+        WEDDING.containsMatchIn(e.title) -> "wedding"
+        BIRTHDAY.containsMatchIn(e.title) -> "birthday"
+        else -> "other"
+    }
+
+    /**
+     * 하트를 켜고 끈 결과(웹 applyHeart 와 같다). 설정은 하트 하나뿐이고 나머지는 일정을 읽어 정한다:
+     * 매년(음력 매년) 돌아오는 하트 일정 = 기념일(N주년, 2주 전·당일 알림), 그 밖의 하트 일정 = 기다리는 날(D-day 만, 알림 없음).
+     */
+    fun applyHeart(e: CalEvent, on: Boolean): CalEvent = when {
+        !on -> e.copy(isAnniversary = false, starred = false)
+        e.repeat == "yearly" || e.repeat == "lunar_yearly" -> e.copy(isAnniversary = true, starred = false, annKind = guessKind(e))
+        else -> e.copy(isAnniversary = false, starred = true)
+    }
+
+    /** 하트 켠 일정 중 기념일(매년)이 아닌 것: 다가오는 회차 하나씩, 여러 날 일정은 끝날 때까지 D-day. 알림 없음 (웹 upcomingStarred 와 같다) */
+    fun starred(events: Collection<CalEvent>, today: String, withinDays: Long = 366): List<Anniversary> =
+        events.filter { it.starred && !it.isAnniversary }.mapNotNull { e ->
+            Recurrence.next(e, today, withinDays)?.let { o ->
+                val dday = maxOf(0L, Dates.diffDays(o.date, today))
+                if (dday <= withinDays) Anniversary(e, o.date, dday, 0, 0, e.title, star = true) else null
+            }
+        }
+
+    /** 달력 위 띠·목록: 하트 켠 일정(기념일 + 기다리는 날)을 가까운 순으로 */
+    fun upcomingDays(events: Collection<CalEvent>, today: String, withinDays: Long = 366): List<Anniversary> =
+        (upcoming(events, today, withinDays) + starred(events, today, withinDays)).sortedWith(compareBy<Anniversary> { it.dday }.thenBy { it.label })
 }
 
 /** 한 주에 놓인 막대 */
