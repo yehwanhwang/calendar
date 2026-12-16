@@ -3624,11 +3624,20 @@ a.row:active,
 .ed-auto:active {
   opacity: 0.7;
 }
-.dday-pick {
-  padding: 0 0 2px;
+.ed-heart {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  color: var(--label3);
 }
-.dday-pick .chip {
-  gap: 5px;
+.ed-heart.on {
+  color: var(--label);
+}
+.ed-heart:active {
+  opacity: 0.7;
 }
 .ed-auto-note {
   margin: 8px 0 0;

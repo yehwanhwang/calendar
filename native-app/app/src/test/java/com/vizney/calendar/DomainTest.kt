@@ -108,4 +108,18 @@ class DomainTest {
         assertEquals(0, Anniversaries.starred(listOf(trip), "2027-01-27").size)
         assertEquals(1, Anniversaries.upcomingDays(listOf(bday.copy(starred = true)), "2026-12-16").size)
     }
+    @Test fun oneHeart() {
+        val trip = Anniversaries.applyHeart(ev("가족여행 무주", "2027-01-24"), true)
+        assertEquals(listOf(false, true), listOf(trip.isAnniversary, trip.starred))
+        val wed = Anniversaries.applyHeart(ev("결혼 기념일", "2022-09-20", repeat = "yearly"), true)
+        assertEquals(listOf(true, false), listOf(wed.isAnniversary, wed.starred))
+        assertEquals("wedding", wed.annKind)
+        assertEquals("birthday", Anniversaries.applyHeart(ev("엄마 생신", "2026-03-01", repeat = "lunar_yearly"), true).annKind)
+        assertEquals("other", Anniversaries.applyHeart(ev("처음 만난 날", "2020-05-05", repeat = "yearly"), true).annKind)
+        // 정해 둔 종류는 그대로, 반복을 빼면 기다리는 날로, 끄면 둘 다 꺼진다
+        assertEquals("dating", Anniversaries.applyHeart(wed.copy(title = "우리 날", annKind = "dating"), true).annKind)
+        assertEquals(true, Anniversaries.applyHeart(wed.copy(repeat = "none"), true).starred)
+        assertEquals(false, Anniversaries.isHearted(Anniversaries.applyHeart(wed, false)))
+        assertEquals(true, Anniversaries.isHearted(trip) && Anniversaries.isHearted(wed))
+    }
 }

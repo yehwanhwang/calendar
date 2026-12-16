@@ -793,8 +793,7 @@ private fun OccRow(o: Occurrence, date: String, s: Snapshot, comments: Int) {
             Text(e.title, style = T.bodyBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (sub.isNotEmpty()) Text(sub, style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (e.isAnniversary) Icon(Ic.heart, "기념일", tint = p.ink, modifier = Modifier.size(14.dp))
-        else if (e.starred) Icon(Ic.star, "기다리는 일정", tint = p.ink, modifier = Modifier.size(14.dp))
+        if (Anniversaries.isHearted(e)) Icon(Ic.heart, "D-day 로 보는 일정", tint = p.ink, modifier = Modifier.size(14.dp))
     }
 }
 

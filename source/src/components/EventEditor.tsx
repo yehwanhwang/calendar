@@ -8,6 +8,7 @@ import { Dot, Icon, Switch } from './ui';
 import { useBackClose } from '../lib/backstack';
 import { CaptureSheet } from './CaptureSheet';
 import type { EventDraft } from '../lib/ai';
+import { applyHeart, isHearted } from '../lib/anniversary';
 
 /** 칸 어디를 눌러도 날짜·시간 고르는 창이 뜨게 (지원하는 브라우저에서) */
 function openPicker(e: { currentTarget: HTMLInputElement }) {
@@ -248,20 +249,9 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
     set({ lunarMonth: month, lunarDay: day, lunarLeap: leap, startDate: solar, endDate: addDays(solar, span) });
   };
 
-  // D-day: 안 함 / 기다리는 날(★, 알림 없음) / 기념일(♥). 기념일은 보통 매년 돌아와서 반복이 없으면 매년으로, 다시 바꾸면 되돌린다
-  const dday: 'none' | 'star' | 'ann' = draft.isAnniversary ? 'ann' : draft.starred ? 'star' : 'none';
-  const autoYearly = useRef(false);
-  const setDday = (k: 'none' | 'star' | 'ann') => {
-    if (k === dday) return;
-    if (k === 'ann') {
-      autoYearly.current = draft.repeat === 'none';
-      set({ isAnniversary: true, starred: false, repeat: draft.repeat === 'none' ? 'yearly' : draft.repeat });
-    } else {
-      const back = autoYearly.current && draft.repeat === 'yearly';
-      autoYearly.current = false;
-      set({ isAnniversary: false, starred: k === 'star', ...(back ? { repeat: 'none' as Repeat } : {}) });
-    }
-  };
+  // 하트: 제목 옆 하나로 통일. 켜면 달력 위 띠에 D-day (매년 돌아오면 기념일 알림도, lib/anniversary 의 applyHeart)
+  const hearted = isHearted(draft);
+  const yearly = draft.repeat === 'yearly' || draft.repeat === 'lunar_yearly';
 
   const setItem = (i: number, p: Partial<ChecklistItem>) => {
     const list = draft.checklist.slice();
@@ -316,14 +306,20 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
     }
     setBusy(true);
     try {
-      const clean: CalEvent = withLunar({
-        ...draft,
-        title,
-        checklist: items,
-        repeatDays: draft.repeat === 'weekly' ? draft.repeatDays : [],
-        lunarMonth: draft.repeat === 'lunar_yearly' ? draft.lunarMonth : null,
-        lunarDay: draft.repeat === 'lunar_yearly' ? draft.lunarDay : null,
-      });
+      // 하트는 저장할 때 한 번 더 맞춘다(하트를 켠 뒤 반복·제목을 바꿨을 수 있다)
+      const clean: CalEvent = withLunar(
+        applyHeart(
+          {
+            ...draft,
+            title,
+            checklist: items,
+            repeatDays: draft.repeat === 'weekly' ? draft.repeatDays : [],
+            lunarMonth: draft.repeat === 'lunar_yearly' ? draft.lunarMonth : null,
+            lunarDay: draft.repeat === 'lunar_yearly' ? draft.lunarDay : null,
+          },
+          hearted,
+        ),
+      );
       const saved = await saveEvent(clean, isNew);
       if (isNew) finishNew(saved.startDate);
       else back(`/event/${saved.id}`);
@@ -401,7 +397,18 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
                   <Icon name="sparkle" size={20} />
                 </button>
               )}
+              <button
+                type="button"
+                className={`ed-heart ${hearted ? 'on' : ''}`}
+                aria-label="달력 위에 D-day 로 보기"
+                aria-pressed={hearted}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => set(applyHeart(draft, !hearted))}
+              >
+                <Icon name="heart" size={26} filled={hearted} />
+              </button>
             </div>
+            {hearted && <p className="ed-auto-note">{yearly ? '달력 위에 D-day 로 보여요. 매년 2주 전과 당일에 알려 드려요.' : '달력 위에 D-day 로 보여요.'}</p>}
             {aiNote && <p className="ed-auto-note">{aiNote}</p>}
             {titleFocus && suggestions.length > 0 && (
               <div className="suggest" role="listbox" aria-label="지난 일정 제목">
@@ -526,32 +533,6 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
               </div>
             )}
 
-            {/* D-day: 기다리는 날(★)과 기념일(♥)을 한 줄에서 고른다. 달력 위 띠에 남은 날이 보인다 */}
-            <div className="ed-row">
-              <span className="ed-ic" aria-hidden="true">
-                <Icon name="star" size={22} />
-              </span>
-              <span className="ed-k">
-                D-day
-                <small>{draft.isAnniversary ? '기념일은 2주 전과 당일에 알림이 와요' : '달력 위에 남은 날이 보여요'}</small>
-              </span>
-            </div>
-            <div className="ed-sub">
-              <div className="chips dday-pick" role="radiogroup" aria-label="D-day">
-                {(
-                  [
-                    ['none', null, '안 함'],
-                    ['star', 'star', '기다리는 날'],
-                    ['ann', 'heart', '기념일'],
-                  ] as const
-                ).map(([k, icon, label]) => (
-                  <button key={k} type="button" role="radio" aria-checked={dday === k} className={`chip ${dday === k ? 'on' : ''}`} onClick={() => setDday(k)}>
-                    {icon && <Icon name={icon} size={13} filled />}
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
           </>
         )}
 

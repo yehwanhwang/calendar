@@ -3,7 +3,7 @@ import { useBackClose } from '../lib/backstack';
 import { go, useStore } from '../store';
 import { expandAll, onDay } from '../lib/recurrence';
 import { layoutWeek } from '../lib/layout';
-import { ddayLabel, upcomingDays, yearsAt, type AnniversaryInfo } from '../lib/anniversary';
+import { ddayLabel, isHearted, upcomingDays, yearsAt, type AnniversaryInfo } from '../lib/anniversary';
 import { WEEKDAYS, addDays, addMonths, daysInMonth, formatDay, formatTime, parts, todayKST, weekday, ymd } from '../lib/dates';
 import type { CalEvent, Occurrence } from '../lib/types';
 import { REPEAT_LABEL } from '../lib/types';
@@ -437,16 +437,16 @@ function DaySheet({
 
 const PEEK = 64;
 
-/** 띠·목록 앞 아이콘: 기념일 ♥, 기다려지는 일정 ★ */
-function DayIcon({ a }: { a: AnniversaryInfo }) {
+/** 띠·목록 앞 아이콘: 하트 하나로 통일 */
+function DayIcon() {
   return (
     <span className="ticker-heart">
-      <Icon name={a.star ? 'star' : 'heart'} size={13} filled />
+      <Icon name="heart" size={13} filled />
     </span>
   );
 }
 
-/** 기념일 띠(별표 일정도 함께): 가까운 순으로 4초마다 넘어가고, 오늘이 기념일이면 그것만 고정. 누르면 기념일 목록 */
+/** 하트 띠(기념일 + 하트 켠 일정): 가까운 순으로 4초마다 넘어가고, 오늘이 기념일이면 그것만 고정. 누르면 기념일 목록 */
 function AnniversaryTicker({ items, onOpen }: { items: AnniversaryInfo[]; onOpen: () => void }) {
   const count = items.length;
   const pinned = items[0].dday === 0;
@@ -478,12 +478,12 @@ function AnniversaryTicker({ items, onOpen }: { items: AnniversaryInfo[]; onOpen
       onPointerDown={() => (held.current = true)}
       onPointerUp={() => (held.current = false)}
       onPointerLeave={() => (held.current = false)}
-      aria-label={`${cur.star ? '기다리는 일정' : '기념일'}: ${text(cur)}, ${ddayLabel(cur.dday)}${count > 1 && !pinned ? `, ${count}개 중 ${(s.cur % count) + 1}번째` : ''}`}
+      aria-label={`다가오는 날: ${text(cur)}, ${ddayLabel(cur.dday)}${count > 1 && !pinned ? `, ${count}개 중 ${(s.cur % count) + 1}번째` : ''}`}
     >
       <span className="ticker-window">
         {prev && (
           <span key={`out-${s.n}`} className="ticker-item out">
-            <DayIcon a={prev} />
+            <DayIcon />
             <span className="tw">
               <span className="t">{text(prev)}</span>
               <span className="w">{formatDay(prev.date)}</span>
@@ -492,7 +492,7 @@ function AnniversaryTicker({ items, onOpen }: { items: AnniversaryInfo[]; onOpen
           </span>
         )}
         <span key={`in-${s.n}`} className={`ticker-item ${s.n > 0 ? 'in' : ''}`}>
-          <DayIcon a={cur} />
+          <DayIcon />
           <span className="tw">
             <span className="t">{text(cur)}</span>
             <span className="w">{formatDay(cur.date)}</span>
@@ -511,7 +511,7 @@ function AnniversaryTicker({ items, onOpen }: { items: AnniversaryInfo[]; onOpen
   );
 }
 
-/** 다가오는 날 전체 목록(띠를 누르면): 기념일과 별표 일정. 하나를 누르면 그 일정 */
+/** 다가오는 날 전체 목록(띠를 누르면): 하트 켠 일정. 하나를 누르면 그 일정 */
 function AnniversaryListSheet({ events, today, onClose }: { events: CalEvent[]; today: string; onClose: () => void }) {
   const list = useMemo(() => upcomingDays(events, today, 400).slice(0, 30), [events, today]);
   const thisYear = today.slice(0, 4);
@@ -529,7 +529,7 @@ function AnniversaryListSheet({ events, today, onClose }: { events: CalEvent[]; 
                 go(`/event/${a.event.id}?d=${a.date}`);
               }}
             >
-              <DayIcon a={a} />
+              <DayIcon />
               <span className="k">
                 {a.label}
                 <small>{formatDay(a.date, a.date.slice(0, 4) !== thisYear)}</small>
@@ -538,7 +538,7 @@ function AnniversaryListSheet({ events, today, onClose }: { events: CalEvent[]; 
             </button>
           ))}
         </div>
-        <p className="group-foot">기념일 알림은 두 번만 와요. 2주 전에 일정 제안, 당일에 축하 한마디예요. 별표 일정은 여기와 달력 위에만 보여요.</p>
+        <p className="group-foot">일정 제목 옆 하트를 켜면 여기에 보여요. 매년 돌아오는 날은 2주 전에 일정 제안, 당일에 축하 한마디를 보내요.</p>
       </div>
     </Sheet>
   );
@@ -578,9 +578,9 @@ function EventRow({ o, day }: { o: Occurrence; day: string }) {
         <span className="stripe" aria-hidden="true" />
         <span className="main">
           <span className="title">
-            {(e.isAnniversary || e.starred) && (
+            {isHearted(e) && (
               <span className="heart-mini">
-                <Icon name={e.isAnniversary ? 'heart' : 'star'} size={13} filled />
+                <Icon name="heart" size={13} filled />
               </span>
             )}
             {e.title}

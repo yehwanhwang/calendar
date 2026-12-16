@@ -226,8 +226,7 @@ private fun EventSummary(
             ColorBar(catColor, 4.dp, 36.dp)
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    if (e.isAnniversary) Icon(Ic.heart, "기념일", tint = p.ink, modifier = Modifier.size(13.dp))
-                    else if (e.starred) Icon(Ic.star, "기다리는 일정", tint = p.ink, modifier = Modifier.size(13.dp))
+                    if (e.isAnniversary || e.starred) Icon(Ic.heart, "D-day 로 보는 일정", tint = p.ink, modifier = Modifier.size(13.dp))
                     Text(
                         e.title, style = T.sans(16.sp, FontWeight.ExtraBold, (-0.01).em),
                         maxLines = if (expanded) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis,

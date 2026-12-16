@@ -165,10 +165,11 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 서버 `saveMemo`: `categoryId` 를 보내지 않으면(옛 앱·옛 웹) 원래 카테고리를 그대로 둔다. 없는 카테고리·할 일은 null. `deleteCategory` 는 메모도 옮길 곳으로(할 일이면 null).
 - 화면: 메모 창 제목 아래 칩 줄(없음 + 카테고리, 고른 걸 다시 누르면 빠짐), 목록 왼쪽 카테고리 막대, 메모에 붙은 카테고리가 있을 때만 위에 거르기 칩(전체 + 쓰인 카테고리). 새 메모는 거르던 카테고리가 기본, '일정으로'는 그 카테고리로. 웹 `MemoView.tsx`, 앱 `ui/OtherScreens.kt`(`MemoScreen`·`MemoEditScreen`, 거르기 상태 `Nav.memoFilter`).
 
-## 기다려지는 일정 별표 (2026-12-16)
+## 하트 D-day: 기념일 설정 없이 제목 옆 하트 하나 (2026-12-16)
 
-- 기념일이 아닌데 기다려지는 일정(여행 등)에 별표를 켜면 달력 위 기념일 띠에 ★ 로 함께 돌아간다(가까운 순, 여러 날 일정은 끝날 때까지 D-day, 지나면 사라짐). 띠를 누르면 '다가오는 날' 목록(♥ 기념일 + ★ 일정). 알림은 없다(기념일 알림 `dueReminders` 와 따로).
-- 켜는 곳: 일정 편집 화면의 **D-day 줄**(옛 기념일 스위치 자리, 반복 줄 아래). 칩 `안 함 · ★ 기다리는 날 · ♥ 기념일` 중 하나. 기념일을 고르면 예전처럼 반복이 없을 때 매년으로 바뀌고(다른 칩을 고르면 되돌림) 앱은 종류 칩이 아래에 나온다. 사용자가 "제목 옆 별(B)은 편하지만 메뉴 레벨은 기념일과 같아야 한다, 기념일 설정도 같이 바꿔도 된다"고 해서 한 줄로 합쳤다.
-- 서버 이벤트 `starred`(boolean). `saveEvent` 에 `starred` 가 없으면(옛 앱) 원래 값을 그대로 두고, 별표만 바뀌면 짝에게 '일정을 바꿨어요' 알림을 보내지 않는다(`strip`).
-- 규칙: 웹 `src/lib/anniversary.ts` 의 `upcomingStarred`·`upcomingDays`, 앱 `domain/Recurrence.kt` `Anniversaries.starred`·`upcomingDays`. 띠는 아이콘이 항목과 같이 넘어간다(웹 `DayIcon`, 앱 `AnniversaryBand`).
-
+- 사용자 말 "너무 복잡하다. 기념일도 없애 버리고 제목 옆 하트로 통일하고 다 하트로 보여주자." 일정 편집 화면에는 기념일 스위치·종류 칩·D-day 줄이 없다. **제목 오른쪽 하트** 하나만 있고, 켜면 달력 위 띠에 D-day 로 보인다(켰을 때만 제목 아래 한 줄 안내). 별표·기념일 구분 아이콘 없이 띠·목록·하루 목록 모두 하트.
+- 설정 대신 일정을 읽어 정한다(`applyHeart`, 저장할 때 한 번 더 맞춤): 하트 + 매년/음력 매년 반복 = 기념일(`isAnniversary`: N주년, 2주 전 제안·당일 축하 알림, 종류 `annKind` 는 제목으로 짐작 — '결혼 기념' wedding, '생일·생신' birthday, 그 밖 other, 이미 있으면 그대로). 하트 + 그 밖의 일정 = 기다리는 날(`starred`: D-day 만, 알림 없음, 여러 날 일정은 끝날 때까지 D-day, 지나면 사라짐).
+- 띠를 누르면 '다가오는 날' 목록. 앱에서 기념일 줄은 제안 화면, 그 밖은 그 일정으로. 앱 목록 아래 '결혼기념일 넣기·생일 넣기' 버튼은 그대로(하트 켠 매년 일정을 만든다).
+- 서버 이벤트 `starred`(boolean). `saveEvent` 에 `starred` 가 없으면(옛 앱) 원래 값을 그대로 두고, `starred` 만 바뀌면 짝에게 '일정을 바꿨어요' 알림을 보내지 않는다(`strip`).
+- 규칙: 웹 `src/lib/anniversary.ts` 의 `isHearted`·`applyHeart`·`guessAnnKind`·`upcomingStarred`·`upcomingDays`, 앱 `domain/Recurrence.kt` `Anniversaries` 의 같은 이름. 화면: 웹 `EventEditor.tsx` `.ed-heart`, 앱 `ui/EditorScreen.kt`.
+- 거쳐 온 안(안 씀): 제목 옆 별(★ 따로), 'D-day' 한 줄 칩(안 함·기다리는 날·기념일). 사용자는 선택지가 늘면 복잡하다고 본다.

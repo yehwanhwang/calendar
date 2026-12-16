@@ -3,6 +3,7 @@ package com.vizney.calendar.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.vizney.calendar.data.Repo
+import com.vizney.calendar.domain.Anniversaries
 import com.vizney.calendar.domain.CalEvent
 import com.vizney.calendar.domain.ChecklistItem
 import com.vizney.calendar.domain.Dates
@@ -106,7 +108,7 @@ fun EditorScreen(screen: Screen.Editor) {
             else -> {
                 val st = defaultStart(date)
                 val base = CalEvent(id = Dates.newId(), title = screen.title.orEmpty(), memo = screen.memo.orEmpty(), categoryId = screen.categoryId?.takeIf { s.categories[it]?.isTodo == false } ?: s.defaultCategoryId, startDate = date, endDate = date, startTime = st, endTime = plusHour(st))
-                // 기념일 화면의 '사귄 날 넣기'·'생일 넣기': 하루 종일, 매년, 기념일 켜고 종류까지
+                // 다가오는 날 화면의 '결혼기념일 넣기'·'생일 넣기': 하루 종일, 매년, 하트 켜고 종류까지
                 if (screen.annKind == null) base
                 else base.copy(startTime = null, endTime = null, repeat = "yearly", isAnniversary = true, annKind = screen.annKind, annFor = if (screen.annKind == "birthday") s.userId else null)
             }
@@ -117,10 +119,9 @@ fun EditorScreen(screen: Screen.Editor) {
     var titleFocused by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf<String?>(null) } // startDate | endDate | startTime | endTime
     val isNew = original == null
+    val hearted = Anniversaries.isHearted(e)
     // 자동 입력(문자·캡처를 AI 로 읽어 채우기): 공유로 받았으면 바로 연다
     var capOpen by remember(screen) { mutableStateOf(isNew && screen.capture != null) }
-    // 기념일을 고르며 반복을 매년으로 바꿨는지(다른 D-day 를 고르면 되돌리려고)
-    var autoYearly by remember(screen) { mutableStateOf(false) }
     var aiNote by remember(screen) { mutableStateOf("") }
     val titles = remember(s.events) { s.events.values.map { it.title }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } }
     val suggestions = if (titleFocused && e.title.length >= 1) titles.filter { it != e.title && it.contains(e.title) }.take(5) else emptyList()
@@ -139,6 +140,8 @@ fun EditorScreen(screen: Screen.Editor) {
         out = out.copy(checklist = out.checklist.map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() })
         if (checkDraft.isNotBlank()) out = out.copy(checklist = out.checklist + ChecklistItem(Dates.newId(), checkDraft.trim()))
         if (out.repeat == "lunar_yearly" && (original?.startDate != out.startDate)) out = out.copy(lunarMonth = null, lunarDay = null)
+        // 하트는 저장할 때 한 번 더 맞춘다(하트를 켠 뒤 반복·제목을 바꿨을 수 있다)
+        out = Anniversaries.applyHeart(out, Anniversaries.isHearted(out))
         Repo.saveEvent(Lunar.withLunar(out))
         if (isNew) Nav.goHome(out.startDate) else Nav.pop()
     }
@@ -174,6 +177,16 @@ fun EditorScreen(screen: Screen.Editor) {
                         contentAlignment = Alignment.Center,
                     ) { Icon(Ic.sparkle, "자동 입력", tint = p.ink, modifier = Modifier.size(20.dp)) }
                 }
+                // 하트: 켜면 달력 위 띠에 D-day (기념일 설정을 없애고 이 하나로 통일, 규칙은 Anniversaries.applyHeart)
+                Box(
+                    Modifier.size(42.dp).clip(CircleShape)
+                        .toggleable(hearted, role = Role.Switch) { e = Anniversaries.applyHeart(e, it) },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(if (hearted) Ic.heart else Ic.heartLine, "달력 위에 D-day 로 보기", tint = if (hearted) p.ink else p.muted, modifier = Modifier.size(26.dp)) }
+            }
+            if (hearted) {
+                val yearly = e.repeat == "yearly" || e.repeat == "lunar_yearly"
+                Text(if (yearly) "달력 위에 D-day 로 보여요. 매년 2주 전과 당일에 알려 드려요." else "달력 위에 D-day 로 보여요.", style = T.small, color = p.muted, modifier = Modifier.padding(bottom = 8.dp))
             }
             if (aiNote.isNotEmpty()) Text(aiNote, style = T.small, color = p.muted, modifier = Modifier.padding(bottom = 8.dp))
             if (suggestions.isNotEmpty()) {
@@ -237,53 +250,7 @@ fun EditorScreen(screen: Screen.Editor) {
                 val l = Lunar.withLunar(e.copy(lunarMonth = null, lunarDay = null))
                 if (l.lunarMonth != null && l.lunarDay != null) Text("매년 " + Lunar.format(l.lunarMonth, l.lunarDay, l.lunarLeap), style = T.small, color = p.muted, modifier = Modifier.padding(top = 8.dp))
             }
-            Spacer(Modifier.height(8.dp))
-            // D-day: 기다리는 날(★)과 기념일(♥)을 반복 줄처럼 한 줄에서 고른다. 달력 위 띠에 남은 날이 보인다
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Ic.starLine, null, tint = p.ink, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("D-day", style = T.body)
-                    Text(if (e.isAnniversary) "기념일은 2주 전에 일정 제안, 당일에 축하 알림이 와요" else "달력 위에 남은 날이 보여요", style = T.small, color = p.muted)
-                }
-            }
-            val dday = if (e.isAnniversary) "ann" else if (e.starred) "star" else "none"
-            Row(Modifier.padding(bottom = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Chip("안 함", dday == "none") { e = e.copy(isAnniversary = false, starred = false, repeat = if (autoYearly && e.repeat == "yearly") "none" else e.repeat); autoYearly = false }
-                Chip("기다리는 날", dday == "star", Ic.star) { e = e.copy(isAnniversary = false, starred = true, repeat = if (autoYearly && e.repeat == "yearly") "none" else e.repeat); autoYearly = false }
-                Chip("기념일", dday == "ann", Ic.heart) {
-                    // 기념일은 보통 매년 돌아온다: 반복이 없으면 매년으로(다른 걸 고르면 되돌린다)
-                    if (!e.isAnniversary) { autoYearly = e.repeat == "none"; e = e.copy(isAnniversary = true, starred = false, repeat = if (e.repeat == "none") "yearly" else e.repeat) }
-                }
-            }
-            if (e.isAnniversary) {
-                // 기념일 종류: 사귄 날이면 100일 단위로 세고, 생일이면 누구 생일인지
-                Row(Modifier.padding(start = 34.dp, bottom = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for ((k, label) in com.vizney.calendar.domain.Labels.ANN_KIND) {
-                        Chip(label, (e.annKind ?: "other") == k) {
-                            e = e.copy(annKind = k, annFor = if (k == "birthday") e.annFor else null, countDays = if (k == "dating") e.countDays else null)
-                        }
-                    }
-                }
-                if (e.annKind == "birthday") {
-                    Row(Modifier.padding(start = 34.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("누구 생일", style = T.small, color = p.muted, modifier = Modifier.padding(end = 4.dp))
-                        for (m in s.members.values.sortedBy { it.role }) {
-                            Chip(m.name.ifBlank { "이름 없음" }, e.annFor == m.userId) { e = e.copy(annFor = if (e.annFor == m.userId) null else m.userId) }
-                        }
-                    }
-                }
-                if (e.annKind == "dating" || e.countDays == true) {
-                    val ctx = remember(s.events) { com.vizney.calendar.domain.Anniversaries.context(s.events.values) }
-                    Row(Modifier.fillMaxWidth().padding(start = 34.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("100일 단위로 세기", style = T.body)
-                            Text("100일을 챙긴 일정이 있으면 저절로 켜지고, 결혼하면 꺼져요", style = T.small, color = p.muted)
-                        }
-                        BwSwitch(com.vizney.calendar.domain.Anniversaries.countsDays(e, ctx)) { e = e.copy(countDays = it) }
-                    }
-                }
-            }
+            Spacer(Modifier.height(14.dp))
             Divider()
             // 메모
             Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.Top) {
@@ -431,18 +398,14 @@ private fun WhenRow(label: String, date: String, time: String?, onDate: () -> Un
 }
 
 @Composable
-fun Chip(text: String, on: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
+fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Row(
+    Box(
         Modifier.height(36.dp).clip(RoundedCornerShape(999.dp))
             .then(if (on) Modifier.background(p.ink) else Modifier.border(1.dp, p.line, RoundedCornerShape(999.dp)))
             .clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        if (icon != null) Icon(icon, null, tint = if (on) p.onInk else p.ink, modifier = Modifier.size(12.dp))
-        Text(text, style = T.sans(13.sp, FontWeight.Bold), color = if (on) p.onInk else p.ink)
-    }
+        contentAlignment = Alignment.Center,
+    ) { Text(text, style = T.sans(13.sp, FontWeight.Bold), color = if (on) p.onInk else p.ink) }
 }
 
 @Composable

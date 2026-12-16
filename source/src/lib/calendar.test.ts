@@ -3,7 +3,7 @@ import type { CalEvent } from './types';
 import { expandEvent, nextOccurrence, onDay, expandAll } from './recurrence';
 import { lunarToSolar, solarToLunar } from './lunar';
 import { loadHolidays } from './holidays';
-import { upcomingAnniversaries, upcomingDays, upcomingStarred } from './anniversary';
+import { applyHeart, isHearted, upcomingAnniversaries, upcomingDays, upcomingStarred } from './anniversary';
 import { addDays, diffDays, formatSpan, todayKST, weekday } from './dates';
 import { layoutWeek } from './layout';
 
@@ -133,6 +133,20 @@ describe('anniversary', () => {
     expect(upcomingStarred([trip], '2027-01-27')).toEqual([]);
     // 기념일에 별표를 같이 켜도 한 번만
     expect(upcomingDays([{ ...bday, starred: true }], '2026-12-16')).toHaveLength(1);
+  });
+
+  it('one heart: yearly hearted = anniversary (kind from title), others = D-day only', () => {
+    const trip = applyHeart(ev({ id: 'trip', title: '가족여행 무주', startDate: '2027-01-24' }), true);
+    expect(trip).toMatchObject({ isAnniversary: false, starred: true });
+    const wed = applyHeart(ev({ id: 'wed', title: '결혼 기념일', startDate: '2022-09-20', repeat: 'yearly' }), true);
+    expect(wed).toMatchObject({ isAnniversary: true, starred: false, annKind: 'wedding' });
+    expect(applyHeart(ev({ title: '엄마 생신', repeat: 'lunar_yearly' }), true).annKind).toBe('birthday');
+    expect(applyHeart(ev({ title: '처음 만난 날', repeat: 'yearly' }), true).annKind).toBe('other');
+    // 정해 둔 종류는 그대로, 반복을 빼면 기다리는 날로, 끄면 둘 다 꺼진다
+    expect(applyHeart({ ...wed, title: '우리 날', annKind: 'dating' }, true).annKind).toBe('dating');
+    expect(applyHeart({ ...wed, repeat: 'none' }, true)).toMatchObject({ isAnniversary: false, starred: true });
+    expect(isHearted(applyHeart(wed, false))).toBe(false);
+    expect(isHearted(trip) && isHearted(wed)).toBe(true);
   });
 });
 
