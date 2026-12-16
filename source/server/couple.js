@@ -86,6 +86,8 @@ function cleanEvent(e) {
     annKind: e.isAnniversary === true && ANN_KINDS.includes(e.annKind) ? e.annKind : null,
     countDays: e.isAnniversary === true && typeof e.countDays === 'boolean' ? e.countDays : null,
     annFor: e.isAnniversary === true && e.annFor != null && e.annFor !== '' ? text(e.annFor, 64, 'annFor') : null,
+    // 기다려지는 일정: 달력 위 띠에 ★ D-day 로 (기념일과 함께 돌아간다)
+    starred: e.starred === true,
     memo: text(e.memo ?? '', 5000, 'memo'),
     checklist: cleanChecklist(e.checklist ?? []),
     sourceUid: e.sourceUid == null ? null : text(e.sourceUid, 300, 'sourceUid'),
@@ -251,7 +253,7 @@ export function createCoupleApp(env) {
   }
 
   const eventLog = (e, kind, detail = '') => ({ kind, eventId: e.id, memoId: null, title: e.title, detail, eventDate: e.startDate });
-  const strip = (e) => JSON.stringify({ ...e, checklist: null, categoryId: null, updatedAt: null, updatedBy: null, createdAt: null, createdBy: null });
+  const strip = (e) => JSON.stringify({ ...e, checklist: null, categoryId: null, starred: null, updatedAt: null, updatedBy: null, createdAt: null, createdBy: null });
 
   const fns = {
     sync: (p, who) => {
@@ -278,6 +280,8 @@ export function createCoupleApp(env) {
       write(who, (me) => {
         const e = cleanEvent(p.event);
         const prev = data('events', e.id);
+        // 별표를 모르는 옛 앱이 고쳐 저장해도 별표는 그대로 둔다
+        if (p.event.starred === undefined) e.starred = prev?.starred === true;
         const now = nowIso();
         const saved = { ...e, sourceUid: prev ? prev.sourceUid : e.sourceUid, createdBy: prev ? prev.createdBy : me.userId, createdAt: prev ? prev.createdAt : now, updatedBy: me.userId, updatedAt: now };
         store.put('events', e.id, saved, `${e.startDate} ${e.title}`);

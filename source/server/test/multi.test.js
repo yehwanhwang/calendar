@@ -437,4 +437,19 @@ describe('여러 커플 서버', () => {
     const after = (await s.call('sync', b)).data.changes.memos;
     expect(after).toEqual([expect.objectContaining({ id: 'memo000001', categoryId: both.id })]);
   });
+  it('별표(기다려지는 일정): 저장되고, 보내지 않으면(옛 앱) 그대로, 별표만 바꾸면 알림 없음', async () => {
+    const s = setup();
+    const { a, b } = await couple(s);
+    await s.call('savePush', b, { subscription: { fcmToken: 'fcm-token-of-b-xxxxxxxxxxxx' } });
+    const pushes = () => s.calls.filter((c) => c.url.startsWith('https://fcm.googleapis.com/')).map((c) => JSON.parse(c.payload).message);
+    const trip = ev({ title: '가족여행 무주', startDate: '2027-01-24', endDate: '2027-01-26' });
+    expect((await s.call('saveEvent', a, { event: trip })).data.starred).toBe(false);
+    s.calls.length = 0;
+    expect((await s.call('saveEvent', b, { event: { ...trip, starred: true } })).data.starred).toBe(true);
+    expect(pushes()).toEqual([]);
+    // 옛 앱은 starred 를 모른다 → 고쳐도 별표는 그대로
+    expect((await s.call('saveEvent', a, { event: { ...trip, title: '가족여행 무주!!!' } })).data).toMatchObject({ starred: true, title: '가족여행 무주!!!' });
+    expect((await s.call('saveEvent', a, { event: { ...trip, starred: false } })).data.starred).toBe(false);
+    expect((await s.call('saveEvent', a, { event: { ...trip, starred: 'yes' } })).data.starred).toBe(false);
+  });
 });

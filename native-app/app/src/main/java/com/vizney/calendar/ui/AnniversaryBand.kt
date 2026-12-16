@@ -54,7 +54,7 @@ const val BAND_MAX = 5
 private const val BAND_TURN_MS = 4_000L
 
 /**
- * 달력 머리 줄 아래 기념일 띠(2026-12-13, 시안 A 테두리 띠).
+ * 달력 머리 줄 아래 기념일 띠(2026-12-13, 시안 A 테두리 띠). 하트 켠 일정도 함께(2026-12-16).
  * 여러 개면 4초마다 위로 넘어가고, 오늘이 기념일이면 그것만 고정. 누르면 기념일 목록.
  */
 @Composable
@@ -79,13 +79,11 @@ fun AnniversaryBand(items: List<Anniversary>, onClick: () -> Unit) {
             .height(38.dp)
             .clip(shape)
             .border(1.dp, p.line, shape)
-            .clickable(role = Role.Button, onClickLabel = "기념일 목록", onClick = onClick)
-            .semantics { contentDescription = "기념일: ${a.label}, ${a.ddayLabel}" + if (count > 1 && !pinned) ", ${count}개 중 ${cur % count + 1}번째" else "" }
+            .clickable(role = Role.Button, onClickLabel = "다가오는 날 목록", onClick = onClick)
+            .semantics { contentDescription = "다가오는 날: ${a.label}, ${a.ddayLabel}" + if (count > 1 && !pinned) ", ${count}개 중 ${cur % count + 1}번째" else "" }
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Ic.heart, null, tint = p.ink, modifier = Modifier.size(13.dp))
-        Spacer(Modifier.width(7.dp))
         AnimatedContent(
             targetState = a,
             transitionSpec = {
@@ -98,6 +96,8 @@ fun AnniversaryBand(items: List<Anniversary>, onClick: () -> Unit) {
         ) { x ->
             // D-day 는 늘 오른쪽 끝. 남은 자리는 이름이 먼저 쓰고, 날짜는 다 들어갈 때만 보인다.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Ic.heart, null, tint = p.ink, modifier = Modifier.size(13.dp))
+                Spacer(Modifier.width(7.dp))
                 LabelAndDate(x.label, Dates.formatDay(x.date), Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
                 Text(x.ddayLabel, style = T.num(14.sp, FontWeight.ExtraBold), maxLines = 1)
@@ -144,7 +144,7 @@ private fun LabelAndDate(label: String, date: String, modifier: Modifier = Modif
 fun bandItems(list: List<Anniversary>): List<Anniversary> {
     val out = ArrayList<Anniversary>()
     for (a in list) {
-        val twin = if (a.kind == "birthday") out.indexOfFirst { it.kind == "birthday" && it.date == a.date } else -1
+        val twin = if (a.kind == "birthday" && !a.star) out.indexOfFirst { it.kind == "birthday" && it.date == a.date } else -1
         if (twin >= 0) out[twin] = out[twin].copy(label = "둘의 생일") else out += a
     }
     return out.take(BAND_MAX)
