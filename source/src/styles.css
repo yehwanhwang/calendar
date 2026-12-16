@@ -3813,12 +3813,18 @@ a.row:active,
 .day.work-partner .num::after {
   background: var(--label3);
 }
+/* 오늘 원 안 숫자 자리(2026-12-16, 사용자: "오늘 날짜 원이 미묘하게 가운데가 아니야", 타임트리·삼성·아웃룩 비교 후).
+   오늘 원 안에는 숫자만 둔다(출근 밑줄은 원 안에 넣지 않음, 아래 시트에 '나 출근'으로 보임).
+   숫자 상자를 글자 높이(cap)로 잘라 원 가운데에 정확히 둔다(글꼴마다 위아래 여백이 달라 조금씩 어긋나던 것). 못 자르는 브라우저는 예전 그대로 */
 .day.today.work-me .num::after,
 .day.today.work-partner .num::after {
-  bottom: 3px;
-  width: 10px;
-  margin-left: -5px;
-  background: var(--bg);
+  content: none;
+}
+@supports (text-box: trim-both cap alphabetic) {
+  .day .num .n {
+    display: block;
+    text-box: trim-both cap alphabetic;
+  }
 }
 /* 날짜 스티커(이모지): 칸 맨 아래 가운데, 여럿이면 나란히 조금 작게. 앱과 같은 자리 */
 .day .day-sticker {
