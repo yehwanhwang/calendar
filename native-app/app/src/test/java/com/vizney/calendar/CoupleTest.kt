@@ -12,14 +12,14 @@ class CoupleTest {
     @Test fun ownerLabelUsesNames() {
         val s = snap(Member("me", "a", "지우"), Member("you", "b", "하늘"))
         assertEquals("함께", s.ownerLabel("both"))
-        assertEquals("나", s.ownerLabel("a"))
+        assertEquals("지우", s.ownerLabel("a"))
         assertEquals("하늘", s.ownerLabel("b"))
         assertEquals("b", s.partnerRole)
     }
 
     @Test fun oldRolesStillWork() {
         val s = snap(Member("me", "wife", "지우"), Member("you", "husband", "하늘"))
-        assertEquals("나", s.ownerLabel("wife"))
+        assertEquals("지우", s.ownerLabel("wife"))
         assertEquals("하늘", s.ownerLabel("husband"))
     }
 
@@ -35,6 +35,8 @@ class CoupleTest {
     @Test fun blankNameFallsBack() {
         val s = snap(Member("me", "a", ""), Member("you", "b", " "))
         assertEquals("나", s.nameOf("me"))
+        assertEquals("나", s.ownerLabel("a"))
+        assertEquals("짝", s.partnerName)
     }
 
     @Test fun partnerIsCalledByNameOrJjak() {

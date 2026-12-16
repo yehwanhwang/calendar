@@ -236,7 +236,11 @@ describe('여러 커플 서버', () => {
           { id: 'k1001', data: { userId: 'k1001', role: 'husband', name: '예빵', prefs: {} } },
           { id: 'k1002', data: { userId: 'k1002', role: 'wife', name: '짝꿍', prefs: {} } },
         ],
-        categories: [{ id: 'cat0000001', data: { id: 'cat0000001', name: '남편', color: 'blue', owner: 'husband', kind: 'event', notify: true, sort: 1 } }],
+        categories: [
+          { id: 'cat0000001', data: { id: 'cat0000001', name: '남편', color: 'blue', owner: 'husband', kind: 'event', notify: true, sort: 1 } },
+          { id: 'cat0000002', data: { id: 'cat0000002', name: '아내', color: 'pink', owner: 'wife', kind: 'event', notify: true, sort: 2 } },
+          { id: 'cat0000003', data: { id: 'cat0000003', name: '남편 운동', color: 'green', owner: 'husband', kind: 'event', notify: true, sort: 3 } },
+        ],
         events: [{ id: 'event00001', data: { ...ev({ id: 'event00001', title: '옛 일정' }), createdBy: 'k1001' } }],
         pushsubs: [{ id: 'sub0000001', data: { id: 'sub0000001', userId: 'k1002', kind: 'fcm', token: 'fcm-old-token-xxxxxxxxxxxx' } }],
       },
@@ -252,6 +256,10 @@ describe('여러 커플 서버', () => {
     const sync = (await s.call('sync', token, { since: 500 })).data;
     expect(sync.changes.events.map((x) => x.title)).toEqual(['옛 일정']);
     expect(sync.changes.categories[0].owner).toBe('a');
+    // 예전 기본 카테고리 이름 '남편'·'아내'는 그 자리 사람 이름으로
+    expect(sync.changes.categories.map((c) => `${c.owner} ${c.name}`)).toEqual(['a 예빵', 'b 짝꿍', 'a 남편 운동']);
+    // 바뀐 이름은 이미 다 받은 기기도 다음 동기화에 받는다
+    expect((await s.call('sync', token, { since: 501 })).data.changes.categories.map((c) => c.name).sort()).toEqual(['예빵', '짝꿍']);
     expect(sync.changes.members.map((x) => x.role).sort()).toEqual(['a', 'b']);
     // 다시 해도 같은 커플
     await expect(s.directory.importLegacy(legacy)).rejects.toThrow('already_imported');

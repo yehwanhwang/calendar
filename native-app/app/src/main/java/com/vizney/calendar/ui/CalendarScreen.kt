@@ -150,7 +150,8 @@ fun CalendarScreen() {
         theirs = partnerMarks?.days.orEmpty(),
         myName = myMarks?.name ?: "출근",
         theirName = partnerMarks?.name ?: "출근",
-        partner = s.partner?.name?.ifBlank { null } ?: "짝",
+        me = s.myName,
+        partner = s.partnerName,
     )
 
     val copying = Nav.copyFrom?.let { s.events[it] }
@@ -846,18 +847,18 @@ private fun CategoryFilter(s: Snapshot) {
 private class MarkInput(
     val mineWork: Set<String>, val theirWork: Set<String>,
     val mine: Map<String, List<String>>, val theirs: Map<String, List<String>>,
-    val myName: String, val theirName: String, val partner: String,
+    val myName: String, val theirName: String, val me: String, val partner: String,
 ) {
-    /** 그날 밑줄 한 마디: '나 출근 · 하늘 학원' */
+    /** 그날 밑줄 한 마디: '지우 출근 · 하늘 학원' (나·짝이 아니라 각자 이름) */
     fun workLabel(date: String): String? = listOfNotNull(
-        if (date in mineWork) "나 $myName" else null,
+        if (date in mineWork) "$me $myName" else null,
         if (date in theirWork) "$partner $theirName" else null,
     ).joinToString(" · ").ifEmpty { null }
 
     /** 그날 칸에 보일 스티커(내 것 먼저, 겹치는 것은 한 번만, 셋까지) */
     fun stickers(date: String): List<String> = (mine[date].orEmpty() + theirs[date].orEmpty()).distinct().take(Marks.STICKER_MAX)
 
-    /** 읽어 주는 말: '나 출근, 스티커 🍞 ❤️' */
+    /** 읽어 주는 말: '지우 출근, 스티커 🍞 ❤️' */
     fun label(date: String): String? = listOfNotNull(
         workLabel(date),
         stickers(date).takeIf { it.isNotEmpty() }?.let { "스티커 " + it.joinToString(" ") },

@@ -371,7 +371,7 @@ export function SettingsView() {
                     onChange={(v) => setTtOwners((o) => ({ ...o, [l.id]: v }))}
                     options={[
                       { value: 'both', label: '함께' },
-                      { value: 'me', label: '나' },
+                      { value: 'me', label: me?.name?.trim() || '나' },
                       { value: 'partner', label: partner?.name?.trim() || '짝', disabled: !partner },
                     ]}
                   />
@@ -405,7 +405,7 @@ export function SettingsView() {
             </>
           )}
         </div>
-        <p className="group-foot">PC에서 timetree-exporter로 뽑은 .ics 파일을 고르면 지난 일정과 댓글을 한 번에 옮겨요. 타임트리 원본(.json)을 고르면 색 라벨은 함께·나·짝 카테고리로, 운동·출근처럼 달력에 있는 카테고리 이름에 맞는 일정은 그 카테고리로, 내 출근은 날짜 밑줄로, 생일과 결혼기념일은 기념일로 옮겨요. 같은 파일을 다시 고르면 겹쳐 들어가지 않고, 전에 넣은 일정이 지금 고른 대로 고쳐져요(직접 고친 일정은 그대로 둬요).</p>
+        <p className="group-foot">PC에서 timetree-exporter로 뽑은 .ics 파일을 고르면 지난 일정과 댓글을 한 번에 옮겨요. 타임트리 원본(.json)을 고르면 색 라벨은 함께·{me?.name?.trim() || '나'}·{partner?.name?.trim() || '짝'} 카테고리로, 운동·출근처럼 달력에 있는 카테고리 이름에 맞는 일정은 그 카테고리로, 내 출근은 날짜 밑줄로, 생일과 결혼기념일은 기념일로 옮겨요. 같은 파일을 다시 고르면 겹쳐 들어가지 않고, 전에 넣은 일정이 지금 고른 대로 고쳐져요(직접 고친 일정은 그대로 둬요).</p>
 
         {isDemo && (
           <>
