@@ -107,10 +107,10 @@ fun DiaryScreen() {
     var viewing by remember { mutableStateOf<Pair<List<DiaryPhoto>, Int>?>(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            TabHeaderRow(bottom = 0.dp) {
                 Text("일기", style = T.title, modifier = Modifier.weight(1f))
                 IconBtn(Ic.plus, "새 일기") { Nav.push(Screen.DiaryWrite()) }
-                IconBtn(Ic.settings, "설정") { Nav.push(Screen.Settings) }
+                SettingsBtn()
             }
         }
         if (posts.isEmpty()) item {
