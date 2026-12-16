@@ -65,8 +65,6 @@ await clickText('.days-pick button', '월');
 await clickText('.days-pick button', '수');
 await clickText('.ed-bar button', '저장');
 await wait(500);
-await page.click('.room-sum-head');
-await wait();
 check('매주 여러 요일 반복', (await text()).includes('반복') && /매주 .*월.*수/.test(await text()), (await page.$eval('.room-sum', (e) => e.innerText)).replace(/\n/g, ' / '));
 await go('/?d=2026-12-10');
 check('날짜를 받아 열면 그날 목록이 펼쳐짐', !!(await page.$('.day-sheet.open')));
@@ -121,8 +119,6 @@ check('음력 11월 1일 → 양력 안내', /올해는 양력 \d+월 \d+일/.te
 await clickText('.ed-bar button', '저장');
 await wait(500);
 await clickText('.ev-row', '음력 테스트');
-await page.click('.room-sum-head');
-await wait();
 check('음력 일정 저장', (await text()).includes('음력 11월 1일 매년 반복'));
 
 // 지우기 → 달력으로
