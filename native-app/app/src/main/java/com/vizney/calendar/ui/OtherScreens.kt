@@ -332,6 +332,7 @@ fun SettingsScreen() {
     }
     var avatarBusy by remember { mutableStateOf(false) }
     var avatarMenu by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf(false) }
     /** 고른 사진: 자르기 화면에 띄워 둔다 */
     var cropping by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -379,8 +380,11 @@ fun SettingsScreen() {
                         contentAlignment = Alignment.Center,
                     ) { Icon(Ic.photo, null, tint = p.onInk, modifier = Modifier.size(11.dp)) }
                 }
-                Column(Modifier.weight(1f)) {
-                    Text(me?.name ?: "", style = T.sans(20.sp, FontWeight.ExtraBold))
+                Column(Modifier.weight(1f).clickable(onClickLabel = "부르는 이름 바꾸기", enabled = me != null) { naming = true }) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(me?.name ?: "", style = T.sans(20.sp, FontWeight.ExtraBold))
+                        Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(16.dp))
+                    }
                     Text(if (together) "${s.partnerCall}과 함께 써요" else "아직 짝이 들어오지 않았어요", style = T.small, color = p.muted)
                 }
             }
@@ -452,6 +456,14 @@ fun SettingsScreen() {
                 }) { Text("사진 빼기", style = T.label, color = p.red) }
             },
         )
+    }
+    if (naming && me != null) {
+        NameDialog(me.name, partnerCall = if (s.partner != null) s.partnerCall else null, onDismiss = { naming = false }) { name ->
+            naming = false
+            scope.launch {
+                try { Repo.saveName(name) } catch (e: com.vizney.calendar.data.ApiError) { Repo.emitError(e.message ?: "") }
+            }
+        }
     }
     if (confirmLogout) {
         AlertDialog(
@@ -631,3 +643,29 @@ fun SearchScreen() {
         }
     }
 }
+
+/** 부르는 이름(애칭). 성 뺀 이름이 기본이고, 여기서 바꾸면 짝 화면·알림·내 이름 카테고리에 이 이름으로 보인다. */
+@Composable
+private fun NameDialog(current: String, partnerCall: String?, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    val p = LocalPalette.current
+    var text by remember { mutableStateOf(current) }
+    val name = text.trim()
+    val ok = name.isNotEmpty() && name.length <= 20
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = p.bg,
+        title = { Text("부르는 이름", style = T.sans(18.sp, FontWeight.Bold)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BasicTextField(
+                    text, { text = it.take(20) },
+                    textStyle = T.sans(18.sp).copy(color = p.ink), cursorBrush = SolidColor(p.ink), singleLine = true,
+                    modifier = Modifier.fillMaxWidth().border(1.dp, p.line, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                )
+                Text("달력·알림에서 ${partnerCall?.let { "${it}에게도 " } ?: ""}이 이름으로 보여요. 애칭도 괜찮아요.", style = T.small, color = p.muted)
+            }
+        },
+        confirmButton = { TextButton({ if (name == current.trim()) onDismiss() else onSave(name) }, enabled = ok) { Text("완료", style = T.label, color = if (ok) p.ink else p.faint) } },
+        dismissButton = { TextButton(onDismiss) { Text("취소", style = T.label, color = p.muted) } },
+    )
+}
+

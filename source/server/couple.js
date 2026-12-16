@@ -775,6 +775,26 @@ export function createCoupleApp(env) {
 
     member: ({ userId }) => memberOf(userId),
 
+    /** 부르는 이름 바꾸기(디렉터리가 정한 이름). 그 사람 이름을 딴 카테고리('황예환' → '예환')도 같이. */
+    rename({ userId, name }) {
+      let out = null;
+      env.lock(() => {
+        const m = memberOf(userId);
+        if (!m) return;
+        const old = String(m.name ?? '').trim();
+        out = m;
+        if (old === name) return;
+        out = { ...m, name };
+        store.put('members', userId, out, `${m.role} ${name}`);
+        for (const r of live('categories')) {
+          const c = r.data;
+          if (c.owner === m.role && String(c.name ?? '').trim() === old) store.put('categories', c.id, { ...c, name }, name);
+        }
+        store.flush();
+      });
+      return out;
+    },
+
     /** 짝 해제·계정 삭제: 상대에게 알리고, 알림 주소는 지운다. 데이터는 30일 뒤 purge 때 지운다. */
     async end({ userId, name, reason }) {
       const by = { userId, name };

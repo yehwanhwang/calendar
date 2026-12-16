@@ -15,6 +15,7 @@
 - 서버 약속은 프로젝트 파일 `multi-couple/api.md`(createCouple·joinCouple·newInviteCode·leaveCouple·restoreCouple·exportData·deleteAccount). 화면은 `me` 답에 `couple`·`ended` 가 있으면 여러 커플 서버로 보고(`coupleInfo().multi`) 짝 초대·짝 연결 해제·계정 삭제를 보인다. 예전 서버(Apps Script)에서는 그 메뉴를 숨기고 `join` 으로 남은 자리에 들어가며, 두 자리가 다 찼으면 '아직 준비하고 있어요'를 보인다.
 - 아직 꺼 둔 것(`brand.ts`·`Brand.kt` 의 상수): `LEGAL_PAGES_LIVE`(이용약관·개인정보처리방침 페이지를 사이트에 올리면 true → 동의 문구·링크가 보임), `STORE_LIVE`(플레이 스토어에 공개하면 true → '앱 받기'·초대 문구가 스토어 주소로).
 - 미리보기 예시 두 사람은 지우(a)·하늘(b), 저장 키 `couple-calendar-demo-v6`.
+- 부르는 이름(2026-12-16 사용자 '황예환 출근 말고 예환 출근', '애칭 설정도'): 카카오 이름이 '황예환'처럼 성까지 붙어 오면 서버가 성을 빼고 저장한다(`src/lib/names.ts` 의 `givenName`, 흔한 성 + 두 글자·두 글자 성 + 두 글자만, '곰돌이' 같은 별명은 그대로). 예전 사람은 `me` 때 디렉터리 `shortenNames` 가 한 번 바꾸고 커플 저장소 `rename` 이 사람 줄과 그 이름을 딴 카테고리를 같이 바꾼다(옛 앱도 동기화로 받음). 설정에서 이름을 누르면 애칭으로 바꾼다(`saveName`, 디렉터리 함수). 직접 정한 이름은 `nameSet` 이라 다시 줄이지 않는다.
 
 ## 저장소 구조
 

@@ -59,6 +59,8 @@ export interface Repo {
   /** 계정 삭제: 내 정보·세션을 지우고 카카오 연결을 끊는다 */
   deleteAccount(): Promise<void>;
   savePrefs(prefs: MemberPrefs): Promise<void>;
+  /** 부르는 이름(애칭) 바꾸기. 짝 화면·알림·내 이름 카테고리에 그대로 보인다. */
+  saveName(name: string): Promise<void>;
 
   // 카테고리
   listCategories(): Promise<Category[]>;

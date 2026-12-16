@@ -745,6 +745,16 @@ object Repo {
         edit { s -> s.copy(members = s.members + (uid to saved)) }
     }
 
+    /** 부르는 이름(애칭) 바꾸기. 짝 화면·알림에 이 이름으로 보이고, 내 이름을 딴 카테고리도 서버가 같이 바꾼다. */
+    suspend fun saveName(name: String) {
+        val uid = myId ?: return
+        val res = rpc("saveName", buildJsonObject { put("name", name) }).jsonObject
+        val saved = json.decodeFromJsonElement(Member.serializer(), res["member"] ?: return)
+        edit { s -> s.copy(members = s.members + (uid to saved)) }
+        res["couple"]?.let { if (it is JsonObject) readCouple(it) }
+        runCatching { pull() }
+    }
+
     /** 알림 받을 범위 하나 켜고 끄기(나한테만) */
     fun setNotify(group: String, on: Boolean) {
         val me = _data.value?.me ?: return

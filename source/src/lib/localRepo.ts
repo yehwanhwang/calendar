@@ -397,6 +397,16 @@ export const localRepo: Repo = {
   async deleteAccount() {
     resetDemo();
   },
+  async saveName(name) {
+    const data = load();
+    const m = data.members.find((x) => x.userId === data.me);
+    if (!m) return;
+    const old = m.name.trim();
+    m.name = name;
+    for (const c of data.categories) if (c.owner === m.role && c.name.trim() === old) c.name = name;
+    changed('members');
+    changed('categories');
+  },
   async savePrefs(prefs) {
     const data = load();
     const m = data.members.find((x) => x.userId === data.me);

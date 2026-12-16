@@ -10,7 +10,7 @@ import type { Category } from '../lib/types';
 import { resetDemo, switchDemoUser } from '../lib/localRepo';
 import { APK_URL, appInfo, isNativeApp } from '../lib/native';
 import { isAndroid } from '../lib/device';
-import { Avatar, BackButton, Dot, Icon, Nav, Segmented, Switch } from './ui';
+import { Avatar, BackButton, Dot, Icon, Nav, Segmented, Sheet, Switch, TintButton } from './ui';
 import { NOTIFY_ITEMS, wantsNotify } from '../lib/notify';
 import { ownerLabel } from '../lib/types';
 import { APP_DOWNLOAD_URL, BRAND_NAME, LEGAL_PAGES_LIVE, PRIVACY_URL, TERMS_URL, partnerCall } from '../lib/brand';
@@ -39,6 +39,7 @@ export function SettingsView() {
   const [ttRoutesOff, setTtRoutesOff] = useState<Record<string, boolean>>({});
   const [ttJunk, setTtJunk] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
+  const [naming, setNaming] = useState(false);
   const native = isNativeApp();
   /** 초대 코드·짝 해제·계정 삭제는 여러 커플 서버에서만 보인다 */
   const { multi, full } = repo.coupleInfo();
@@ -202,11 +203,14 @@ export function SettingsView() {
       <div className="group-wrap">
         <p className="group-label">우리</p>
         <div className="group">
-          <div className="row">
+          <button type="button" className="row" disabled={!me} onClick={() => setNaming(true)} aria-label="부르는 이름 바꾸기">
             <Avatar mine name={me?.name ?? user?.name ?? '나'} />
             <span className="k">{me?.name ?? user?.name ?? '나'}</span>
-            <span className="v">나</span>
-          </div>
+            <span className="v">나 · 이름 바꾸기</span>
+            <span className="chev">
+              <Icon name="right" size={16} />
+            </span>
+          </button>
           {partner && (
             <div className="row">
               <Avatar mine={false} name={partner.name} />
@@ -483,6 +487,50 @@ export function SettingsView() {
         </p>
       </div>
       {editing && <CategoryEditorSheet category={editing} onClose={() => setEditing(null)} />}
+      {naming && me && <NameSheet current={me.name} onClose={() => setNaming(false)} />}
     </div>
   );
 }
+
+/** 부르는 이름(애칭). 짝 화면·알림·내 이름을 딴 카테고리에 이 이름으로 보인다. */
+function NameSheet({ current, onClose }: { current: string; onClose: () => void }) {
+  const { repo, reload, showToast, partner } = useStore();
+  const [name, setName] = useState(current);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const n = name.trim();
+    if (!n || n === current.trim()) return onClose();
+    setBusy(true);
+    try {
+      await repo.saveName(n);
+      await reload('members');
+      await reload('categories');
+      onClose();
+    } catch (e) {
+      showToast((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet
+      title="부르는 이름"
+      onClose={onClose}
+      left={<TintButton onClick={onClose}>취소</TintButton>}
+      right={
+        <TintButton bold disabled={busy || !name.trim()} onClick={save}>
+          완료
+        </TintButton>
+      }
+    >
+      <div className="group-wrap">
+        <div className="group">
+          <label className="row">
+            <input value={name} maxLength={20} autoFocus placeholder="이름이나 애칭" aria-label="부르는 이름" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+          </label>
+        </div>
+        <p className="group-foot">달력·알림에서 {partner ? partnerCall(partner.name) + '에게도 ' : ''}이 이름으로 보여요. 애칭도 괜찮아요.</p>
+      </div>
+    </Sheet>
+  );
+}
+
