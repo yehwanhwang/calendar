@@ -133,6 +133,37 @@ export function createCoupleApp(env) {
     return m;
   }
 
+  /**
+   * 부부 둘만 쓰던 때의 기본 카테고리 이름('남편'·'아내')을 그 자리 사람의 이름으로 바꾼다.
+   * 화면은 사람을 이름으로만 부른다. 바꾼 줄은 번호가 올라 옛 앱도 다음 동기화에 받는다.
+   * 그 자리 사람이 아직 없거나 이름이 없으면 그대로 두고 다음에 다시 본다.
+   */
+  const OLD_PERSON_NAMES = ['남편', '아내'];
+  let oldNamesDone = false;
+  function renameOldPersonCategories() {
+    if (oldNamesDone) return;
+    const todo = () => {
+      const members = live('members').map((r) => r.data);
+      const out = [];
+      let waiting = false;
+      for (const r of live('categories')) {
+        const c = r.data;
+        if (c.owner === 'both' || !OLD_PERSON_NAMES.includes(String(c.name ?? '').trim())) continue;
+        const name = members.find((m) => m.role === c.owner)?.name?.trim();
+        if (name && !OLD_PERSON_NAMES.includes(name)) out.push({ ...c, name: name.slice(0, 20) });
+        else waiting = true;
+      }
+      return { out, waiting };
+    };
+    if (todo().out.length > 0) {
+      env.lock(() => {
+        for (const c of todo().out) store.put('categories', c.id, c, c.name);
+        store.flush();
+      });
+    }
+    oldNamesDone = !todo().waiting;
+  }
+
   const partnerOf = (m) => live('members').map((r) => r.data).find((x) => x.userId !== m.userId) ?? null;
 
   // -- 알림 탭 기록과 푸시 --
@@ -258,6 +289,7 @@ export function createCoupleApp(env) {
   const fns = {
     sync: (p, who) => {
       requireMember(who);
+      renameOldPersonCategories();
       const since = Number.isInteger(p.since) && p.since > 0 ? p.since : 0;
       const rev = store.rev();
       const changes = {};

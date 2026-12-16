@@ -29,7 +29,8 @@ describe('커플 누구나 맞는 표시', () => {
     const me = member('1', 'a', '지우');
     const you = member('2', 'b', '하늘');
     expect(ownerLabel('both', me, you)).toBe('함께');
-    expect(ownerLabel('a', me, you)).toBe('나');
+    expect(ownerLabel('a', me, you)).toBe('지우');
+    expect(ownerLabel('a', member('1', 'a', ' '), you)).toBe('나');
     expect(ownerLabel('b', me, you)).toBe('하늘');
     expect(ownerLabel('b', me, null)).toBe('짝');
     expect(ownerLabel('husband', member('1', 'wife', '지우'), member('2', 'husband', '하늘'))).toBe('하늘');
