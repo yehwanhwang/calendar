@@ -3,7 +3,7 @@ const root = process.argv[2] || new URL('../dist', import.meta.url).pathname;
 const { page, base, wait, text, clickText, errors, close } = await open({ root, port: 4198 });
 const check = (name, ok, extra = '') => console.log((ok ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : ''));
 const go = async (hash) => { await page.goto(base + '#' + hash, { waitUntil: 'networkidle0' }); await wait(250); };
-const demo = () => page.evaluate(() => JSON.parse(localStorage.getItem('couple-calendar-demo-v5')));
+const demo = () => page.evaluate(() => JSON.parse(localStorage.getItem('couple-calendar-demo-v6')));
 
 await go('/');
 await page.evaluate(() => localStorage.clear());
@@ -253,7 +253,7 @@ await page.type('.sheet textarea', '한강 피크닉');
 await clickText('.sheet .tint-btn', '올리기');
 await wait(1200);
 check('새 일기 올라감', (await page.$('.sheet')) === null && (await text()).includes('한강 피크닉'));
-const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('couple-calendar-demo-v5')).diary.find((d) => d.body === '한강 피크닉'));
+const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('couple-calendar-demo-v6')).diary.find((d) => d.body === '한강 피크닉'));
 check('사진 크기: 긴 변 2560', saved && saved.photos[0].w === 2560 && saved.photos[0].h === 1920, JSON.stringify(saved?.photos.map((p) => [p.w, p.h])));
 
 // 일정 복사: 일정 화면 '복사' → 내용이 채워진 새 일정 → 날짜 바꿔 저장 → 원본은 그대로

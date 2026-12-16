@@ -23,7 +23,7 @@ const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
 /** 화면이 보여 줄 공통 동의 문구 (각 기능이 따로 쓰지 않는다) */
 export const AI_CONSENT_TEXT =
-  'AI 도우미를 켜면, 요청한 내용(붙여 넣은 문자·캡처 사진·일정 요약)이 답을 만들기 위해 Anthropic의 Claude로 보내져요. 보낸 내용은 답을 만드는 데만 쓰이고 학습에 쓰이지 않아요. 설정에서 언제든 끌 수 있어요.';
+  'AI 도우미를 켜면, 요청한 내용(붙여 넣은 문자·캡처 사진)과 일정 요약·메모·일정 대화가 답을 만들기 위해 Anthropic의 Claude로 보내지고, 날씨·길 상황은 웹에서 찾아봐요. 보낸 내용은 답을 만드는 데만 쓰이고 학습에 쓰이지 않아요. 설정에서 언제든 끌 수 있어요.';
 
 /** couple.js 의 handle 이 오류 코드로 돌려주도록 같은 AppError 를 쓴다 */
 export { AppError as AiError };
@@ -141,6 +141,73 @@ export async function aiJson(aiEnv, opts) {
   aiEnv.log?.(`AI kind=${kind} model=${res.model} in=${u.input_tokens ?? '?'} out=${u.output_tokens ?? '?'}`);
   if (ck && aiEnv.kv) await aiEnv.kv.put(ck, { until: now + CACHE_MS, value });
   return value;
+}
+
+/** 웹 검색 도구(Claude 가 Anthropic 쪽에서 직접 찾는다). 한국 기준으로 찾게 위치를 알려 준다 */
+export const WEB_SEARCH_TOOL = 'web_search_20260318';
+/** 검색이 길어 멈춘 차례(pause_turn)를 이어 가는 최대 횟수 */
+const MAX_RESUMES = 4;
+
+/**
+ * Claude 를 한 번 불러 글로 답을 받는다(웹 검색을 쓸 수 있다). 하루 횟수는 한 번만 쓴다.
+ * 웹 검색은 인용 블록과 섞여 나와 JSON 스키마 출력과 함께 쓰지 않는다. 그래서 형식은 프롬프트로 정하고 글을 받는다.
+ * @param opts.kind, opts.system, opts.effort, opts.maxTokens 는 aiJson 과 같다
+ * @param opts.content  사용자 메시지 블록 배열
+ * @param opts.search   웹 검색 최대 횟수(0 이면 검색 없이)
+ * @returns 답 글(앞뒤 공백 제거)
+ */
+export async function aiText(aiEnv, opts) {
+  const { kind = 'ai', system, content, search = 0, effort = 'medium', maxTokens = 8000 } = opts;
+  if (!Array.isArray(content) || !content.length) fail('bad_input:content');
+  const client = clientFor(aiEnv);
+  await takeAiQuota(aiEnv, kind);
+  const tools = search > 0 ? [{ type: WEB_SEARCH_TOOL, name: 'web_search', max_uses: search, user_location: { type: 'approximate', country: 'KR', timezone: 'Asia/Seoul' } }] : undefined;
+  const messages = [{ role: 'user', content }];
+  let res;
+  let container;
+  for (let i = 0; ; i++) {
+    try {
+      res = await client.beta.messages.create({
+        model: AI_MODEL,
+        max_tokens: maxTokens,
+        betas: [FALLBACK_BETA],
+        fallbacks: 'default',
+        system,
+        output_config: { effort },
+        ...(tools ? { tools } : {}),
+        ...(container ? { container } : {}),
+        messages,
+      });
+    } catch (e) {
+      const status = e?.status ?? 0;
+      aiEnv.log?.(`AI 호출 실패 kind=${kind} status=${status} ${e?.message ?? e}`);
+      if (status === 401 || status === 403) fail('ai_not_configured');
+      if (status === 429 || status === 529) fail('ai_busy');
+      fail('ai_failed');
+    }
+    if (res.container?.id) container = res.container.id;
+    // 검색이 길어 서버가 차례를 멈추면 답을 그대로 붙여 다시 보낸다(서버가 이어서 한다)
+    if (res.stop_reason !== 'pause_turn' || i >= MAX_RESUMES) break;
+    messages.push({ role: 'assistant', content: res.content });
+  }
+  if (res.stop_reason === 'refusal') {
+    aiEnv.log?.(`AI 거절 kind=${kind} ${res.stop_details?.category ?? ''}`);
+    fail('ai_refused');
+  }
+  if (res.stop_reason === 'pause_turn' || res.stop_reason === 'max_tokens') {
+    aiEnv.log?.(`AI 답이 끝나지 않음 kind=${kind} ${res.stop_reason}`);
+    fail('ai_failed');
+  }
+  const txt = (res.content ?? [])
+    .filter((b) => b.type === 'text')
+    .map((b) => b.text)
+    .join('')
+    .trim();
+  const u = res.usage ?? {};
+  const searches = u.server_tool_use?.web_search_requests ?? 0;
+  aiEnv.log?.(`AI kind=${kind} model=${res.model} in=${u.input_tokens ?? '?'} out=${u.output_tokens ?? '?'} search=${searches}`);
+  if (!txt) fail('ai_failed');
+  return txt;
 }
 
 /** 화면에서 받은 이미지 블록 검사·변환: [{mediaType, data(base64)}] → Claude image 블록 */

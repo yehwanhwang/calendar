@@ -82,6 +82,17 @@ export interface Comment {
   reactions: Reaction[];
   /** 대화에 올린 사진(준비물 캡처 등). 사진만 보내면 body 는 빈 글 */
   photos?: DiaryPhoto[];
+  /** 도우미(AI)가 남긴 말: authorId 없이 authorName '도우미' (server/features/prep.js) */
+  bot?: boolean;
+  /** 도우미가 찾아보는 중(답이 오면 같은 말이 채워진다) */
+  pending?: boolean;
+  /** 도우미가 권한 준비물. '준비물에 넣기'로 일정 준비물에 넣는다 */
+  items?: string[];
+  itemsAdded?: boolean;
+  /** 이 말이 답한 말(도우미를 부른 말) */
+  replyTo?: string;
+  /** 미리 챙겨요: 어느 회차(날짜)에 대한 말인지 */
+  prepFor?: string;
 }
 
 export interface Memo {

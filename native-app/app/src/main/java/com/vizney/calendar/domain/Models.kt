@@ -75,6 +75,14 @@ data class Comment(
     val reactions: List<Reaction> = emptyList(),
     /** 대화에 올린 사진(준비물 캡처 등). 사진만 보내면 body 는 빈 글 */
     val photos: List<DiaryPhoto> = emptyList(),
+    /** 도우미(AI)가 남긴 말: authorId 없이 authorName '도우미' (서버 features/prep.js) */
+    val bot: Boolean = false,
+    /** 도우미가 찾아보는 중(답이 오면 같은 말이 채워진다) */
+    val pending: Boolean = false,
+    /** 도우미가 권한 준비물. '준비물에 넣기'로 일정 준비물에 넣는다 */
+    val items: List<String> = emptyList(),
+    val itemsAdded: Boolean = false,
+    val replyTo: String? = null,
 )
 
 @Serializable

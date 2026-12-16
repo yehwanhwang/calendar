@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import com.vizney.calendar.domain.Activity
 import com.vizney.calendar.domain.CalEvent
 import com.vizney.calendar.domain.Category
+import com.vizney.calendar.domain.ChecklistItem
 import com.vizney.calendar.domain.Comment
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.DiaryComment
@@ -626,6 +627,20 @@ object Repo {
             val saved = json.decodeFromJsonElement(Comment.serializer(), d)
             edit { it.copy(comments = it.comments + (saved.id to saved)) }
         }
+    }
+
+    /** 도우미 말의 준비물을 그 일정 준비물에 넣는다(이미 있는 이름은 건너뜀). 서버 addPrepItems */
+    fun addPrepItems(commentId: String) {
+        val c = _data.value?.comments?.get(commentId) ?: return
+        if (!c.bot || c.items.isEmpty() || c.itemsAdded) return
+        edit { s ->
+            val e = s.events[c.eventId]
+            val have = e?.checklist?.map { it.text.trim().lowercase() }?.toSet() ?: emptySet()
+            val add = c.items.filter { it.trim().lowercase() !in have }.map { ChecklistItem(id = Dates.newId(), text = it, done = false, doneBy = null) }
+            val events = if (e != null && add.isNotEmpty()) s.events + (e.id to e.copy(checklist = e.checklist + add)) else s.events
+            s.copy(events = events, comments = s.comments + (c.id to c.copy(itemsAdded = true)))
+        }
+        send(listOf("comments:$commentId", "events:${c.eventId}"), "addPrepItems", buildJsonObject { put("commentId", commentId) })
     }
 
     fun deleteComment(id: String) {

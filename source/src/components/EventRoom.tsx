@@ -9,6 +9,7 @@ import { yearsAt } from '../lib/anniversary';
 import { WEEKDAYS, formatDay, formatStamp, formatTime, todayKST } from '../lib/dates';
 import { formatLunar } from '../lib/lunar';
 import { preparePhoto } from '../lib/photos';
+import { addItemsLabel, BOT_NAME, callsBot } from '../lib/bot';
 import { PhotoImg, Viewer } from './DiaryView';
 import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
 
@@ -33,6 +34,19 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   // 대화가 없으면 화면이 허전하지 않게 메모·준비물을 펼쳐서 연다(처음 불러올 때 한 번).
   const [detailOpen, setDetailOpen] = useState(false);
   const openDecided = useRef(false);
+
+  // 도우미가 찾아보는 중이면 답이 올 때까지 자주 받아 온다(2분까지)
+  const waitingBot = comments.some((c) => c.bot && c.pending);
+  const askedAt = useRef(0);
+  useEffect(() => {
+    if (!waitingBot && Date.now() - askedAt.current > 10_000) return;
+    const started = Date.now();
+    const t = window.setInterval(() => {
+      if (Date.now() - started > 120_000) window.clearInterval(t);
+      else void repo.refresh?.();
+    }, 3000);
+    return () => window.clearInterval(t);
+  }, [waitingBot, comments.length, repo]);
 
   useEffect(() => {
     let alive = true;
@@ -113,6 +127,15 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
     }
   };
 
+  const addItems = async (c: Comment) => {
+    try {
+      await repo.ai('addPrepItems', { commentId: c.id });
+      showToast('준비물에 넣었어요');
+    } catch (e) {
+      showToast((e as Error).message);
+    }
+  };
+
   const send = async () => {
     const body = text.trim();
     if (!body || sending) return;
@@ -121,6 +144,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
       const c = await addComment(event, body);
       setComments((list) => (list.some((x) => x.id === c.id) ? list : [...list, c]));
       setText('');
+      if (callsBot(body)) askedAt.current = Date.now();
     } catch (e) {
       showToast((e as Error).message);
     } finally {
@@ -297,9 +321,62 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
             </div>
           </>
         )}
-        {comments.length === 0 && !uploading && <p className="hint pad-x">첫 마디를 남기거나 준비물 캡처를 올려 보세요.</p>}
+        {comments.length === 0 && !uploading && <p className="hint pad-x">첫 마디를 남기거나 준비물 캡처를 올려 보세요. ‘도우미’를 부르면 날씨·길 상황을 찾아봐 줘요.</p>}
         <ul className="bubbles">
           {comments.map((c, i) => {
+            if (c.bot) {
+              const grouped = groupReactions(c);
+              return (
+                <li key={c.id} className="bot">
+                  <div className="bot-card" onClick={() => setPicker(picker === c.id ? null : c.id)}>
+                    <span className="bot-head">
+                      <Icon name="sparkle" size={14} />
+                      {BOT_NAME} · {formatStamp(c.createdAt)}
+                    </span>
+                    {c.pending ? <p className="bot-body muted">찾아보는 중…</p> : <p className="bot-body">{c.body}</p>}
+                    {!c.pending &&
+                      c.items &&
+                      c.items.length > 0 &&
+                      (c.itemsAdded ? (
+                        <span className="bot-done">준비물에 넣었어요</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="bot-add"
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            void addItems(c);
+                          }}
+                        >
+                          {addItemsLabel(c.items)}
+                        </button>
+                      ))}
+                  </div>
+                  {grouped.length > 0 && (
+                    <span className="reactions">
+                      {grouped.map((g) => (
+                        <button type="button" key={g.emoji} className={g.mine ? 'mine' : ''} onClick={() => react(c.id, g.emoji)} aria-label={`${g.emoji} ${g.count}`}>
+                          {g.emoji}
+                          {g.count > 1 && <small>{g.count}</small>}
+                        </button>
+                      ))}
+                    </span>
+                  )}
+                  {picker === c.id && (
+                    <span className="tapback">
+                      {REACTIONS.map((r) => (
+                        <button type="button" key={r} onClick={() => react(c.id, r)} aria-label={`${r} 반응`}>
+                          {r}
+                        </button>
+                      ))}
+                      <button type="button" className="del" onClick={() => removeComment(c.id)} aria-label="도우미 말 지우기">
+                        <Icon name="trash" size={18} />
+                      </button>
+                    </span>
+                  )}
+                </li>
+              );
+            }
             const mine = c.authorId === user?.id;
             const who = c.authorId ? nameOf(c.authorId) : (c.authorName ?? '');
             const prev = comments[i - 1];

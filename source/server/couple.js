@@ -332,11 +332,13 @@ export function createCoupleApp(env) {
     },
 
     /** 일정 대화 한 마디. 사진(uploadPhoto 로 먼저 올린 {f, t, w, h})만 보내도 된다. */
-    addComment: (p, who) =>
-      write(who, (me) => {
+    addComment: async (p, who) => {
+      let added = false;
+      const out = await write(who, (me) => {
         const e = data('events', id(p.eventId)) ?? fail('not_found');
         const cid = id(p.id);
         if (data('comments', cid)) return data('comments', cid);
+        added = true;
         const photos = cleanPhotos(p.photos ?? []);
         if (photos.length > COMMENT_PHOTOS) fail('bad_input:photos');
         const body = text(p.body ?? '', 2000, 'body');
@@ -348,7 +350,11 @@ export function createCoupleApp(env) {
         log(me, eventLog(e, 'comment', said.slice(0, 120)));
         queuePush(me, { title: `${me.name} · ${e.title}`, body: said.slice(0, 200), url: `./#/event/${e.id}`, tag: `comments-${e.id}` }, 'talk');
         return c;
-      }),
+      });
+      // 덧붙인 기능이 새 말에 이어서 할 일(예: 도우미를 부르면 답하기). 답을 기다리지 않고 뒤에서 한다
+      if (added) for (const hook of commentHooks) later(() => hook(out, who));
+      return out;
+    },
 
     deleteComment: async (p, who) => {
       let files = [];
@@ -812,9 +818,18 @@ export function createCoupleApp(env) {
   };
 
   // -- 덧붙인 기능(server/features/): 서로 이름이 겹치면 시작할 때 바로 알 수 있게 막는다 --
+  // onComment(말, who): 일정 대화에 새 말이 저장된 뒤 뒤에서 부른다(env.defer 가 있으면 거기에 맡긴다)
+  const commentHooks = [];
+  const later = (fn) => {
+    const run = Promise.resolve()
+      .then(fn)
+      .catch((e) => env.log(`뒤 작업 실패 ${e && (e.code || e.stack || e.message)}`));
+    if (env.defer) env.defer(run);
+  };
   const ctx = { env, store, live, data, memberOf, requireMember, partnerOf, write, queuePush, sendPushes, newKey, nowIso, fmtDay, nim, fail, text, id, date };
   for (const make of FEATURES) {
     const f = make(ctx);
+    if (f.onComment) commentHooks.push(f.onComment);
     for (const [k, fn] of Object.entries(f.fns ?? {})) {
       if (Object.hasOwn(fns, k)) throw new Error(`기능 이름 겹침: ${k}`);
       fns[k] = fn;

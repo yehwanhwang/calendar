@@ -14,7 +14,7 @@
 - 처음 화면: 소개 세 줄 + 카카오로 시작 → '어떻게 시작할까요?'(새 캘린더 만들기 / 초대 코드로 들어가기) → 짝 초대(`/#/invite`, 코드 복사·보내기). 초대 링크는 `calendar.vizney.com/?invite=코드`(카카오톡 안 화면에서 크롬으로 넘어가도 남도록 `#` 뒤가 아니라 `?` 뒤. `pendingInvite()` 가 이 기기에 하루 적어 둔다).
 - 서버 약속은 프로젝트 파일 `multi-couple/api.md`(createCouple·joinCouple·newInviteCode·leaveCouple·restoreCouple·exportData·deleteAccount). 화면은 `me` 답에 `couple`·`ended` 가 있으면 여러 커플 서버로 보고(`coupleInfo().multi`) 짝 초대·짝 연결 해제·계정 삭제를 보인다. 예전 서버(Apps Script)에서는 그 메뉴를 숨기고 `join` 으로 남은 자리에 들어가며, 두 자리가 다 찼으면 '아직 준비하고 있어요'를 보인다.
 - 아직 꺼 둔 것(`brand.ts`·`Brand.kt` 의 상수): `LEGAL_PAGES_LIVE`(이용약관·개인정보처리방침 페이지를 사이트에 올리면 true → 동의 문구·링크가 보임), `STORE_LIVE`(플레이 스토어에 공개하면 true → '앱 받기'·초대 문구가 스토어 주소로).
-- 미리보기 예시 두 사람은 지우(a)·하늘(b), 저장 키 `couple-calendar-demo-v5`.
+- 미리보기 예시 두 사람은 지우(a)·하늘(b), 저장 키 `couple-calendar-demo-v6`.
 
 ## 저장소 구조
 
@@ -165,3 +165,15 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 메모에도 일정과 같은 카테고리 목록(할 일 제외)을 붙인다. 새 설정은 없다. 메모 `categoryId`(없으면 null).
 - 서버 `saveMemo`: `categoryId` 를 보내지 않으면(옛 앱·옛 웹) 원래 카테고리를 그대로 둔다. 없는 카테고리·할 일은 null. `deleteCategory` 는 메모도 옮길 곳으로(할 일이면 null).
 - 화면: 메모 창 제목 아래 칩 줄(없음 + 카테고리, 고른 걸 다시 누르면 빠짐), 목록 왼쪽 카테고리 막대, 메모에 붙은 카테고리가 있을 때만 위에 거르기 칩(전체 + 쓰인 카테고리). 새 메모는 거르던 카테고리가 기본, '일정으로'는 그 카테고리로. 웹 `MemoView.tsx`, 앱 `ui/OtherScreens.kt`(`MemoScreen`·`MemoEditScreen`, 거르기 상태 `Nav.memoFilter`).
+
+## 미리 챙겨요 · 일정 대화의 도우미 (2026-12-16)
+
+- 계기: 중미산 등산 때 아래 날씨만 보고 갔다가 정상이 춥고 눈이 쌓여 아이젠 없이 위험했다. 정해진 규칙 대신 AI 가 일정 값(제목·날짜·시간·카테고리·메모·준비물·대화)과 지난 기록(메모·대화가 남은 지난 2년 일정)을 읽고 판단한다. 설정 화면은 없다.
+- 도우미는 일정 대화에 함께 있는 참가자처럼 보인다: 대화 사이 테두리 카드(✦ 도우미 · 시각), 준비물이 있으면 `준비물에 넣기 (아이젠·장갑·핫팩)` 버튼 하나. 지울 수 있고 반응도 단다.
+- 매일 아침 9시(KST) cron `prepTips`(annReminders 다음): 앞으로 10일 회차 중 새로 생기거나 바뀐 것만 AI 판단 한 번(`prep.plan`, 구조화 출력·검색 없음) → `prep` 표에 알릴 날(notifyOn)·찾아볼 것·이어지는 교훈. 알릴 날이 되면 웹 검색으로 찾아보고(`prep.say`) 그 일정 대화에 한 마디 + 두 사람에게 알림('대화·사진 일기' 묶음). 회차마다 한 번, 하루 3개까지, 찾아봐도 챙길 게 없으면(SKIP) 남기지 않는다. 한 사람이라도 AI 에 동의해야 돈다.
+- 대화에서 `도우미`라는 낱말을 쓰면 답한다(`onComment` 훅): 곧바로 `pending` 자리를 두고(화면은 '찾아보는 중…', 3초마다 받아 옴), 찾아본 뒤 같은 말을 채운다. 부른 사람이 AI 에 동의하지 않았으면 켜는 법만 말한다.
+- 서버 `server/features/prep.js`, 글 답(웹 검색) `server/ai.js` 의 `aiText`(web_search_20260318, pause_turn 이어 받기. 웹 검색은 인용과 섞여 JSON 스키마 출력과 같이 쓰지 않고, 답 끝 `준비물: a, b` 줄을 `splitItems` 로 뗀다). `couple.js` 의 `addComment` 뒤 훅은 `env.defer`(일꾼은 `ctx.waitUntil`)로 뒤에서 돈다. 테스트 `server/test/prep.test.js`(`settle()` 로 뒤 작업을 기다림).
+- 도우미 말 = comments 표의 `{ authorId: null, authorName: '도우미', bot: true, body, items?, itemsAdded?, pending?, replyTo?, prepFor? }`. 옛 앱에는 '도우미'의 보통 말로 보인다. `addPrepItems({ commentId })` 가 이미 있는 이름은 건너뛰고 준비물에 넣는다.
+- AI 에는 이름 대신 A·B 로 보낸다. 동의 문구(`AI_CONSENT_TEXT`, 웹 `src/lib/ai.ts`, 앱 `ui/AiConsent.kt`)에 메모·일정 대화·웹 검색을 넣었다.
+- 화면: 웹 `EventRoom.tsx`(`.bot-card`), 공용 `src/lib/bot.ts`, 앱 `ui/EventScreen.kt` 의 `BotCard`·`Bot`, `Repo.addPrepItems`. 미리보기 예시에 '중미산 등산'(저장 키 v6).
+- 아직: 기념일 2주 전·당일 알림(annReminders)을 이 판단으로 합치기는 하트 D-day(PR 31) 머지 뒤에 한다.
