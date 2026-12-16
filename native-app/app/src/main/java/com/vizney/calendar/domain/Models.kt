@@ -50,6 +50,8 @@ data class CalEvent(
     val countDays: Boolean? = null,
     /** 생일이면 누구 생일인지(멤버 userId) */
     val annFor: String? = null,
+    /** 하트를 켠, 매년 돌아오지 않는 일정: 달력 위 띠에 D-day 로 보인다(기념일과 달리 알림은 없다) */
+    val starred: Boolean = false,
     val memo: String = "",
     val checklist: List<ChecklistItem> = emptyList(),
     val sourceUid: String? = null,

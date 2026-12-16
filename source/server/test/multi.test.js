@@ -236,7 +236,11 @@ describe('여러 커플 서버', () => {
           { id: 'k1001', data: { userId: 'k1001', role: 'husband', name: '예빵', prefs: {} } },
           { id: 'k1002', data: { userId: 'k1002', role: 'wife', name: '짝꿍', prefs: {} } },
         ],
-        categories: [{ id: 'cat0000001', data: { id: 'cat0000001', name: '남편', color: 'blue', owner: 'husband', kind: 'event', notify: true, sort: 1 } }],
+        categories: [
+          { id: 'cat0000001', data: { id: 'cat0000001', name: '남편', color: 'blue', owner: 'husband', kind: 'event', notify: true, sort: 1 } },
+          { id: 'cat0000002', data: { id: 'cat0000002', name: '아내', color: 'pink', owner: 'wife', kind: 'event', notify: true, sort: 2 } },
+          { id: 'cat0000003', data: { id: 'cat0000003', name: '남편 운동', color: 'green', owner: 'husband', kind: 'event', notify: true, sort: 3 } },
+        ],
         events: [{ id: 'event00001', data: { ...ev({ id: 'event00001', title: '옛 일정' }), createdBy: 'k1001' } }],
         pushsubs: [{ id: 'sub0000001', data: { id: 'sub0000001', userId: 'k1002', kind: 'fcm', token: 'fcm-old-token-xxxxxxxxxxxx' } }],
       },
@@ -252,6 +256,10 @@ describe('여러 커플 서버', () => {
     const sync = (await s.call('sync', token, { since: 500 })).data;
     expect(sync.changes.events.map((x) => x.title)).toEqual(['옛 일정']);
     expect(sync.changes.categories[0].owner).toBe('a');
+    // 예전 기본 카테고리 이름 '남편'·'아내'는 그 자리 사람 이름으로
+    expect(sync.changes.categories.map((c) => `${c.owner} ${c.name}`)).toEqual(['a 예빵', 'b 짝꿍', 'a 남편 운동']);
+    // 바뀐 이름은 이미 다 받은 기기도 다음 동기화에 받는다
+    expect((await s.call('sync', token, { since: 501 })).data.changes.categories.map((c) => c.name).sort()).toEqual(['예빵', '짝꿍']);
     expect(sync.changes.members.map((x) => x.role).sort()).toEqual(['a', 'b']);
     // 다시 해도 같은 커플
     await expect(s.directory.importLegacy(legacy)).rejects.toThrow('already_imported');
@@ -436,5 +444,20 @@ describe('여러 커플 서버', () => {
     expect((await s.call('deleteCategory', a, { id: mine.id, moveTo: both.id })).ok).toBe(true);
     const after = (await s.call('sync', b)).data.changes.memos;
     expect(after).toEqual([expect.objectContaining({ id: 'memo000001', categoryId: both.id })]);
+  });
+  it('별표(기다려지는 일정): 저장되고, 보내지 않으면(옛 앱) 그대로, 별표만 바꾸면 알림 없음', async () => {
+    const s = setup();
+    const { a, b } = await couple(s);
+    await s.call('savePush', b, { subscription: { fcmToken: 'fcm-token-of-b-xxxxxxxxxxxx' } });
+    const pushes = () => s.calls.filter((c) => c.url.startsWith('https://fcm.googleapis.com/')).map((c) => JSON.parse(c.payload).message);
+    const trip = ev({ title: '가족여행 무주', startDate: '2027-01-24', endDate: '2027-01-26' });
+    expect((await s.call('saveEvent', a, { event: trip })).data.starred).toBe(false);
+    s.calls.length = 0;
+    expect((await s.call('saveEvent', b, { event: { ...trip, starred: true } })).data.starred).toBe(true);
+    expect(pushes()).toEqual([]);
+    // 옛 앱은 starred 를 모른다 → 고쳐도 별표는 그대로
+    expect((await s.call('saveEvent', a, { event: { ...trip, title: '가족여행 무주!!!' } })).data).toMatchObject({ starred: true, title: '가족여행 무주!!!' });
+    expect((await s.call('saveEvent', a, { event: { ...trip, starred: false } })).data.starred).toBe(false);
+    expect((await s.call('saveEvent', a, { event: { ...trip, starred: 'yes' } })).data.starred).toBe(false);
   });
 });

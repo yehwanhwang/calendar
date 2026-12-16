@@ -51,6 +51,8 @@ export interface CalEvent {
   countDays?: boolean | null;
   /** 생일이면 누구 생일인지 (members.userId) */
   annFor?: string | null;
+  /** 기다려지는 일정: 달력 위 띠에 ★ D-day 로 보인다 (기념일과 달리 알림은 없다) */
+  starred?: boolean;
   memo: string;
   checklist: ChecklistItem[];
   sourceUid: string | null;
@@ -175,11 +177,11 @@ export const REACTIONS = ['❤️', '👍', '😂', '😮', '😢'];
 /** 서버의 두 자리 값 짝 */
 export const ROLE_PAIR: Record<string, string> = { a: 'b', b: 'a', husband: 'wife', wife: 'husband' };
 
-/** 카테고리 '누구 일정' 표시: 함께 / 나 / 상대 이름 */
+/** 카테고리 '누구 일정' 표시: 함께 / 내 이름 / 상대 이름 (나·짝은 이름이 없을 때만) */
 export function ownerLabel(owner: Who | null | undefined, me: Member | null, partner: Member | null): string {
   if (!owner) return '';
   if (owner === 'both') return '함께';
-  if (me && owner === me.role) return '나';
+  if (me && owner === me.role) return me.name?.trim() || '나';
   return partner?.name?.trim() || '짝';
 }
 

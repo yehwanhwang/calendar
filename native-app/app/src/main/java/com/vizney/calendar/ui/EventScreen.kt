@@ -239,7 +239,7 @@ private fun EventSummary(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ColorBar(catColor, 16.dp, 4.dp)
             Text(catName ?: "카테고리 없음", style = T.label)
-            if (e.isAnniversary) { Icon(Ic.heart, null, tint = p.ink, modifier = Modifier.size(12.dp)); Text("기념일", style = T.label) }
+            if (e.isAnniversary || e.starred) Icon(Ic.heart, "D-day 로 보는 일정", tint = p.ink, modifier = Modifier.size(12.dp))
         }
         Text(
             e.title, style = T.sans(22.sp, FontWeight.ExtraBold, (-0.02).em).copy(lineHeight = 28.sp),

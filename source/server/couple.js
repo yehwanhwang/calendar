@@ -86,6 +86,8 @@ function cleanEvent(e) {
     annKind: e.isAnniversary === true && ANN_KINDS.includes(e.annKind) ? e.annKind : null,
     countDays: e.isAnniversary === true && typeof e.countDays === 'boolean' ? e.countDays : null,
     annFor: e.isAnniversary === true && e.annFor != null && e.annFor !== '' ? text(e.annFor, 64, 'annFor') : null,
+    // 기다려지는 일정: 달력 위 띠에 ★ D-day 로 (기념일과 함께 돌아간다)
+    starred: e.starred === true,
     memo: text(e.memo ?? '', 5000, 'memo'),
     checklist: cleanChecklist(e.checklist ?? []),
     sourceUid: e.sourceUid == null ? null : text(e.sourceUid, 300, 'sourceUid'),
@@ -129,6 +131,37 @@ export function createCoupleApp(env) {
     const m = who && memberOf(who.userId);
     if (!m) fail('not_member');
     return m;
+  }
+
+  /**
+   * 부부 둘만 쓰던 때의 기본 카테고리 이름('남편'·'아내')을 그 자리 사람의 이름으로 바꾼다.
+   * 화면은 사람을 이름으로만 부른다. 바꾼 줄은 번호가 올라 옛 앱도 다음 동기화에 받는다.
+   * 그 자리 사람이 아직 없거나 이름이 없으면 그대로 두고 다음에 다시 본다.
+   */
+  const OLD_PERSON_NAMES = ['남편', '아내'];
+  let oldNamesDone = false;
+  function renameOldPersonCategories() {
+    if (oldNamesDone) return;
+    const todo = () => {
+      const members = live('members').map((r) => r.data);
+      const out = [];
+      let waiting = false;
+      for (const r of live('categories')) {
+        const c = r.data;
+        if (c.owner === 'both' || !OLD_PERSON_NAMES.includes(String(c.name ?? '').trim())) continue;
+        const name = members.find((m) => m.role === c.owner)?.name?.trim();
+        if (name && !OLD_PERSON_NAMES.includes(name)) out.push({ ...c, name: name.slice(0, 20) });
+        else waiting = true;
+      }
+      return { out, waiting };
+    };
+    if (todo().out.length > 0) {
+      env.lock(() => {
+        for (const c of todo().out) store.put('categories', c.id, c, c.name);
+        store.flush();
+      });
+    }
+    oldNamesDone = !todo().waiting;
   }
 
   const partnerOf = (m) => live('members').map((r) => r.data).find((x) => x.userId !== m.userId) ?? null;
@@ -251,11 +284,12 @@ export function createCoupleApp(env) {
   }
 
   const eventLog = (e, kind, detail = '') => ({ kind, eventId: e.id, memoId: null, title: e.title, detail, eventDate: e.startDate });
-  const strip = (e) => JSON.stringify({ ...e, checklist: null, categoryId: null, updatedAt: null, updatedBy: null, createdAt: null, createdBy: null });
+  const strip = (e) => JSON.stringify({ ...e, checklist: null, categoryId: null, starred: null, updatedAt: null, updatedBy: null, createdAt: null, createdBy: null });
 
   const fns = {
     sync: (p, who) => {
       requireMember(who);
+      renameOldPersonCategories();
       const since = Number.isInteger(p.since) && p.since > 0 ? p.since : 0;
       const rev = store.rev();
       const changes = {};
@@ -278,6 +312,8 @@ export function createCoupleApp(env) {
       write(who, (me) => {
         const e = cleanEvent(p.event);
         const prev = data('events', e.id);
+        // 별표를 모르는 옛 앱이 고쳐 저장해도 별표는 그대로 둔다
+        if (p.event.starred === undefined) e.starred = prev?.starred === true;
         const now = nowIso();
         const saved = { ...e, sourceUid: prev ? prev.sourceUid : e.sourceUid, createdBy: prev ? prev.createdBy : me.userId, createdAt: prev ? prev.createdAt : now, updatedBy: me.userId, updatedAt: now };
         store.put('events', e.id, saved, `${e.startDate} ${e.title}`);

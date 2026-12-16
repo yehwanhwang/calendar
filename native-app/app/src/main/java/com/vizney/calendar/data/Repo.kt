@@ -85,11 +85,13 @@ data class Snapshot(
     /** 내 자리와 상대 자리(서버의 role 값). 상대가 아직 없으면 남은 자리. */
     val myRole: String? get() = me?.role
     val partnerRole: String? get() = partner?.role ?: myRole?.let { ROLE_PAIR[it] }
-    /** 카테고리 '누구 일정' 표시: 함께 / 나 / 상대 이름 */
+    /** 내 이름(아직 없으면 '나') */
+    val myName: String get() = me?.name?.ifBlank { null }?.trim() ?: "나"
+    /** 카테고리 '누구 일정' 표시: 함께 / 내 이름 / 상대 이름 (나·짝은 이름이 없을 때만) */
     fun ownerLabel(owner: String?): String? = when (owner) {
         null -> null
         "both" -> "함께"
-        myRole -> "나"
+        myRole -> myName
         else -> partnerName
     }
     fun roleOf(id: String?): String? = members[id]?.role

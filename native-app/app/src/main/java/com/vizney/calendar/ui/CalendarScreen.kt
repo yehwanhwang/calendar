@@ -138,7 +138,7 @@ fun CalendarScreen() {
     val visible = remember(s) { s.visibleEvents }
     val calEvents = remember(visible, todoId) { visible.filter { it.categoryId != todoId || todoId == null } }
     val todoLists = remember(s) { s.visibleTodoLists }
-    val anniversaries = remember(s.events, today) { bandItems(Anniversaries.upcoming(s.events.values, today)) }
+    val anniversaries = remember(s.events, today) { bandItems(Anniversaries.upcomingDays(s.events.values, today)) }
     var showFilter by remember { mutableStateOf(false) }
     // 달력 표시: 밑줄 친 날(출근 등)은 날짜 숫자 밑줄, 스티커(이모지)는 칸 맨 아래
     val myMarks = s.me?.prefs?.marks
@@ -150,7 +150,8 @@ fun CalendarScreen() {
         theirs = partnerMarks?.days.orEmpty(),
         myName = myMarks?.name ?: "출근",
         theirName = partnerMarks?.name ?: "출근",
-        partner = s.partner?.name?.ifBlank { null } ?: "짝",
+        me = s.myName,
+        partner = s.partnerName,
     )
 
     val copying = Nav.copyFrom?.let { s.events[it] }
@@ -347,12 +348,14 @@ private fun MonthGrid(
                                     .semantics { contentDescription = Dates.formatDay(date) + (if (has) ", 일정 있음" else "") + marks.label(date)?.let { ", $it" }.orEmpty() },
                             ) {
                                 Box(
-                                    Modifier.align(Alignment.TopCenter).padding(top = 3.dp).size(24.dp).clip(CircleShape)
+                                    Modifier.align(Alignment.TopCenter).padding(top = 2.dp).size(26.dp).clip(CircleShape)
                                         .background(if (isToday) p.ink else androidx.compose.ui.graphics.Color.Transparent),
                                     contentAlignment = Alignment.Center,
                                 ) {
+                                    val dayNum = LocalDate.parse(date).dayOfMonth
                                     Text(
-                                        "${LocalDate.parse(date).dayOfMonth}",
+                                        "$dayNum",
+                                        modifier = Modifier.offset(x = numNudgeX(dayNum)),
                                         style = T.num(14.sp, if (isToday) FontWeight.ExtraBold else FontWeight.SemiBold),
                                         color = when {
                                             isToday -> p.onInk
@@ -362,11 +365,12 @@ private fun MonthGrid(
                                         },
                                     )
                                 }
-                                // 밑줄 친 날(출근 등): 숫자 바로 아래 짧은 줄. 내 것은 검정, 짝 것만 있으면 옅게. 오늘은 원 안에 흰 줄
-                                if (anyWork) Box(
-                                    Modifier.align(Alignment.TopCenter).padding(top = if (isToday) 22.dp else 25.dp)
-                                        .size(if (isToday) 10.dp else 13.dp, 2.dp).clip(RoundedCornerShape(1.dp))
-                                        .background(if (isToday) p.onInk else if (!myWork || !inMonth) p.faint else p.ink),
+                                // 밑줄 친 날(출근 등): 숫자 바로 아래 짧은 줄. 내 것은 검정, 짝 것만 있으면 옅게.
+                                // 오늘은 원 안에 숫자만(2026-12-16, 타임트리·삼성·아웃룩 비교 후). 오늘 출근은 아래 시트의 '나 출근'으로 보인다
+                                if (anyWork && !isToday) Box(
+                                    Modifier.align(Alignment.TopCenter).padding(top = 25.dp)
+                                        .size(13.dp, 2.dp).clip(RoundedCornerShape(1.dp))
+                                        .background(if (!myWork || !inMonth) p.faint else p.ink),
                                 )
                                 if (picked) Box(
                                     Modifier.align(Alignment.BottomEnd).padding(4.dp).size(16.dp).clip(CircleShape).background(p.ink),
@@ -576,6 +580,9 @@ private fun CopyBar(src: CalEvent) {
         }
     }
 }
+
+/** 오늘 원 안 숫자 자리(2026-12-16): Inter Tight 의 '1' 은 왼쪽 깃발 때문에 글자 무게가 오른쪽으로 쏠려 보인다. 1로 시작하는 날짜(1, 10~19)만 살짝 왼쪽으로 */
+private fun numNudgeX(day: Int) = if (day == 1 || day in 10..19) (-0.5).dp else 0.dp
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -793,7 +800,7 @@ private fun OccRow(o: Occurrence, date: String, s: Snapshot, comments: Int) {
             Text(e.title, style = T.bodyBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (sub.isNotEmpty()) Text(sub, style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (e.isAnniversary) Icon(Ic.heart, "기념일", tint = p.ink, modifier = Modifier.size(14.dp))
+        if (Anniversaries.isHearted(e)) Icon(Ic.heart, "D-day 로 보는 일정", tint = p.ink, modifier = Modifier.size(14.dp))
     }
 }
 
@@ -846,18 +853,18 @@ private fun CategoryFilter(s: Snapshot) {
 private class MarkInput(
     val mineWork: Set<String>, val theirWork: Set<String>,
     val mine: Map<String, List<String>>, val theirs: Map<String, List<String>>,
-    val myName: String, val theirName: String, val partner: String,
+    val myName: String, val theirName: String, val me: String, val partner: String,
 ) {
-    /** 그날 밑줄 한 마디: '나 출근 · 하늘 학원' */
+    /** 그날 밑줄 한 마디: '지우 출근 · 하늘 학원' (나·짝이 아니라 각자 이름) */
     fun workLabel(date: String): String? = listOfNotNull(
-        if (date in mineWork) "나 $myName" else null,
+        if (date in mineWork) "$me $myName" else null,
         if (date in theirWork) "$partner $theirName" else null,
     ).joinToString(" · ").ifEmpty { null }
 
     /** 그날 칸에 보일 스티커(내 것 먼저, 겹치는 것은 한 번만, 셋까지) */
     fun stickers(date: String): List<String> = (mine[date].orEmpty() + theirs[date].orEmpty()).distinct().take(Marks.STICKER_MAX)
 
-    /** 읽어 주는 말: '나 출근, 스티커 🍞 ❤️' */
+    /** 읽어 주는 말: '지우 출근, 스티커 🍞 ❤️' */
     fun label(date: String): String? = listOfNotNull(
         workLabel(date),
         stickers(date).takeIf { it.isNotEmpty() }?.let { "스티커 " + it.joinToString(" ") },

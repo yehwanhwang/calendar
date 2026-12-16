@@ -18,6 +18,8 @@ export interface AnniversaryInfo {
   key: string;
   /** 두 사람 생일이 같은 날이라 하나로 합친 회차 */
   together?: boolean;
+  /** 매년 돌아오는 기념일이 아닌 하트 일정(알림·제안 없음) */
+  star?: boolean;
 }
 
 /** 알림: 2주 전(일정 제안)과 당일(축하) 두 번만 */
@@ -122,6 +124,55 @@ export function upcomingAnniversaries(events: CalEvent[], today: string, withinD
     }
   }
   return out.sort((a, b) => a.dday - b.dday || a.label.localeCompare(b.label));
+}
+
+/** 하트를 켠 일정인가 (제목 옆 하트 하나로 통일: 달력 위 띠에 D-day 로 보인다) */
+export function isHearted(e: CalEvent): boolean {
+  return e.isAnniversary || e.starred === true;
+}
+
+/** 제목으로 기념일 종류를 짐작한다(설정 칩을 없애서). 이미 정해 둔 종류가 있으면 그대로 */
+export function guessAnnKind(e: CalEvent): AnnKind {
+  if (e.annKind) return e.annKind;
+  if (/결혼\s*기념/.test(e.title)) return 'wedding';
+  if (/생일|생신/.test(e.title)) return 'birthday';
+  return 'other';
+}
+
+/**
+ * 하트를 켜고 끈 결과. 설정은 하트 하나뿐이고 나머지는 일정을 읽어 정한다:
+ * 매년(음력 매년) 돌아오는 하트 일정 = 기념일(isAnniversary: N주년, 2주 전·당일 알림),
+ * 그 밖의 하트 일정 = 기다리는 날(starred: D-day 만, 알림 없음).
+ */
+export function applyHeart<T extends CalEvent>(e: T, on: boolean): T {
+  if (!on) return { ...e, isAnniversary: false, starred: false };
+  const yearly = e.repeat === 'yearly' || e.repeat === 'lunar_yearly';
+  if (yearly) return { ...e, isAnniversary: true, starred: false, annKind: guessAnnKind(e) };
+  return { ...e, isAnniversary: false, starred: true };
+}
+
+/**
+ * 하트 켠 일정 중 기념일(매년)이 아닌 것: 다가오는 회차 하나씩. 여러 날 일정은 끝날 때까지 D-day.
+ * 알림은 없다(기념일 알림 dueReminders 와 따로).
+ */
+export function upcomingStarred(events: CalEvent[], today: string, withinDays = 366): AnniversaryInfo[] {
+  const out: AnniversaryInfo[] = [];
+  for (const e of events) {
+    if (!e.starred || e.isAnniversary) continue;
+    const o = nextOccurrence(e, today, withinDays);
+    if (!o) continue;
+    const dday = Math.max(0, diffDays(o.date, today));
+    if (dday > withinDays) continue;
+    out.push({ event: e, date: o.date, dday, years: 0, days: 0, kind: 'other', label: e.title, key: `${e.id}:${o.date}`, star: true });
+  }
+  return out;
+}
+
+/** 달력 위 띠·목록: 하트 켠 일정(기념일 + 기다리는 날)을 가까운 순으로 */
+export function upcomingDays(events: CalEvent[], today: string, withinDays = 366): AnniversaryInfo[] {
+  return [...upcomingAnniversaries(events, today, withinDays), ...upcomingStarred(events, today, withinDays)].sort(
+    (a, b) => a.dday - b.dday || a.label.localeCompare(b.label),
+  );
 }
 
 /** 오늘 알려야 할 기념일: 2주 전과 당일 */

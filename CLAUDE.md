@@ -131,7 +131,9 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 ## 달력 표시: 밑줄과 스티커 (2026-12-12, PR 17)
 
 - 사용자는 프리랜서라 출근 요일이 그때그때 다르다. 빗금(PR 14)은 부담스럽다고 해서 바꿨다. 설정·규칙을 늘리지 말고, 모양은 시안 그림을 먼저 보여 주고 고르게 한다.
-- 두 가지뿐이다. **밑줄** = 날짜 숫자 아래 짧은 줄(출근일. 내 것 검정, 짝 것만 있으면 옅게, 오늘은 원 안 흰 줄). **스티커** = 칸 맨 아래 이모지, 하루 3개까지(내 것 먼저, 짝 것과 나란히). 스티커가 붙은 주는 막대 한 줄을 비운다.
+- 두 가지뿐이다. **밑줄** = 날짜 숫자 아래 짧은 줄(출근일. 내 것 검정, 짝 것만 있으면 옅게, 오늘은 그리지 않음).
+- 오늘 원 안 자리(2026-12-16, 타임트리·삼성·아웃룩 비교): 원(앱·웹 26, 앱은 예전 24dp) 안에는 숫자만. 오늘 출근 밑줄은 그리지 않는다(아래 시트 '이름 출근'). 웹은 `.num .n` 을 `text-box: trim-both cap alphabetic` 로 글자 높이만큼 잘라 정확히 가운데. 앱 Inter Tight 의 `1` 로 시작하는 날짜는 0.5dp 왼쪽(`numNudgeX`).
+- **스티커** = 칸 맨 아래 이모지, 하루 3개까지(내 것 먼저, 짝 것과 나란히). 스티커가 붙은 주는 막대 한 줄을 비운다.
 - 앱: 날짜를 길게 누르면 '달력에 표시하기'(설정의 같은 이름 줄로도 들어감). 아래 줄 맨 앞이 밑줄, 그 뒤가 스티커(기본 몇 개 + 써 본 것 + 직접 입력). 날짜를 누르면 들어가고 다시 누르면 빠진다. 설정 화면은 따로 없다. 코드 `ui/CalendarScreen.kt`(`MarkInput`·`MarkBar`), `ui/Nav.kt`(`markWork`·`markDays`·`brush`).
 - 서버 `setMarks({ add, remove, set })` → `member.prefs.marks = { name, work, dates, days }`. `dates` = 밑줄 친 날(쉬는 날 찾기에서 일하는 날. 밑줄이 있는 달의 나머지는 쉬는 날), `days` = `{ 날짜: [이모지] }`(보이기만 함). 규칙 `source/server/freetime.js` 의 `applyMarks`·`withMarks`.
 - 웹은 보기만(`CalendarView.tsx`, `src/lib/marks.ts`). 타임트리 가져오기의 내 출근 → 밑줄.
@@ -165,6 +167,15 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 메모에도 일정과 같은 카테고리 목록(할 일 제외)을 붙인다. 새 설정은 없다. 메모 `categoryId`(없으면 null).
 - 서버 `saveMemo`: `categoryId` 를 보내지 않으면(옛 앱·옛 웹) 원래 카테고리를 그대로 둔다. 없는 카테고리·할 일은 null. `deleteCategory` 는 메모도 옮길 곳으로(할 일이면 null).
 - 화면: 메모 창 제목 아래 칩 줄(없음 + 카테고리, 고른 걸 다시 누르면 빠짐), 목록 왼쪽 카테고리 막대, 메모에 붙은 카테고리가 있을 때만 위에 거르기 칩(전체 + 쓰인 카테고리). 새 메모는 거르던 카테고리가 기본, '일정으로'는 그 카테고리로. 웹 `MemoView.tsx`, 앱 `ui/OtherScreens.kt`(`MemoScreen`·`MemoEditScreen`, 거르기 상태 `Nav.memoFilter`).
+
+## 하트 D-day: 기념일 설정 없이 제목 옆 하트 하나 (2026-12-16)
+
+- 사용자 말 "너무 복잡하다. 기념일도 없애 버리고 제목 옆 하트로 통일하고 다 하트로 보여주자." 일정 편집 화면에는 기념일 스위치·종류 칩·D-day 줄이 없다. **제목 오른쪽 하트** 하나만 있고, 켜면 달력 위 띠에 D-day 로 보인다(켰을 때만 제목 아래 한 줄 안내). 별표·기념일 구분 아이콘 없이 띠·목록·하루 목록 모두 하트.
+- 설정 대신 일정을 읽어 정한다(`applyHeart`, 저장할 때 한 번 더 맞춤): 하트 + 매년/음력 매년 반복 = 기념일(`isAnniversary`: N주년, 2주 전 제안·당일 축하 알림, 종류 `annKind` 는 제목으로 짐작 — '결혼 기념' wedding, '생일·생신' birthday, 그 밖 other, 이미 있으면 그대로). 하트 + 그 밖의 일정 = 기다리는 날(`starred`: D-day 만, 알림 없음, 여러 날 일정은 끝날 때까지 D-day, 지나면 사라짐).
+- 띠를 누르면 '다가오는 날' 목록. 앱에서 기념일 줄은 제안 화면, 그 밖은 그 일정으로. 앱 목록 아래 '결혼기념일 넣기·생일 넣기' 버튼은 그대로(하트 켠 매년 일정을 만든다).
+- 서버 이벤트 `starred`(boolean). `saveEvent` 에 `starred` 가 없으면(옛 앱) 원래 값을 그대로 두고, `starred` 만 바뀌면 짝에게 '일정을 바꿨어요' 알림을 보내지 않는다(`strip`).
+- 규칙: 웹 `src/lib/anniversary.ts` 의 `isHearted`·`applyHeart`·`guessAnnKind`·`upcomingStarred`·`upcomingDays`, 앱 `domain/Recurrence.kt` `Anniversaries` 의 같은 이름. 화면: 웹 `EventEditor.tsx` `.ed-heart`, 앱 `ui/EditorScreen.kt`.
+- 거쳐 온 안(안 씀): 제목 옆 별(★ 따로), 'D-day' 한 줄 칩(안 함·기다리는 날·기념일). 사용자는 선택지가 늘면 복잡하다고 본다.
 
 ## 미리 챙겨요 · 일정 대화의 도우미 (2026-12-16)
 
