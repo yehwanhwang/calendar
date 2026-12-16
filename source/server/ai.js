@@ -23,7 +23,7 @@ const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
 /** 화면이 보여 줄 공통 동의 문구 (각 기능이 따로 쓰지 않는다) */
 export const AI_CONSENT_TEXT =
-  'AI 도우미를 켜면, 요청한 내용(붙여 넣은 문자·캡처 사진)과 일정 요약·메모·일정 대화가 답을 만들기 위해 Anthropic의 Claude로 보내지고, 날씨·길 상황은 웹에서 찾아봐요. 보낸 내용은 답을 만드는 데만 쓰이고 학습에 쓰이지 않아요. 설정에서 언제든 끌 수 있어요.';
+  'AI를 켜면, 요청한 내용(붙여 넣은 문자·캡처 사진)과 일정 요약·메모·일정 대화가 답을 만들기 위해 Anthropic의 Claude로 보내지고, 날씨·길 상황은 웹에서 찾아봐요. 보낸 내용은 답을 만드는 데만 쓰이고 학습에 쓰이지 않아요. 설정에서 언제든 끌 수 있어요.';
 
 /** couple.js 의 handle 이 오류 코드로 돌려주도록 같은 AppError 를 쓴다 */
 export { AppError as AiError };
@@ -40,7 +40,7 @@ export function fetchFromEnv(envFetch) {
   };
 }
 
-/** 사용자가 AI 도우미에 동의했는지. member.prefs.aiConsent(ISO 시각)가 없으면 ai_consent_required */
+/** 사용자가 AI에 동의했는지. member.prefs.aiConsent(ISO 시각)가 없으면 ai_consent_required */
 export function requireAiConsent(member) {
   const at = member?.prefs?.aiConsent;
   if (typeof at !== 'string' || !at) fail('ai_consent_required');

@@ -66,7 +66,7 @@ export default (ctx) => {
     const r = byRole();
     const t = today();
     let profile = plainProfile(events(), categories(), t);
-    // 둘의 일정을 함께 보내므로 두 사람 다 AI 도우미에 동의했을 때만
+    // 둘의 일정을 함께 보내므로 두 사람 다 AI에 동의했을 때만
     if (r.a?.prefs?.aiConsent && r.b?.prefs?.aiConsent) {
       try {
         const raw = await aiJson(aiEnvFor(ctx), profilePrompt({ events: events(), categories: categories(), today: t, names: names(r), upcoming }));

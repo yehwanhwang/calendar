@@ -1,4 +1,4 @@
-// AI 도우미 공통: 켜기·끄기(동의). 문구는 화면 한 곳(src/lib/ai.ts)에서 보여 준다.
+// AI 공통: 켜기·끄기(동의). 문구는 화면 한 곳(src/lib/ai.ts)에서 보여 준다.
 // 기능별 AI 함수는 각자 파일(event-draft.js 등)에 두고 server/ai.js 의 aiJson 만 쓴다.
 export default (ctx) => ({
   fns: {

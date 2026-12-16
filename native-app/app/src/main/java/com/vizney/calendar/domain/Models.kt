@@ -77,11 +77,13 @@ data class Comment(
     val reactions: List<Reaction> = emptyList(),
     /** 대화에 올린 사진(준비물 캡처 등). 사진만 보내면 body 는 빈 글 */
     val photos: List<DiaryPhoto> = emptyList(),
-    /** 도우미(AI)가 남긴 말: authorId 없이 authorName '도우미' (서버 features/prep.js) */
+    /** AI 가 남긴 말: authorId 없이 authorName Bot.NAME (서버 features/prep.js) */
     val bot: Boolean = false,
-    /** 도우미가 찾아보는 중(답이 오면 같은 말이 채워진다) */
+    /** 물음에 조용히 붙인 AI 답: 대화 말로 보이지 않고 replyTo 말풍선 아래 한 줄로 보인다 */
+    val note: Boolean = false,
+    /** 찾아보는 중(예전 방식의 답 자리) */
     val pending: Boolean = false,
-    /** 도우미가 권한 준비물. '준비물에 넣기'로 일정 준비물에 넣는다 */
+    /** AI 가 권한 준비물. '준비물에 넣기'로 일정 준비물에 넣는다 */
     val items: List<String> = emptyList(),
     val itemsAdded: Boolean = false,
     val replyTo: String? = null,
@@ -130,7 +132,7 @@ data class MemberPrefs(
     /** 둘의 쉬는 날: 데이트 제안에 쓰는 사는 곳, 주간 알림(서버 setOffPattern 이 저장, savePrefs 는 건드리지 않음) */
     val dateRegion: String? = null,
     val weeklyNudge: Boolean = true,
-    /** AI 도우미에 동의한 때(ISO). 없으면 꺼짐 */
+    /** AI 에 동의한 때(ISO). 없으면 꺼짐 */
     val aiConsent: String? = null,
     /** 달력 표시: 밑줄 친 날과 날짜 스티커(서버 setMarks 가 저장) */
     val marks: Marks? = null,

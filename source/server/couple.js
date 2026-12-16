@@ -387,7 +387,7 @@ export function createCoupleApp(env) {
         queuePush(me, { title: `${me.name} · ${e.title}`, body: said.slice(0, 200), url: `./#/event/${e.id}`, tag: `comments-${e.id}` }, 'talk');
         return c;
       });
-      // 덧붙인 기능이 새 말에 이어서 할 일(예: 도우미를 부르면 답하기). 답을 기다리지 않고 뒤에서 한다
+      // 덧붙인 기능이 새 말에 이어서 할 일(예: 물음 아래 AI 한 줄 답). 답을 기다리지 않고 뒤에서 한다
       if (added) for (const hook of commentHooks) later(() => hook(out, who));
       return out;
     },
@@ -400,6 +400,8 @@ export function createCoupleApp(env) {
         if (c.authorId && c.authorId !== me.userId) fail('forbidden');
         files = photoFiles(c);
         store.remove('comments', c.id);
+        // 그 말 아래 붙은 AI 한 줄 답도 같이 지운다(features/prep.js)
+        if (data('comments', `note-${c.id}`.slice(0, 64))) store.remove('comments', `note-${c.id}`.slice(0, 64));
         return { id: c.id };
       });
       if (files.length && env.photos) await env.photos.remove(files);

@@ -3,7 +3,7 @@ import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, Memo, Ro
 import type { AuthUser, ImportBundle, Repo, Table } from './repo';
 import { addDays, newId, todayKST, weekday } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
-import { BOT_NAME, callsBot } from './bot';
+import { BOT_NAME, worthReading } from './bot';
 
 const KEY = 'couple-calendar-demo-v6';
 // 예시 두 사람: 지우(만든 사람, 자리 a)·하늘(들어온 사람, 자리 b)
@@ -161,7 +161,7 @@ export function seed(today = todayKST()): DemoData {
     c(trip.id, PERSON_B, '렌터카는 내가 예약할게요', 600, [{ userId: PERSON_A, emoji: '👍' }]),
     c(hike.id, PERSON_B, '휴양림에서 1박 하고 아침에 올라가요', 900),
     c(hike.id, PERSON_A, '좋아요 8시 출발!', 880),
-    // 미리 챙겨요(도우미): 실제 서버는 매일 아침 일정을 읽고 알맞은 날 남긴다
+    // 미리 챙겨요: 실제 서버는 매일 아침 일정을 읽고 알맞은 날 남긴다
     {
       ...c(hike.id, '', '아래는 영상 3도인데 정상(834m)은 영하 7도예요. 지난 화요일에 눈이 와서 정상 길에 눈과 얼음이 남아 있다는 후기가 많아요. 바람까지 불면 체감 영하 13도라 손이 금방 얼어요.', 60),
       authorId: null,
@@ -171,6 +171,17 @@ export function seed(today = todayKST()): DemoData {
       prepFor: d(5),
     },
   ];
+  // 물음에는 AI 가 조용히 한 줄을 붙인다(대화 말이 아니라 그 말풍선 아래)
+  const asked = c(hike.id, PERSON_B, '몇 시까지 내려와야 안 어두워?', 40);
+  comments.push(asked, {
+    ...c(hike.id, '', '그날 해는 오후 5시 20분쯤 져요. 산속은 4시 반이면 어둑해지니 2시에 내려오는 계획이면 넉넉해요. 늦어질 때를 생각해 헤드랜턴 하나는 챙기면 좋아요.', 39),
+    authorId: null,
+    authorName: BOT_NAME,
+    bot: true,
+    note: true,
+    replyTo: asked.id,
+    items: ['헤드랜턴'],
+  });
   const memos: Memo[] = [
     { id: newId(), title: '가고 싶은 곳', body: '양양 서피비치\n강릉 커피거리', categoryId: CAT.both, createdBy: PERSON_B, createdAt: ago(4000), updatedAt: ago(30) },
     { id: newId(), title: '클라이밍 다음 목표', body: '초록 난이도 다 풀기', categoryId: CAT.workout, createdBy: PERSON_A, createdAt: ago(4500), updatedAt: ago(900) },
@@ -507,17 +518,13 @@ export const localRepo: Repo = {
     if (e) log(data, eventLog(e, 'comment', (body || `사진 ${photos.length}장`).slice(0, 120)));
     changed('comments');
     changed('activity');
-    // 미리보기: 도우미를 부르면 잠깐 '찾아보는 중'을 보이고 흉내 낸 답을 남긴다(실제 서버는 웹에서 찾아본다)
-    if (callsBot(body)) {
-      const bid = newId();
-      const reply = (fields: Partial<Comment>) => {
+    // 미리보기: 물음이면 AI 가 조용히 한 줄을 붙이는 모습을 흉내 낸다(실제 서버는 도울 수 있는 물음인지 판단하고 웹에서 찾아본다)
+    if (worthReading(body) && /[?？]|려나|할까|을까|ㄹ까/.test(body)) {
+      setTimeout(() => {
         const d = load();
-        d.comments = d.comments.filter((x) => x.id !== bid);
-        d.comments.push({ id: bid, eventId, authorId: null, authorName: BOT_NAME, bot: true, body: '', createdAt: stamp(), reactions: [], replyTo: c.id, ...fields });
+        d.comments.push({ id: newId(), eventId, authorId: null, authorName: BOT_NAME, bot: true, note: true, body: '미리보기라 실제로 찾아보지는 않았어요. 앱에서는 물음을 읽고 도울 수 있을 때만 이렇게 한 줄을 붙여요.', createdAt: stamp(), reactions: [], replyTo: c.id });
         changed('comments');
-      };
-      reply({ pending: true });
-      setTimeout(() => reply({ body: '미리보기라 실제로 찾아보지는 않았어요. 앱에서 부르면 날씨·길 상황을 찾아보고 답해요.', items: ['바람막이'] }), 1500);
+      }, 1500);
     }
     return c;
   },

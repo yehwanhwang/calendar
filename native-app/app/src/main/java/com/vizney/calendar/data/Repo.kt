@@ -422,7 +422,7 @@ object Repo {
         }
     }
 
-    /** 덧붙인 기능(server/features/)을 부른다: AI 도우미 등. 오류는 ApiError(message = 한국어 문장) */
+    /** 덧붙인 기능(server/features/)을 부른다: AI 등. 오류는 ApiError(message = 한국어 문장) */
     suspend fun callFn(fn: String, p: JsonObject = JsonObject(emptyMap())): JsonElement = rpc(fn, p)
 
     // ---- 사본 ----
@@ -631,7 +631,7 @@ object Repo {
         }
     }
 
-    /** 도우미 말의 준비물을 그 일정 준비물에 넣는다(이미 있는 이름은 건너뜀). 서버 addPrepItems */
+    /** AI 말의 준비물을 그 일정 준비물에 넣는다(이미 있는 이름은 건너뜀). 서버 addPrepItems */
     fun addPrepItems(commentId: String) {
         val c = _data.value?.comments?.get(commentId) ?: return
         if (!c.bot || c.items.isEmpty() || c.itemsAdded) return
