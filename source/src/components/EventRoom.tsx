@@ -38,6 +38,9 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   // 도우미가 찾아보는 중이면 답이 올 때까지 자주 받아 온다(2분까지)
   const waitingBot = comments.some((c) => c.bot && c.pending);
   const askedAt = useRef(0);
+  /** 물음에 붙은 도우미 한 줄(물은 말 id → 답) */
+  const notes = new Map(comments.filter((c) => c.bot && c.note && c.replyTo && !c.pending && c.body).map((c) => [c.replyTo!, c]));
+  const [openNote, setOpenNote] = useState<string | null>(null);
   useEffect(() => {
     if (!waitingBot && Date.now() - askedAt.current > 10_000) return;
     const started = Date.now();
@@ -324,6 +327,8 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
         {comments.length === 0 && !uploading && <p className="hint pad-x">첫 마디를 남기거나 준비물 캡처를 올려 보세요. ‘도우미’를 부르면 날씨·길 상황을 찾아봐 줘요.</p>}
         <ul className="bubbles">
           {comments.map((c, i) => {
+            // 물음에 붙인 조용한 답은 그 말풍선 아래에서 보인다
+            if (c.bot && c.note && c.replyTo && comments.some((x) => x.id === c.replyTo)) return null;
             if (c.bot) {
               const grouped = groupReactions(c);
               return (
@@ -409,6 +414,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
                     {c.body}
                   </button>
                 )}
+                {notes.get(c.id) && <BotNote note={notes.get(c.id)!} open={openNote === c.id} onToggle={() => setOpenNote(openNote === c.id ? null : c.id)} onAdd={addItems} />}
                 {grouped.length > 0 && (
                   <span className="reactions">
                     {grouped.map((g) => (
@@ -494,6 +500,33 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
         </div>
       </div>
       {viewer && <Viewer photos={viewer.photos} start={viewer.start} onClose={() => setViewer(null)} />}
+    </div>
+  );
+}
+
+/** 물음 아래 도우미 한 줄: 첫 문장만 옅게, 누르면 펼쳐 전부와 '준비물에 넣기' */
+function BotNote({ note, open, onToggle, onAdd }: { note: Comment; open: boolean; onToggle: () => void; onAdd: (c: Comment) => void }) {
+  const first = note.body.split(/(?<=[.!?요])\s+/)[0];
+  return (
+    <div className={`bot-note ${open ? 'open' : ''}`}>
+      <button type="button" className="bot-note-line" aria-expanded={open} onClick={onToggle}>
+        <Icon name="sparkle" size={12} />
+        <span>{open ? `${BOT_NAME}가 찾아봤어요` : first}</span>
+        {!open && <Icon name="right" size={12} />}
+      </button>
+      {open && (
+        <div className="bot-note-body">
+          <p>{note.body}</p>
+          {note.items && note.items.length > 0 &&
+            (note.itemsAdded ? (
+              <span className="bot-done">준비물에 넣었어요</span>
+            ) : (
+              <button type="button" className="bot-add" onClick={() => onAdd(note)}>
+                {addItemsLabel(note.items)}
+              </button>
+            ))}
+        </div>
+      )}
     </div>
   );
 }
