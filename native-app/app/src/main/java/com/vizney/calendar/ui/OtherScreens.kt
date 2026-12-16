@@ -406,7 +406,7 @@ fun SettingsScreen() {
                         // 카테고리 색을 바로 보이게: 동그란 색 점
                         Box(Modifier.size(20.dp).clip(CircleShape).background(categoryColor(c.color, p.dark)))
                     },
-                    sub = listOfNotNull(s.ownerLabel(c.owner), if (c.isTodo) "할 일 목록" else null, if (!c.notify) "알림 끔" else null, if (c.id in s.hidden) "내 달력에서 가림" else null).joinToString(" · "),
+                    sub = listOfNotNull(s.ownerLabel(c.owner)?.takeIf { it != c.name.trim() }, if (c.isTodo) "할 일 목록" else null, if (!c.notify) "알림 끔" else null, if (c.id in s.hidden) "내 달력에서 가림" else null).joinToString(" · "),
                     trailing = { Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(18.dp)) },
                 ) { Nav.push(Screen.CategoryEdit(c.id)) }
             }

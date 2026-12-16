@@ -238,8 +238,10 @@ export function SettingsView() {
               <Dot color={c.color} />
               <span className="k">{c.name}</span>
               <span className="v">
-                {c.kind === 'todo' ? '할 일 목록' : ownerLabel(c.owner, me, partner)}
-                {!c.notify && ' · 알림 끔'} · {countOf(c)}
+                {/* 누구 일정이 카테고리 이름과 같으면('지우' 카테고리 · 지우) 빼고 개수만 */}
+                {[c.kind === 'todo' ? '할 일 목록' : ownerLabel(c.owner, me, partner), !c.notify && '알림 끔', String(countOf(c))]
+                  .filter((x, i) => x && !(i === 0 && x === c.name.trim()))
+                  .join(' · ')}
               </span>
               <span className="chev">
                 <Icon name="right" size={16} />
