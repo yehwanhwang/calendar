@@ -83,10 +83,10 @@ import kotlinx.coroutines.launch
 
 @Composable
 private fun TabHeader(title: String, action: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    TabHeaderRow(bottom = 6.dp) {
         Text(title, style = T.title, modifier = Modifier.weight(1f))
         action?.invoke()
-        IconBtn(Ic.settings, "설정") { Nav.push(Screen.Settings) }
+        SettingsBtn()
     }
 }
 
