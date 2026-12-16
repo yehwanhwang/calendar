@@ -86,6 +86,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 오늘은 숫자를 채운 원(라이트: 검정 원·흰 글씨), 고른 날은 옅은 회색. 달 제목은 `12월`(올해가 아닐 때만 `2027년 1월`).
 - 일정 방의 '사진·동영상' 자동 모음 자리는 `source/src/lib/features.ts` 의 `SHOW_PHOTOS` 로 숨겨 두었다(대화에 직접 올리는 사진과는 다르다).
 - 문구는 친근한 해요체.
+- 앱 아이콘(2026-12-16 사용자 선택): 먹색 그러데이션 바탕 + 흰 카드 한 장 + 먹색 하트와 달력 고리 두 개. 비상연락망(family-sos)과 같은 틀로 카드 안 기호만 다른 세트. 원본은 `native-app/art/icon-calendar.svg` 하나, `python3 native-app/tools/gen-icons.py` 로 웹 아이콘(`source/public/icons/`)과 앱 mipmap(적응형 바탕·앞그림 두 겹)을 만든다.
 
 ## 참고 문서
 
