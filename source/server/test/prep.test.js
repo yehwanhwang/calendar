@@ -1,0 +1,232 @@
+// 미리 챙겨요(도우미): 매일 아침 판단 → 알맞은 날 대화에 한 마디, 대화에서 부르면 답하기, 준비물에 넣기. Claude 는 가짜.
+import { describe, expect, it } from 'vitest';
+import crypto from 'node:crypto';
+import { memoryService } from '../memory-service.js';
+import { callsBot, splitItems } from '../features/prep.js';
+
+const SITE = 'https://calendar.example/';
+const ev = (over) => ({
+  id: crypto.randomUUID(),
+  title: '일정',
+  categoryId: null,
+  startDate: '2026-12-19',
+  endDate: '2026-12-19',
+  startTime: null,
+  endTime: null,
+  repeat: 'none',
+  repeatDays: [],
+  lunarMonth: null,
+  lunarDay: null,
+  lunarLeap: false,
+  isAnniversary: false,
+  memo: '',
+  checklist: [],
+  sourceUid: null,
+  ...over,
+});
+
+function setup(start = '2026-12-16T00:00:00Z') {
+  let clock = Date.parse(start);
+  const pushes = [];
+  const ai = [];
+  /** 차례대로 돌려줄 가짜 답(없으면 기본 답) */
+  const queue = [];
+  const fetch = (req) => {
+    if (req.url === 'https://kauth.kakao.com/oauth/token') return { code: 200, text: JSON.stringify({ access_token: `at-${req.payload.code}` }) };
+    if (req.url === 'https://kapi.kakao.com/v2/user/me') {
+      const n = req.headers.Authorization.replace(/^Bearer (at|app)-u/, '');
+      return { code: 200, text: JSON.stringify({ id: 1000 + Number(n), kakao_account: { profile: { nickname: `사용자${n}` } } }) };
+    }
+    if (req.url.startsWith('https://api.anthropic.com/v1/messages')) {
+      const body = JSON.parse(req.payload);
+      ai.push(body);
+      const next = queue.shift();
+      const msg = (content, stop = 'end_turn') => ({ code: 200, text: JSON.stringify({ id: `msg_${ai.length}`, type: 'message', role: 'assistant', model: body.model, stop_reason: stop, content, usage: { input_tokens: 1, output_tokens: 1 } }) });
+      if (next) return msg(next.content, next.stop);
+      if (body.output_config?.format) return msg([{ type: 'text', text: JSON.stringify({ checks: [] }) }]);
+      return msg([{ type: 'text', text: 'SKIP' }]);
+    }
+    if (req.url.startsWith('https://fcm.googleapis.com/')) {
+      pushes.push(JSON.parse(req.payload).message);
+      return { code: 200, text: '{}' };
+    }
+    return { code: 404, text: '' };
+  };
+  const m = memoryService({ fetch, now: () => clock, props: { KAKAO_REST_KEY: 'REST', SITE_URL: SITE, ANTHROPIC_API_KEY: 'sk-test' }, fcmAccess: async () => ({ accessToken: 'ya29', projectId: 'p' }) });
+  const call = (fn, token, p = {}) => m.call({ fn, token, p });
+  const login = async (n) => (await call('login', undefined, { code: `u${n}`, redirect_uri: SITE })).data.token;
+  return { ...m, call, login, pushes, ai, queue, setClock: (iso) => (clock = Date.parse(iso)) };
+}
+
+async function couple(s) {
+  const a = await s.login(1);
+  const b = await s.login(2);
+  const made = await s.call('createCouple', a, { name: '예' });
+  await s.call('joinCouple', b, { code: made.data.couple.inviteCode, name: '빵' });
+  for (const [t, n] of [[a, 'A'], [b, 'B']]) await s.call('savePush', t, { subscription: { fcmToken: `fcm-token-${n}-${'x'.repeat(30)}` } });
+  const cats = (await s.call('sync', a)).data.changes.categories;
+  const together = cats.find((c) => c.owner === 'both' && c.kind !== 'todo');
+  return { a, b, app: s.coupleApp(made.data.couple.id), cat: together.id };
+}
+
+const text = (t) => ({ content: [{ type: 'text', text: t }] });
+const comments = async (s, t, eventId) => (await s.call('sync', t)).data.changes.comments.filter((c) => c.eventId === eventId);
+
+describe('도우미 글 다루기', () => {
+  it('마지막 줄의 준비물을 떼어 낸다', () => {
+    expect(splitItems('정상은 영하 7도예요.\n준비물: 아이젠, 장갑 · 핫팩')).toEqual({ text: '정상은 영하 7도예요.', items: ['아이젠', '장갑', '핫팩'] });
+    expect(splitItems('챙길 건 없어요.\n준비물: 없음')).toEqual({ text: '챙길 건 없어요.', items: [] });
+    expect(splitItems('그냥 답')).toEqual({ text: '그냥 답', items: [] });
+    expect(callsBot('도우미 내일 날씨 어때?')).toBe(true);
+    expect(callsBot('내일 8시 출발')).toBe(false);
+  });
+});
+
+describe('미리 챙겨요(cron)', () => {
+  it('일정을 읽어 알릴 날을 정하고, 그날 지난 교훈까지 담아 대화에 한 마디 남긴다', async () => {
+    const s = setup();
+    const { a, b, app, cat } = await couple(s);
+    // 지난 산행에서 남긴 말
+    const past = ev({ title: '명지산 등산', startDate: '2026-01-10', endDate: '2026-01-10', categoryId: cat });
+    await s.call('saveEvent', a, { event: past });
+    await s.call('addComment', b, { id: crypto.randomUUID(), eventId: past.id, body: '아이젠 없어서 너무 위험했어' });
+    const hike = ev({ title: '중미산 등산', categoryId: cat, memo: '중미산 자연휴양림 1박', startTime: '08:00', endTime: '14:00' });
+    const work = ev({ title: '출근', startDate: '2026-12-17', endDate: '2026-12-17' });
+    await s.call('saveEvent', a, { event: hike });
+    await s.call('saveEvent', a, { event: work });
+    await s.settle();
+
+    // AI 에 아무도 동의하지 않았으면 부르지 않는다
+    expect(await app.internal.prepTips({ today: '2026-12-16' })).toEqual({ planned: 0, said: 0 });
+    expect(s.ai).toHaveLength(0);
+
+    await s.call('setAiConsent', a, { on: true });
+    s.queue.push(
+      text(
+        JSON.stringify({
+          checks: [
+            { key: `${hike.id}:2026-12-19`, worth: true, notifyOn: '2026-12-18', focus: '중미산 정상 기온·적설', lesson: '명지산 때 아이젠 없어서 위험했음' },
+            { key: `${work.id}:2026-12-17`, worth: false, notifyOn: '', focus: '', lesson: '' },
+          ],
+        }),
+      ),
+    );
+    expect(await app.internal.prepTips({ today: '2026-12-16' })).toEqual({ planned: 1, said: 0 });
+    expect(s.ai).toHaveLength(1);
+    const plan = s.ai[0];
+    expect(plan.tools).toBeUndefined();
+    expect(plan.output_config.format.type).toBe('json_schema');
+    const prompt = plan.messages[0].content[0].text;
+    expect(prompt).toContain('제목: 중미산 등산');
+    expect(prompt).toContain('메모: 중미산 자연휴양림 1박');
+    expect(prompt).toContain('2026-01-10 명지산 등산: 대화 B: 아이젠 없어서 너무 위험했어');
+    // 이름은 보내지 않는다
+    expect(prompt).not.toContain('사용자');
+
+    // 다음 날 아침: 바뀐 일정이 없으면 판단을 다시 부르지 않고, 알릴 날이 아니면 조용
+    expect(await app.internal.prepTips({ today: '2026-12-17' })).toEqual({ planned: 0, said: 0 });
+    expect(s.ai).toHaveLength(1);
+
+    // 알릴 날: 웹 검색으로 찾아보고 대화에 남긴다. 검색이 길어 한 번 멈추면 이어서 받는다
+    s.queue.push({ content: [{ type: 'server_tool_use', id: 'srvtoolu_1', name: 'web_search', input: { query: '중미산 날씨' } }], stop: 'pause_turn' });
+    s.queue.push(text('아래는 영상 3도인데 정상(834m)은 영하 7도예요. 지난 화요일 눈이 와서 정상 길에 눈이 남아 있대요. 지난번 명지산처럼 미끄러울 수 있어요.\n준비물: 아이젠, 장갑, 핫팩'));
+    s.pushes.length = 0;
+    expect(await app.internal.prepTips({ today: '2026-12-18' })).toEqual({ planned: 0, said: 1 });
+    expect(s.ai).toHaveLength(3);
+    const say = s.ai[1];
+    expect(say.tools[0]).toMatchObject({ type: 'web_search_20260318', name: 'web_search', user_location: { country: 'KR' } });
+    expect(say.output_config.format).toBeUndefined();
+    expect(say.messages[0].content[0].text).toContain('[지난 기록] 명지산 때 아이젠 없어서 위험했음');
+    // 이어 받기: 멈춘 답을 그대로 붙여 보낸다
+    expect(s.ai[2].messages).toHaveLength(2);
+    expect(s.ai[2].messages[1]).toMatchObject({ role: 'assistant' });
+
+    const said = (await comments(s, a, hike.id)).find((c) => c.bot);
+    expect(said).toMatchObject({ authorId: null, authorName: '도우미', bot: true, items: ['아이젠', '장갑', '핫팩'], prepFor: '2026-12-19' });
+    expect(said.body).toContain('영하 7도');
+    expect(said.body).not.toContain('준비물:');
+    // 둘 다 알림을 받는다
+    expect(s.pushes).toHaveLength(2);
+    expect(s.pushes[0].notification.title).toBe('내일 중미산 등산, 미리 챙겨요');
+    expect(s.pushes[0].data.url).toBe(`./#/event/${hike.id}`);
+
+    // 같은 회차는 한 번만
+    expect(await app.internal.prepTips({ today: '2026-12-18' })).toEqual({ planned: 0, said: 0 });
+    expect(s.ai).toHaveLength(3);
+
+    // 준비물에 넣기: 이미 있는 이름은 건너뛰고 한 번만
+    await s.call('saveEvent', a, { event: { ...hike, checklist: [{ id: 'c1xxxx', text: '장갑', done: false, doneBy: null }] } });
+    const r = await s.call('addPrepItems', b, { commentId: said.id });
+    expect(r.data.event.checklist.map((c) => c.text)).toEqual(['장갑', '아이젠', '핫팩']);
+    expect(r.data.comment.itemsAdded).toBe(true);
+    const again = await s.call('addPrepItems', a, { commentId: said.id });
+    expect(again.data.event.checklist).toHaveLength(3);
+    // 도우미 말도 지울 수 있다
+    expect((await s.call('deleteComment', a, { id: said.id })).ok).toBe(true);
+  });
+
+  it('하트 켠 여행은 3주 앞부터 보고, 기념일(하트+매년)은 기념일 알림에 맡긴다', async () => {
+    const s = setup();
+    const { a, app, cat } = await couple(s);
+    const trip = ev({ title: '고딩가족여행 무주!!!', categoryId: cat, startDate: '2027-01-02', endDate: '2027-01-04', starred: true });
+    const plain = ev({ title: '스키', categoryId: cat, startDate: '2027-01-02', endDate: '2027-01-02' });
+    const wed = ev({ title: '결혼기념일', categoryId: cat, startDate: '2024-12-20', endDate: '2024-12-20', repeat: 'yearly', isAnniversary: true });
+    for (const e of [trip, plain, wed]) await s.call('saveEvent', a, { event: e });
+    await s.call('setAiConsent', a, { on: true });
+    await app.internal.prepTips({ today: '2026-12-16' });
+    const prompt = s.ai[0].messages[0].content[0].text;
+    expect(prompt).toContain('제목: 고딩가족여행 무주!!!');
+    expect(prompt).toContain('하트: 둘이 기다리는 일정');
+    expect(prompt).not.toContain('제목: 스키');
+    expect(prompt).not.toContain('제목: 결혼기념일');
+  });
+
+  it('찾아보니 챙길 게 없으면(SKIP) 말을 남기지 않는다', async () => {
+    const s = setup();
+    const { a, app, cat } = await couple(s);
+    const swim = ev({ title: '수영', categoryId: cat, startDate: '2026-12-16', endDate: '2026-12-16' });
+    await s.call('saveEvent', a, { event: swim });
+    await s.call('setAiConsent', a, { on: true });
+    s.queue.push(text(JSON.stringify({ checks: [{ key: `${swim.id}:2026-12-16`, worth: true, notifyOn: '2026-12-10', focus: '수영장 휴관', lesson: '' }] })));
+    s.queue.push(text('SKIP'));
+    expect(await app.internal.prepTips({ today: '2026-12-16' })).toEqual({ planned: 1, said: 0 });
+    expect((await comments(s, a, swim.id)).length).toBe(0);
+  });
+});
+
+describe('대화에서 도우미 부르기', () => {
+  it('부르면 찾아보는 중 자리를 두고 답으로 채운다', async () => {
+    const s = setup();
+    const { a, b, cat } = await couple(s);
+    const hike = ev({ title: '중미산 등산', categoryId: cat });
+    await s.call('saveEvent', a, { event: hike });
+    // 동의하지 않은 사람이 부르면 켜는 법만 알려 준다(AI 를 부르지 않음)
+    await s.call('addComment', b, { id: crypto.randomUUID(), eventId: hike.id, body: '도우미 토요일 날씨 어때?' });
+    await s.settle();
+    expect(s.ai).toHaveLength(0);
+    expect((await comments(s, b, hike.id)).find((c) => c.bot).body).toContain('AI 도우미를 켜면');
+
+    await s.call('setAiConsent', a, { on: true });
+    s.queue.push(text('토요일 아침 정상은 영하 5도, 바람이 세요.\n준비물: 바람막이'));
+    s.pushes.length = 0;
+    const asked = await s.call('addComment', a, { id: crypto.randomUUID(), eventId: hike.id, body: '도우미 토요일 아침 정상 기온은?' });
+    // 바로 '찾아보는 중' 자리가 생긴다
+    const pending = (await comments(s, a, hike.id)).find((c) => c.replyTo === asked.data.id);
+    expect(pending).toMatchObject({ bot: true, pending: true });
+    await s.settle();
+    const reply = (await comments(s, a, hike.id)).find((c) => c.replyTo === asked.data.id);
+    expect(reply).toMatchObject({ bot: true, body: '토요일 아침 정상은 영하 5도, 바람이 세요.', items: ['바람막이'] });
+    expect(reply.pending).toBeUndefined();
+    expect(s.ai[0].tools[0].type).toBe('web_search_20260318');
+    const prompt = s.ai[0].messages[0].content[0].text;
+    expect(prompt).toContain('방금 A 님이 불렀어요: 도우미 토요일 아침 정상 기온은?');
+    expect(prompt).toContain('B: 도우미 토요일 날씨 어때?');
+    // 짝에게 가는 대화 알림 + 도우미 답 알림(둘 다)
+    expect(s.pushes.filter((p) => p.notification.title === '도우미 · 중미산 등산')).toHaveLength(2);
+
+    // 부르지 않은 말에는 답하지 않는다
+    await s.call('addComment', b, { id: crypto.randomUUID(), eventId: hike.id, body: '좋아요 8시 출발' });
+    await s.settle();
+    expect(s.ai).toHaveLength(1);
+  });
+});

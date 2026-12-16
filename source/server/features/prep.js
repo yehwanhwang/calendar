@@ -1,0 +1,342 @@
+// 미리 챙겨요: 일정 대화방에 함께 있는 '도우미'.
+// - 매일 아침(한국 9시) 앞으로 열흘 일정을 읽고, 미리 알려 줄 게 있는 일정만 골라 알맞은 날 그 일정 대화에 한 마디 남긴다
+//   (예: 산 아래는 맑아도 정상은 영하·눈이 남아 있으면 아이젠). 정해진 규칙 없이 AI 가 일정 값과 지난 기록을 읽고 판단한다.
+// - 대화에서 '도우미'를 부르면 그 일정에 대해 찾아보고 답한다.
+// - 말에 준비물이 있으면 '준비물에 넣기' 한 번으로 그 일정 준비물에 들어간다(addPrepItems).
+// 도우미 말은 comments 표에 authorId 없이 authorName '도우미', bot: true 로 저장한다(옛 앱에서는 '도우미'의 말로 보인다).
+import { addDays, diffDays, parts, weekday, WEEKDAYS } from '../../src/lib/dates.ts';
+import { expandAll } from '../../src/lib/recurrence.ts';
+import { BOT_NAME, callsBot } from '../../src/lib/bot.ts';
+import { aiEnvFor, aiJson, aiText } from '../ai.js';
+
+export { BOT_NAME, callsBot };
+/** 앞으로 며칠 일정까지 볼지 */
+const WINDOW = 10;
+/** 하트를 켠 기다리는 일정(여행 등)은 예약·준비할 시간이 있게 더 멀리 본다 */
+const WINDOW_STARRED = 21;
+/** 지난 기록(메모·대화가 있는 일정)을 얼마나 거슬러 볼지 */
+const LOOKBACK = 730;
+/** 하루에 새로 남기는 미리 챙겨요 수(커플당) */
+const MAX_PER_DAY = 3;
+/** 한 번 답할 때 웹 검색 최대 횟수 */
+const SEARCHES = 5;
+const KST = 9 * 3600000;
+const SOFT = new Set(['ai_not_configured', 'ai_limit', 'ai_busy', 'ai_refused', 'ai_failed', 'ai_consent_required']);
+
+export const kstToday = (now) => new Date(now + KST).toISOString().slice(0, 10);
+const dayText = (d) => {
+  const { m, d: dd } = parts(d);
+  return `${m}월 ${dd}일(${WEEKDAYS[weekday(d)]})`;
+};
+
+/** 일정이 바뀌었는지 보는 값(바뀌면 다시 판단한다) */
+const sigOf = (e, date) => [e.title, date, e.startTime, e.endTime, e.categoryId, e.memo].join('|');
+
+/** 답 끝의 '준비물: a, b' 줄을 떼어 낸다 → { text, items } */
+export function splitItems(answer) {
+  const lines = String(answer ?? '').trim().split('\n');
+  let items = [];
+  const last = lines.length ? lines[lines.length - 1].trim() : '';
+  const m = last.match(/^준비물\s*[:：]\s*(.*)$/);
+  if (m) {
+    lines.pop();
+    items = m[1]
+      .split(/[,，·]/)
+      .map((x) => x.trim().replace(/^[-•]\s*/, ''))
+      .filter((x) => x && x !== '없음' && x.length <= 40)
+      .slice(0, 8);
+  }
+  return { text: lines.join('\n').trim(), items: [...new Set(items)] };
+}
+
+const PLAN_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['checks'],
+  properties: {
+    checks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['key', 'worth', 'notifyOn', 'focus', 'lesson'],
+        properties: {
+          key: { type: 'string' },
+          worth: { type: 'boolean' },
+          notifyOn: { type: 'string' },
+          focus: { type: 'string' },
+          lesson: { type: 'string' },
+        },
+      },
+    },
+  },
+};
+
+const PLAN_SYSTEM = `너는 커플 캘린더의 '도우미'야. 두 사람의 다가오는 일정을 보고, 미리 알려 주면 실제로 도움이 될 일정만 고른다.
+- 도움이 되는 경우: 날씨·기온·높이(산 정상은 아래보다 춥다)·눈·비·바람·해 지는 시각에 따라 준비가 달라지는 야외 활동(등산·캠핑·자전거·수영·철인3종·여행), 미리 사거나 예약해야 하는 것, 지난 비슷한 일정에서 둘이 남긴 아쉬움·교훈이 있는 일정.
+- 매일 하는 일·출근·실내 일상·이미 준비가 다 된 일정은 고르지 않는다(worth=false). 애매하면 고르지 않는다. 알림이 많으면 귀찮다.
+- notifyOn 은 알려 줄 날(YYYY-MM-DD, 오늘~일정 시작일). 날씨는 예보가 맞아지는 1~2일 전, 사거나 빌릴 물건이 있으면 사러 갈 시간이 있게 3~5일 전, 미리 예약해야 하는 것(하트를 켠 여행 등)은 1~2주 전. 일정이 코앞이면 오늘.
+- focus 는 그날 찾아볼 것(예: '중미산 정상 기온·최근 적설, 아이젠 필요 여부'). lesson 은 지난 기록에서 이 일정과 이어지는 말이 있으면 그대로 짧게(없으면 빈 글).
+- 받은 모든 key 에 대해 하나씩 답한다.`;
+
+const SAY_SYSTEM = `너는 커플 캘린더 일정 대화방에 두 사람과 함께 있는 '도우미'야. 다가오는 일정에 대해 미리 챙길 것을 알려 준다.
+- 웹 검색으로 그 장소·그 날의 실제 상황을 찾아본다: 일기 예보(산이면 정상 높이 기온과 바람, 체감 온도), 최근 눈·비·결빙, 최근 다녀온 사람들의 후기, 해 지는 시각, 휴무·예약 같은 것.
+- 일반론(물 챙기세요, 안전 산행) 말고 이 일정에만 해당하는 구체적인 사실과 숫자로 말한다. 찾은 사실이 불확실하면 그렇다고 짧게 말한다.
+- 지난 기록에 이어지는 교훈이 있으면 한 문장으로 짚어 준다.
+- 친근한 해요체, 2~4문장, 이모지·목록·마크다운 없이. 이름 대신 '두 분'.
+- 사야 하거나 챙길 물건이 있으면 마지막 줄에 '준비물: 물건1, 물건2' (짧은 낱말, 5개까지). 이미 준비물에 있는 것은 빼고, 없으면 그 줄을 쓰지 않는다.
+- 찾아보니 특별히 챙길 게 없으면 한 낱말 SKIP 만 쓴다.`;
+
+const REPLY_SYSTEM = `너는 커플 캘린더 일정 대화방에 두 사람과 함께 있는 '도우미'야. 대화에서 누가 너를 불렀다. 그 일정과 대화 흐름을 보고 부른 말에 답한다.
+- 날씨·장소·길·영업 시간처럼 바뀌는 것은 웹 검색으로 확인하고 구체적인 사실과 숫자로 답한다. 모르면 모른다고 한다.
+- 친근한 해요체, 짧게(보통 2~4문장), 마크다운·목록 없이. 이름 대신 '두 분' 또는 부른 사람에게 바로 말한다.
+- 준비물에 넣을 만한 물건을 권하면 마지막 줄에 '준비물: 물건1, 물건2' (5개까지, 이미 준비물에 있는 것은 빼고). 없으면 그 줄을 쓰지 않는다.
+- 선물·쇼핑 추천은 하지 않는다. 일정 이야기에만 집중한다.`;
+
+export default (ctx) => {
+  const { store, live, data } = ctx;
+  const today = () => kstToday(ctx.env.now());
+  const members = () => live('members').map((r) => r.data);
+  const categories = () => Object.fromEntries(live('categories').map((r) => [r.id, r.data]));
+  /** 말한 사람 이름표: 사람 이름 대신 A·B(AI 에 이름을 보내지 않는다) */
+  const labeler = () => {
+    const ms = members();
+    return (c) => (c.bot ? BOT_NAME : c.authorId ? (ms.findIndex((m) => m.userId === c.authorId) === 1 ? 'B' : 'A') : c.authorName ? '예전 사람' : '?');
+  };
+  const commentsOf = (eventId) =>
+    live('comments')
+      .map((r) => r.data)
+      .filter((c) => c.eventId === eventId && !c.pending)
+      .sort((x, y) => (x.createdAt < y.createdAt ? -1 : 1));
+
+  function eventBlock(e, date, cats, who, chatN) {
+    const cat = cats[e.categoryId];
+    const end = date === e.startDate ? e.endDate : addDays(date, diffDays(e.endDate, e.startDate));
+    const lines = [
+      `제목: ${e.title}`,
+      `날짜: ${dayText(date)}${end !== date ? ` ~ ${dayText(end)}` : ''}${e.startTime ? ` ${e.startTime}${e.endTime ? `–${e.endTime}` : ''}` : ' 종일'}`,
+      `카테고리: ${cat?.name ?? '없음'}`,
+    ];
+    if (e.starred) lines.push('하트: 둘이 기다리는 일정');
+    if (e.memo?.trim()) lines.push(`메모: ${e.memo.trim().slice(0, 600)}`);
+    if (e.checklist?.length) lines.push(`준비물(이미 있음): ${e.checklist.map((c) => c.text).join(', ').slice(0, 400)}`);
+    const chat = commentsOf(e.id).slice(-chatN);
+    if (chat.length) lines.push(`대화:\n${chat.map((c) => `  ${who(c)}: ${(c.body || (c.photos?.length ? `(사진 ${c.photos.length}장)` : '')).slice(0, 200)}`).join('\n')}`);
+    return lines.join('\n');
+  }
+
+  /** 지난 기록: 메모나 대화가 남은 지난 일정(최근 순) */
+  function pastNotes(day, who) {
+    const from = addDays(day, -LOOKBACK);
+    const out = [];
+    const evs = live('events')
+      .map((r) => r.data)
+      .filter((e) => e.endDate < day && e.startDate >= from)
+      .sort((x, y) => (x.startDate < y.startDate ? 1 : -1));
+    for (const e of evs) {
+      const chat = commentsOf(e.id).filter((c) => c.body);
+      if (!e.memo?.trim() && !chat.length) continue;
+      const bits = [];
+      if (e.memo?.trim()) bits.push(`메모 ${e.memo.trim().slice(0, 150)}`);
+      if (chat.length) bits.push(`대화 ${chat.map((c) => `${who(c)}: ${c.body}`).join(' / ').slice(0, 250)}`);
+      out.push(`- ${e.startDate} ${e.title}: ${bits.join(' · ')}`);
+      if (out.length >= 120) break;
+    }
+    return out;
+  }
+
+  /** 도우미 말을 남기고 두 사람에게 알린다(대화·사진 일기 알림 묶음) */
+  function postBot(eventId, cid, fields, pushTitle) {
+    const e = data('events', eventId);
+    if (!e) return null;
+    const prev = data('comments', cid);
+    const c = { id: cid, eventId, authorId: null, authorName: BOT_NAME, bot: true, body: '', createdAt: prev?.createdAt ?? ctx.nowIso(), reactions: prev?.reactions ?? [], ...fields };
+    store.put('comments', cid, c, `${e.title}: ${BOT_NAME} ${c.body.slice(0, 30)}`);
+    if (pushTitle && c.body) {
+      for (const m of members()) {
+        ctx.queuePush(ctx.partnerOf(m), { title: pushTitle, body: c.body.slice(0, 200), url: `./#/event/${eventId}`, tag: `comments-${eventId}` }, 'talk');
+      }
+    }
+    return c;
+  }
+
+  async function say(e, date, plan, day) {
+    const who = labeler();
+    const cats = categories();
+    const content = [
+      {
+        type: 'text',
+        text: [
+          `오늘: ${dayText(day)}`,
+          `\n[일정]\n${eventBlock(e, date, cats, who, 15)}`,
+          `\n[찾아볼 것] ${plan.focus || '이 일정에 맞춰 미리 챙길 것'}`,
+          plan.lesson ? `\n[지난 기록] ${plan.lesson}` : '',
+          '\n두 분에게 남길 한 마디를 써 줘.',
+        ].join('\n'),
+      },
+    ];
+    return aiText(aiEnvFor(ctx), { kind: 'prep.say', system: SAY_SYSTEM, content, search: SEARCHES, effort: 'medium' });
+  }
+
+  return {
+    fns: {
+      /** addPrepItems({ commentId }) → { event, comment }. 도우미 말의 준비물을 그 일정 준비물에 넣는다(이미 있는 이름은 건너뜀) */
+      addPrepItems: (p, who) =>
+        ctx.write(who, (me) => {
+          const c = data('comments', ctx.id(p.commentId)) ?? ctx.fail('not_found');
+          if (!c.bot || !Array.isArray(c.items) || !c.items.length) ctx.fail('bad_input:items');
+          const e = data('events', c.eventId) ?? ctx.fail('not_found');
+          if (c.itemsAdded) return { event: e, comment: c };
+          const have = new Set(e.checklist.map((x) => x.text.trim().toLowerCase()));
+          const add = c.items.filter((t) => !have.has(t.trim().toLowerCase())).map((t) => ({ id: ctx.newKey(12), text: t.slice(0, 200), done: false, doneBy: null }));
+          const event = add.length ? { ...e, checklist: [...e.checklist, ...add].slice(0, 200), updatedAt: ctx.nowIso(), updatedBy: me.userId } : e;
+          if (add.length) store.put('events', e.id, event, e.title);
+          const comment = { ...c, itemsAdded: true };
+          store.put('comments', c.id, comment, `${e.title}: ${BOT_NAME} ${c.body.slice(0, 30)}`);
+          if (add.length) ctx.queuePush(me, { title: `${ctx.nim(me.name)}이 준비물을 추가했어요`, body: add.map((x) => x.text).join(', ').slice(0, 200), url: `./#/event/${e.id}`, tag: `todo-${e.id}` }, 'todo');
+          return { event, comment };
+        }),
+    },
+
+    /** 대화에서 '도우미'를 부르면: 바로 '찾아보는 중' 자리를 두고, 찾아본 뒤 그 자리에 답을 채운다 */
+    onComment: async (said, who) => {
+      if (!said || said.bot || !callsBot(said.body)) return;
+      const e = data('events', said.eventId);
+      if (!e) return;
+      const me = ctx.memberOf(who?.userId) ?? members().find((m) => m.userId === said.authorId);
+      const cid = `bot-${said.id}`.slice(0, 64);
+      ctx.env.lock(() => {
+        postBot(e.id, cid, { pending: true, replyTo: said.id });
+        store.flush();
+      });
+      let fields;
+      if (!me?.prefs?.aiConsent) {
+        fields = { body: '설정에서 AI 도우미를 켜면 제가 찾아보고 답할 수 있어요.' };
+      } else {
+        try {
+          const w = labeler();
+          const asker = w(said);
+          const content = [
+            {
+              type: 'text',
+              text: [
+                `오늘: ${dayText(today())}`,
+                `\n[일정]\n${eventBlock(e, e.startDate, categories(), w, 30)}`,
+                `\n방금 ${asker} 님이 불렀어요: ${said.body.slice(0, 500)}`,
+              ].join('\n'),
+            },
+          ];
+          const answer = await aiText(aiEnvFor(ctx), { kind: 'prep.reply', system: REPLY_SYSTEM, content, search: SEARCHES, effort: 'medium' });
+          const { text, items } = splitItems(answer);
+          fields = { body: text || '찾아봤는데 딱히 드릴 말이 없어요.', ...(items.length ? { items } : {}) };
+        } catch (err) {
+          ctx.env.log(`도우미 답 실패 ${err && (err.code || err.message)}`);
+          fields = { body: err?.code === 'ai_limit' ? '오늘은 많이 불러서 내일 다시 답할게요.' : '지금은 찾아보기 어려워요. 잠시 뒤에 다시 불러 주세요.' };
+        }
+      }
+      ctx.env.lock(() => {
+        if (!data('comments', cid)) return; // 기다리는 사이 지웠으면 그대로 둔다
+        postBot(e.id, cid, { ...fields, replyTo: said.id }, `${BOT_NAME} · ${e.title}`);
+        store.flush();
+      });
+      await ctx.sendPushes();
+    },
+
+    internal: {
+      /**
+       * 매일 아침 cron: 앞으로 열흘 일정 중 새로 생기거나 바뀐 것을 AI 가 읽고 '알려 줄 날'을 정한다(prep 표).
+       * 알려 줄 날이 된 일정은 웹 검색으로 찾아보고 그 일정 대화에 도우미 말을 남긴다. 한 회차에 한 번만.
+       */
+      prepTips: async (args = {}) => {
+        const day = args.today ?? today();
+        const ms = members();
+        if (ms.length < 2 || !ms.some((m) => m.prefs?.aiConsent) || !ctx.env.prop('ANTHROPIC_API_KEY')) return { planned: 0, said: 0 };
+        const cats = categories();
+        // 기념일(하트 + 매년)은 기념일 알림(2주 전 제안·당일 축하, features/anniversary.js)이 챙기므로 뺀다
+        const events = live('events')
+          .map((r) => r.data)
+          .filter((e) => cats[e.categoryId]?.kind !== 'todo' && !e.isAnniversary);
+        const occs = expandAll(events, day, addDays(day, WINDOW_STARRED)).filter((o) => o.date >= day && (o.date <= addDays(day, WINDOW) || o.event.starred === true));
+        const rows = new Map(live('prep').map((r) => [r.id, r.data]));
+        const need = occs.filter((o) => {
+          const r = rows.get(o.key);
+          return !r || (!r.sentAt && r.sig !== sigOf(o.event, o.date));
+        });
+
+        // 1) 새로 생기거나 바뀐 일정: 알려 줄지·언제·무엇을 찾을지 정한다(검색 없이 한 번)
+        let planned = 0;
+        if (need.length) {
+          const who = labeler();
+          const list = need.slice(0, 30).map((o) => `[${o.key}]\n${eventBlock(o.event, o.date, cats, who, 6)}`);
+          const past = pastNotes(day, who);
+          const content = [
+            {
+              type: 'text',
+              text: [`오늘: ${dayText(day)} (${day})`, `\n[다가오는 일정]\n${list.join('\n\n')}`, `\n[지난 기록: 메모·대화가 남은 일정]\n${past.length ? past.join('\n') : '없음'}`].join('\n'),
+            },
+          ];
+          let checks = [];
+          try {
+            checks = (await aiJson(aiEnvFor(ctx), { kind: 'prep.plan', system: PLAN_SYSTEM, content, schema: PLAN_SCHEMA, effort: 'low' })).checks ?? [];
+          } catch (err) {
+            if (!SOFT.has(err?.code)) throw err;
+            ctx.env.log(`미리 챙겨요 판단 실패 ${err.code}`);
+            return { planned: 0, said: 0 };
+          }
+          const byKey = new Map(checks.map((c) => [c.key, c]));
+          ctx.env.lock(() => {
+            for (const o of need.slice(0, 30)) {
+              const c = byKey.get(o.key);
+              let notifyOn = c?.worth && /^\d{4}-\d{2}-\d{2}$/.test(c.notifyOn) ? c.notifyOn : null;
+              if (notifyOn && notifyOn < day) notifyOn = day;
+              if (notifyOn && notifyOn > o.date) notifyOn = o.date;
+              store.put('prep', o.key, { id: o.key, eventId: o.event.id, date: o.date, sig: sigOf(o.event, o.date), notifyOn, focus: c?.focus ?? '', lesson: c?.lesson ?? '', sentAt: null }, o.event.title);
+              if (notifyOn) planned++;
+            }
+            store.flush();
+          });
+        }
+
+        // 2) 알려 줄 날이 된 일정: 찾아보고 대화에 남긴다
+        const occByKey = new Map(occs.map((o) => [o.key, o]));
+        const due = live('prep')
+          .map((r) => r.data)
+          .filter((r) => r.notifyOn && r.notifyOn <= day && !r.sentAt && occByKey.has(r.id))
+          .sort((x, y) => (x.date < y.date ? -1 : 1))
+          .slice(0, MAX_PER_DAY);
+        let said = 0;
+        for (const r of due) {
+          const o = occByKey.get(r.id);
+          let answer;
+          try {
+            answer = await say(o.event, o.date, r, day);
+          } catch (err) {
+            if (!SOFT.has(err?.code)) throw err;
+            ctx.env.log(`미리 챙겨요 실패 ${err.code}`);
+            if (err.code === 'ai_limit' || err.code === 'ai_not_configured') break;
+            continue; // 내일 다시 해 본다
+          }
+          const skip = /^SKIP\b/.test(answer.trim());
+          const { text, items } = splitItems(answer);
+          ctx.env.lock(() => {
+            if (!skip && text) {
+              const dd = diffDays(o.date, day);
+              const when = dd === 0 ? '오늘' : dd === 1 ? '내일' : dd === 2 ? '모레' : dayText(o.date);
+              postBot(o.event.id, `prep-${r.id.replace(/[^A-Za-z0-9_-]/g, '_')}`.slice(0, 64), { body: text, prepFor: o.date, ...(items.length ? { items } : {}) }, `${when} ${o.event.title}, 미리 챙겨요`);
+              said++;
+            }
+            store.put('prep', r.id, { ...r, sentAt: ctx.nowIso(), skipped: skip || !text }, o.event.title);
+            store.flush();
+          });
+        }
+        // 지난 기록 정리
+        ctx.env.lock(() => {
+          for (const r of live('prep')) if (r.data.date < addDays(day, -30)) store.remove('prep', r.id);
+          store.flush();
+        });
+        await ctx.sendPushes();
+        return { planned, said };
+      },
+    },
+  };
+};

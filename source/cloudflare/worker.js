@@ -160,6 +160,8 @@ export class Couple extends DurableObject {
       },
       fcmAccess: () => fcmAccess(env),
       photos: r2Photos(env.PHOTOS, coupleId),
+      // 답을 돌려준 뒤에도 끝까지 하게 맡긴다(도우미 답처럼 오래 걸리는 일)
+      defer: (p) => ctx.waitUntil(p),
     });
     this.cached = { id: coupleId, app };
     return app;
@@ -180,8 +182,11 @@ const CRONS = {
   '0 18 * * *': (env) => directoryStub(env).sweep(),
   // 매주 목요일 저녁 8시(한국): 다음 주 둘 다 쉬는 날 알림(server/features/freetime.js)
   '0 11 * * 4': (env) => forEachCouple(env, 'weeklyDateSuggest'),
-  // 매일 아침 9시(한국): 기념일 미리 알림(features/anniversary.js)
-  '0 0 * * *': (env) => forEachCouple(env, 'annReminders'),
+  // 매일 아침 9시(한국): 기념일 미리 알림(features/anniversary.js), 다가오는 일정 미리 챙기기(features/prep.js)
+  '0 0 * * *': async (env) => {
+    await forEachCouple(env, 'annReminders');
+    await forEachCouple(env, 'prepTips');
+  },
 };
 
 /** 모든 활성 커플에 internal 일을 시킨다(cron 용). 예: CRONS 안에서 (env) => forEachCouple(env, 'weeklyDigest') */

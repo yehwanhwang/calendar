@@ -663,7 +663,12 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
   async listDiary() {
     return values((await ensureCache()).diary).sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1));
   },
-  ai: (fn, p) => rpc(fn, p),
+  async ai(fn, p) {
+    const out = await rpc(fn, p);
+    // 준비물에 넣기는 일정·대화를 바꾸므로 바로 받아 온다
+    if (fn === 'addPrepItems') await pull().catch(() => {});
+    return out as never;
+  },
   async uploadPhoto(full, thumb, date) {
     const [f64, t64] = await Promise.all([blobToBase64(full), blobToBase64(thumb)]);
     const ids = await rpc<{ f: string; t: string }>('uploadPhoto', { full: f64, thumb: t64, date });

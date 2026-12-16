@@ -73,6 +73,7 @@ import com.vizney.calendar.domain.Recurrence
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
 import com.vizney.calendar.ui.theme.categoryColor
+import kotlinx.coroutines.delay
 
 fun repeatText(e: CalEvent): String? = when (e.repeat) {
     "none" -> null
@@ -119,6 +120,17 @@ fun EventScreen(screen: Screen.Event) {
         if (shown > seenCount) list.animateScrollToItem(0)
         seenCount = shown
     }
+    // 도우미를 불렀거나 찾아보는 중이면 답이 올 때까지 자주 받아 온다(2분까지)
+    var askedAt by remember(e.id) { mutableStateOf(0L) }
+    val waitingBot = comments.any { it.bot && it.pending }
+    LaunchedEffect(waitingBot, askedAt) {
+        if (!waitingBot && System.currentTimeMillis() - askedAt > 10_000) return@LaunchedEffect
+        val until = System.currentTimeMillis() + 120_000
+        while (System.currentTimeMillis() < until) {
+            delay(3000)
+            runCatching { Repo.pull() }
+        }
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         TopBar({ Nav.pop() }) {
@@ -132,11 +144,11 @@ fun EventScreen(screen: Screen.Event) {
         EventSummary(e, occ, cat?.name, categoryColor(cat?.color, p.dark), expanded = detailOpen, onToggle = { detailOpen = !detailOpen }, nameOf = { s.nameOf(it) })
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true, contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp)) {
             if (comments.isEmpty() && sending.isEmpty()) item {
-                Text("이 일정에 대해 이야기하거나 준비물 캡처를 올려 보세요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
+                Text("이 일정에 대해 이야기하거나 준비물 캡처를 올려 보세요. '도우미'를 부르면 날씨·길 상황을 찾아봐 줘요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
             }
             items(sending.asReversed(), key = { it.key }) { job -> SendingBubble(job) }
             items(comments.asReversed(), key = { it.id }) { c ->
-                Bubble(
+                if (c.bot) BotCard(c, onLong = { picking = c }, onReact = { Repo.toggleReaction(c.id, it) }) else Bubble(
                     c, mine = c.authorId == s.userId, name = c.authorName ?: s.nameOf(c.authorId), photo = s.avatarOf(c.authorId),
                     onLong = { picking = c }, onReact = { Repo.toggleReaction(c.id, it) }, onPhoto = { viewing = c.photos to it },
                 )
@@ -160,7 +172,10 @@ fun EventScreen(screen: Screen.Event) {
             )
             Box(
                 Modifier.size(46.dp).clip(CircleShape).background(if (draft.isBlank()) p.faint else p.ink)
-                    .clickable(enabled = draft.isNotBlank(), onClickLabel = "보내기") { Repo.addComment(e.id, draft.trim()); draft = "" },
+                    .clickable(enabled = draft.isNotBlank(), onClickLabel = "보내기") {
+                        if (Bot.calls(draft)) askedAt = System.currentTimeMillis()
+                        Repo.addComment(e.id, draft.trim()); draft = ""
+                    },
                 contentAlignment = Alignment.Center,
             ) { Icon(Ic.send, "보내기", tint = p.onInk, modifier = Modifier.size(20.dp)) }
         }
@@ -180,7 +195,8 @@ fun EventScreen(screen: Screen.Event) {
                         ) { Text(em, fontSize = 26.sp) }
                     }
                 }
-                if (c.authorId == s.userId) {
+                // 내 말과 도우미 말은 지울 수 있다
+                if (c.authorId == s.userId || c.bot) {
                     Spacer(Modifier.height(16.dp))
                     Row(
                         Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).clickable { Repo.deleteComment(c.id); picking = null }.padding(horizontal = 8.dp),
@@ -330,6 +346,61 @@ private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = nul
                 }
             }
             Text(Dates.stamp(c.createdAt), style = T.sans(11.sp), color = p.muted, modifier = Modifier.padding(horizontal = 4.dp))
+        }
+    }
+}
+
+/** 대화방의 '도우미'. 사람 이름 대신 쓰는 이름과 부르는 낱말(서버 src/lib/bot.ts 와 같음) */
+object Bot {
+    const val NAME = "도우미"
+    fun calls(body: String) = body.contains(NAME)
+    fun addLabel(items: List<String>) = "준비물에 넣기 (${items.joinToString("·")})"
+}
+
+/** 도우미 말: 대화 사이 테두리 카드(흑백). 준비물이 있으면 '준비물에 넣기' 한 번으로 일정 준비물에 들어간다 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BotCard(c: Comment, onLong: () -> Unit, onReact: (String) -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(18.dp)
+    val grouped = c.reactions.groupBy { it.emoji }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            Modifier.fillMaxWidth().clip(shape).border(1.dp, p.ink, shape)
+                .combinedClickable(onClick = {}, onLongClick = onLong, onLongClickLabel = "반응·지우기")
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Icon(Ic.sparkle, null, tint = p.muted, modifier = Modifier.size(14.dp))
+                Text("${Bot.NAME} · ${Dates.stamp(c.createdAt)}", style = T.sans(12.sp), color = p.muted)
+            }
+            if (c.pending) {
+                Text("찾아보는 중…", style = T.body, color = p.muted, modifier = Modifier.padding(top = 6.dp))
+            } else {
+                Text(c.body, style = T.body.copy(lineHeight = 22.sp), color = p.ink, modifier = Modifier.padding(top = 6.dp))
+                if (c.items.isNotEmpty()) {
+                    if (c.itemsAdded) {
+                        Text("준비물에 넣었어요", style = T.small, color = p.muted, modifier = Modifier.padding(top = 10.dp))
+                    } else {
+                        Text(
+                            Bot.addLabel(c.items), style = T.sans(14.sp, FontWeight.Bold), color = p.onInk,
+                            modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(999.dp)).background(p.ink)
+                                .clickable(onClickLabel = "준비물에 넣기") { Repo.addPrepItems(c.id) }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+        }
+        if (grouped.isNotEmpty()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for ((em, rs) in grouped) {
+                    Text(
+                        if (rs.size > 1) "$em ${rs.size}" else em, fontSize = 13.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).border(1.dp, p.line, RoundedCornerShape(999.dp)).clickable { onReact(em) }.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
         }
     }
 }

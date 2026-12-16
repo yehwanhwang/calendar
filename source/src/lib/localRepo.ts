@@ -3,8 +3,9 @@ import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, Memo, Ro
 import type { AuthUser, ImportBundle, Repo, Table } from './repo';
 import { addDays, newId, todayKST, weekday } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
+import { BOT_NAME, callsBot } from './bot';
 
-const KEY = 'couple-calendar-demo-v5';
+const KEY = 'couple-calendar-demo-v6';
 // 예시 두 사람: 지우(만든 사람, 자리 a)·하늘(들어온 사람, 자리 b)
 const PERSON_A = 'demo-a';
 const PERSON_B = 'demo-b';
@@ -95,6 +96,7 @@ export function seed(today = todayKST()): DemoData {
       { id: newId(), text: '우산', done: true, doneBy: PERSON_A },
     ],
   });
+  const hike = baseEvent({ title: '중미산 등산', startDate: d(5), startTime: '08:00', endTime: '14:00', memo: '중미산 자연휴양림 1박 후 아침에 출발', checklist: [{ id: newId(), text: '물 2L', done: true, doneBy: PERSON_A }] });
   let tue = d(0);
   while (weekday(tue) !== 2) tue = addDays(tue, 1);
   const recycle = baseEvent({ title: '분리수거', startDate: addDays(tue, -14), startTime: '21:00', endTime: '21:30', repeat: 'weekly', repeatDays: [2] });
@@ -157,6 +159,17 @@ export function seed(today = todayKST()): DemoData {
     c(brunch.id, PERSON_A, '좋아요, 예약해 둘게요', 150, [{ userId: PERSON_B, emoji: '❤️' }]),
     c(walk.id, PERSON_A, '다음엔 한강까지 걸어가요', 3000),
     c(trip.id, PERSON_B, '렌터카는 내가 예약할게요', 600, [{ userId: PERSON_A, emoji: '👍' }]),
+    c(hike.id, PERSON_B, '휴양림에서 1박 하고 아침에 올라가요', 900),
+    c(hike.id, PERSON_A, '좋아요 8시 출발!', 880),
+    // 미리 챙겨요(도우미): 실제 서버는 매일 아침 일정을 읽고 알맞은 날 남긴다
+    {
+      ...c(hike.id, '', '아래는 영상 3도인데 정상(834m)은 영하 7도예요. 지난 화요일에 눈이 와서 정상 길에 눈과 얼음이 남아 있다는 후기가 많아요. 바람까지 불면 체감 영하 13도라 손이 금방 얼어요.', 60),
+      authorId: null,
+      authorName: BOT_NAME,
+      bot: true,
+      items: ['아이젠', '장갑', '핫팩'],
+      prepFor: d(5),
+    },
   ];
   const memos: Memo[] = [
     { id: newId(), title: '가고 싶은 곳', body: '양양 서피비치\n강릉 커피거리', categoryId: CAT.both, createdBy: PERSON_B, createdAt: ago(4000), updatedAt: ago(30) },
@@ -213,7 +226,7 @@ export function seed(today = todayKST()): DemoData {
       { userId: PERSON_B, role: 'b', name: '하늘', prefs: {} },
     ],
     categories,
-    events: [brunch, walk, trip, recycle, grandma, met, firstTrip, dinner, friends, gym, work, ...past, ...todos],
+    events: [brunch, walk, trip, hike, recycle, grandma, met, firstTrip, dinner, friends, gym, work, ...past, ...todos],
     comments,
     memos,
     activity,
@@ -494,6 +507,18 @@ export const localRepo: Repo = {
     if (e) log(data, eventLog(e, 'comment', (body || `사진 ${photos.length}장`).slice(0, 120)));
     changed('comments');
     changed('activity');
+    // 미리보기: 도우미를 부르면 잠깐 '찾아보는 중'을 보이고 흉내 낸 답을 남긴다(실제 서버는 웹에서 찾아본다)
+    if (callsBot(body)) {
+      const bid = newId();
+      const reply = (fields: Partial<Comment>) => {
+        const d = load();
+        d.comments = d.comments.filter((x) => x.id !== bid);
+        d.comments.push({ id: bid, eventId, authorId: null, authorName: BOT_NAME, bot: true, body: '', createdAt: stamp(), reactions: [], replyTo: c.id, ...fields });
+        changed('comments');
+      };
+      reply({ pending: true });
+      setTimeout(() => reply({ body: '미리보기라 실제로 찾아보지는 않았어요. 앱에서 부르면 날씨·길 상황을 찾아보고 답해요.', items: ['바람막이'] }), 1500);
+    }
     return c;
   },
   async deleteComment(id) {
@@ -550,6 +575,18 @@ export const localRepo: Repo = {
   async ai<T>(fn: string, p: Record<string, unknown> = {}): Promise<T> {
     await new Promise((r) => setTimeout(r, 400));
     if (fn === 'setAiConsent' || fn === 'aiStatus') return { ready: true, consent: true } as T;
+    if (fn === 'addPrepItems') {
+      const data = load();
+      const c = data.comments.find((x) => x.id === p.commentId);
+      const e = c && data.events.find((x) => x.id === c.eventId);
+      if (!c || !e || !c.items?.length) throw new Error('bad_input:items');
+      const have = new Set(e.checklist.map((x) => x.text.trim().toLowerCase()));
+      for (const t of c.items) if (!have.has(t.toLowerCase())) e.checklist.push({ id: newId(), text: t, done: false, doneBy: null });
+      c.itemsAdded = true;
+      changed('events');
+      changed('comments');
+      return { event: e, comment: c } as T;
+    }
     if (fn === 'parseEventDraft') {
       // 미리보기: 간단한 규칙으로 흉내만 낸다(실제 서버는 Claude 가 읽는다)
       const text = String(p.text ?? '').trim();
