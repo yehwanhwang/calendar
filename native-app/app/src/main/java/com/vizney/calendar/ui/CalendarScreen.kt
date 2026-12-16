@@ -220,7 +220,7 @@ fun CalendarScreen() {
         // 머리 한 줄: 12월 (2026) · (빈 칸) · 오늘 · 검색 · 카테고리 · 설정. 기념일은 그 아래 띠(AnniversaryBand)
         // 아이콘 묶음은 늘 오른쪽 끝. '오늘'이 보이든 말든 설정 톱니바퀴 자리는 그대로
         Column {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            TabHeaderRow {
                 Row(
                     Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "오늘로") { goToday() },
                     verticalAlignment = Alignment.Bottom,
@@ -235,7 +235,7 @@ fun CalendarScreen() {
                 if (month != YearMonth.from(LocalDate.parse(today))) Pill("오늘") { goToday() }
                 IconBtn(Ic.search, "검색") { Nav.push(Screen.Search) }
                 IconBtn(Ic.layers, "카테고리 보기") { showFilter = true }
-                IconBtn(Ic.settings, "설정") { Nav.push(Screen.Settings) }
+                SettingsBtn()
             }
             AnniversaryBand(anniversaries) { Nav.push(Screen.Anniversaries) }
         }

@@ -3120,13 +3120,14 @@ a.row:active,
   padding-bottom: calc(var(--tabbar) + var(--safe-b) + var(--sheet-h));
 }
 
+/* 설정 버튼이 다른 탭 위 막대(.nav: 높이 44px, 오른쪽 8px)와 같은 자리에 오게 위 여백 없이 44px 줄 */
 .cal-head {
   flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 64px;
-  padding: 8px 8px 8px 20px;
+  min-height: 52px;
+  padding: 0 8px 8px 20px;
 }
 
 .cal-head .month {

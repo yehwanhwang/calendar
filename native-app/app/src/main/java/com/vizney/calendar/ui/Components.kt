@@ -34,6 +34,22 @@ import androidx.compose.ui.unit.sp
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
 
+/**
+ * 네 탭(일정·일기·알림·메모) 맨 위 한 줄. 여백을 이 한 곳에 두어 설정 톱니바퀴가
+ * 어느 탭에서나 같은 자리(오른쪽 끝, 같은 높이)에 오게 한다. 맨 끝에 [SettingsBtn] 을 둔다.
+ */
+@Composable
+fun TabHeaderRow(bottom: Dp = 2.dp, content: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = bottom),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+@Composable
+fun SettingsBtn() = IconBtn(Ic.settings, "설정") { Nav.push(Screen.Settings) }
+
 @Composable
 fun IconBtn(icon: ImageVector, label: String, tint: Color = LocalPalette.current.ink, size: Dp = 22.dp, onClick: () -> Unit) {
     Box(
