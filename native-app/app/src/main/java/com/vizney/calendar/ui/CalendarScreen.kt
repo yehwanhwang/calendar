@@ -347,7 +347,7 @@ private fun MonthGrid(
                                     .semantics { contentDescription = Dates.formatDay(date) + (if (has) ", 일정 있음" else "") + marks.label(date)?.let { ", $it" }.orEmpty() },
                             ) {
                                 Box(
-                                    Modifier.align(Alignment.TopCenter).padding(top = 3.dp).size(24.dp).clip(CircleShape)
+                                    Modifier.align(Alignment.TopCenter).padding(top = 2.dp).size(26.dp).clip(CircleShape)
                                         .background(if (isToday) p.ink else androidx.compose.ui.graphics.Color.Transparent),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -583,6 +583,7 @@ private fun CopyBar(src: CalEvent) {
 /**
  * 오늘 원 안 숫자 자리(2026-12-16, 사용자: "오늘 날짜 원이 미묘하게 가운데가 아니야").
  * 출근 밑줄이 원 안에 들어가면 숫자+밑줄 묶음이 원 가운데에 오도록 둘 다 이만큼 올린다(원 위·아래 여백이 같아짐).
+ * 원은 26dp(웹과 같음, 예전 24dp)라 묶음 둘레에 숨 쉴 자리가 있다. 원 가운데는 다른 날 숫자 가운데와 같은 줄(위 2dp + 13dp).
  */
 private val TODAY_LINE_LIFT = 2.dp
 
