@@ -12,6 +12,8 @@ import { aiEnvFor, aiJson, aiText } from '../ai.js';
 export { BOT_NAME, callsBot };
 /** 앞으로 며칠 일정까지 볼지 */
 const WINDOW = 10;
+/** 하트를 켠 기다리는 일정(여행 등)은 예약·준비할 시간이 있게 더 멀리 본다 */
+const WINDOW_STARRED = 21;
 /** 지난 기록(메모·대화가 있는 일정)을 얼마나 거슬러 볼지 */
 const LOOKBACK = 730;
 /** 하루에 새로 남기는 미리 챙겨요 수(커플당) */
@@ -73,7 +75,7 @@ const PLAN_SCHEMA = {
 const PLAN_SYSTEM = `너는 커플 캘린더의 '도우미'야. 두 사람의 다가오는 일정을 보고, 미리 알려 주면 실제로 도움이 될 일정만 고른다.
 - 도움이 되는 경우: 날씨·기온·높이(산 정상은 아래보다 춥다)·눈·비·바람·해 지는 시각에 따라 준비가 달라지는 야외 활동(등산·캠핑·자전거·수영·철인3종·여행), 미리 사거나 예약해야 하는 것, 지난 비슷한 일정에서 둘이 남긴 아쉬움·교훈이 있는 일정.
 - 매일 하는 일·출근·실내 일상·이미 준비가 다 된 일정은 고르지 않는다(worth=false). 애매하면 고르지 않는다. 알림이 많으면 귀찮다.
-- notifyOn 은 알려 줄 날(YYYY-MM-DD, 오늘~일정 시작일). 날씨는 예보가 맞아지는 1~2일 전, 사거나 빌릴 물건이 있으면 사러 갈 시간이 있게 3~5일 전. 일정이 코앞이면 오늘.
+- notifyOn 은 알려 줄 날(YYYY-MM-DD, 오늘~일정 시작일). 날씨는 예보가 맞아지는 1~2일 전, 사거나 빌릴 물건이 있으면 사러 갈 시간이 있게 3~5일 전, 미리 예약해야 하는 것(하트를 켠 여행 등)은 1~2주 전. 일정이 코앞이면 오늘.
 - focus 는 그날 찾아볼 것(예: '중미산 정상 기온·최근 적설, 아이젠 필요 여부'). lesson 은 지난 기록에서 이 일정과 이어지는 말이 있으면 그대로 짧게(없으면 빈 글).
 - 받은 모든 key 에 대해 하나씩 답한다.`;
 
@@ -115,6 +117,7 @@ export default (ctx) => {
       `날짜: ${dayText(date)}${end !== date ? ` ~ ${dayText(end)}` : ''}${e.startTime ? ` ${e.startTime}${e.endTime ? `–${e.endTime}` : ''}` : ' 종일'}`,
       `카테고리: ${cat?.name ?? '없음'}`,
     ];
+    if (e.starred) lines.push('하트: 둘이 기다리는 일정');
     if (e.memo?.trim()) lines.push(`메모: ${e.memo.trim().slice(0, 600)}`);
     if (e.checklist?.length) lines.push(`준비물(이미 있음): ${e.checklist.map((c) => c.text).join(', ').slice(0, 400)}`);
     const chat = commentsOf(e.id).slice(-chatN);
@@ -249,10 +252,11 @@ export default (ctx) => {
         const ms = members();
         if (ms.length < 2 || !ms.some((m) => m.prefs?.aiConsent) || !ctx.env.prop('ANTHROPIC_API_KEY')) return { planned: 0, said: 0 };
         const cats = categories();
+        // 기념일(하트 + 매년)은 기념일 알림(2주 전 제안·당일 축하, features/anniversary.js)이 챙기므로 뺀다
         const events = live('events')
           .map((r) => r.data)
-          .filter((e) => cats[e.categoryId]?.kind !== 'todo');
-        const occs = expandAll(events, day, addDays(day, WINDOW)).filter((o) => o.date >= day);
+          .filter((e) => cats[e.categoryId]?.kind !== 'todo' && !e.isAnniversary);
+        const occs = expandAll(events, day, addDays(day, WINDOW_STARRED)).filter((o) => o.date >= day && (o.date <= addDays(day, WINDOW) || o.event.starred === true));
         const rows = new Map(live('prep').map((r) => [r.id, r.data]));
         const need = occs.filter((o) => {
           const r = rows.get(o.key);

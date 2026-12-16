@@ -187,4 +187,4 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 도우미 말 = comments 표의 `{ authorId: null, authorName: '도우미', bot: true, body, items?, itemsAdded?, pending?, replyTo?, prepFor? }`. 옛 앱에는 '도우미'의 보통 말로 보인다. `addPrepItems({ commentId })` 가 이미 있는 이름은 건너뛰고 준비물에 넣는다.
 - AI 에는 이름 대신 A·B 로 보낸다. 동의 문구(`AI_CONSENT_TEXT`, 웹 `src/lib/ai.ts`, 앱 `ui/AiConsent.kt`)에 메모·일정 대화·웹 검색을 넣었다.
 - 화면: 웹 `EventRoom.tsx`(`.bot-card`), 공용 `src/lib/bot.ts`, 앱 `ui/EventScreen.kt` 의 `BotCard`·`Bot`, `Repo.addPrepItems`. 미리보기 예시에 '중미산 등산'(저장 키 v6).
-- 아직: 기념일 2주 전·당일 알림(annReminders)을 이 판단으로 합치기는 하트 D-day(PR 31) 머지 뒤에 한다.
+- 하트와의 관계: 하트를 켠 기다리는 일정(`starred`, 여행 등)은 예약·준비할 시간이 있게 21일 앞부터 본다(보통 일정은 10일). 기념일(하트 + 매년)은 빼고 기념일 알림(2주 전 제안·당일 축하, 사용자가 2026-12-12 정한 원칙)에 맡긴다.

@@ -165,6 +165,22 @@ describe('미리 챙겨요(cron)', () => {
     expect((await s.call('deleteComment', a, { id: said.id })).ok).toBe(true);
   });
 
+  it('하트 켠 여행은 3주 앞부터 보고, 기념일(하트+매년)은 기념일 알림에 맡긴다', async () => {
+    const s = setup();
+    const { a, app, cat } = await couple(s);
+    const trip = ev({ title: '고딩가족여행 무주!!!', categoryId: cat, startDate: '2027-01-02', endDate: '2027-01-04', starred: true });
+    const plain = ev({ title: '스키', categoryId: cat, startDate: '2027-01-02', endDate: '2027-01-02' });
+    const wed = ev({ title: '결혼기념일', categoryId: cat, startDate: '2024-12-20', endDate: '2024-12-20', repeat: 'yearly', isAnniversary: true });
+    for (const e of [trip, plain, wed]) await s.call('saveEvent', a, { event: e });
+    await s.call('setAiConsent', a, { on: true });
+    await app.internal.prepTips({ today: '2026-12-16' });
+    const prompt = s.ai[0].messages[0].content[0].text;
+    expect(prompt).toContain('제목: 고딩가족여행 무주!!!');
+    expect(prompt).toContain('하트: 둘이 기다리는 일정');
+    expect(prompt).not.toContain('제목: 스키');
+    expect(prompt).not.toContain('제목: 결혼기념일');
+  });
+
   it('찾아보니 챙길 게 없으면(SKIP) 말을 남기지 않는다', async () => {
     const s = setup();
     const { a, app, cat } = await couple(s);
