@@ -351,8 +351,10 @@ private fun MonthGrid(
                                         .background(if (isToday) p.ink else androidx.compose.ui.graphics.Color.Transparent),
                                     contentAlignment = Alignment.Center,
                                 ) {
+                                    val dayNum = LocalDate.parse(date).dayOfMonth
                                     Text(
-                                        "${LocalDate.parse(date).dayOfMonth}",
+                                        "$dayNum",
+                                        modifier = Modifier.offset(x = numNudgeX(dayNum), y = if (isToday && anyWork) (-TODAY_LINE_LIFT) else 0.dp),
                                         style = T.num(14.sp, if (isToday) FontWeight.ExtraBold else FontWeight.SemiBold),
                                         color = when {
                                             isToday -> p.onInk
@@ -364,7 +366,7 @@ private fun MonthGrid(
                                 }
                                 // 밑줄 친 날(출근 등): 숫자 바로 아래 짧은 줄. 내 것은 검정, 짝 것만 있으면 옅게. 오늘은 원 안에 흰 줄
                                 if (anyWork) Box(
-                                    Modifier.align(Alignment.TopCenter).padding(top = if (isToday) 22.dp else 25.dp)
+                                    Modifier.align(Alignment.TopCenter).padding(top = if (isToday) 22.dp - TODAY_LINE_LIFT else 25.dp)
                                         .size(if (isToday) 10.dp else 13.dp, 2.dp).clip(RoundedCornerShape(1.dp))
                                         .background(if (isToday) p.onInk else if (!myWork || !inMonth) p.faint else p.ink),
                                 )
@@ -578,6 +580,15 @@ private fun CopyBar(src: CalEvent) {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+/**
+ * 오늘 원 안 숫자 자리(2026-12-16, 사용자: "오늘 날짜 원이 미묘하게 가운데가 아니야").
+ * 출근 밑줄이 원 안에 들어가면 숫자+밑줄 묶음이 원 가운데에 오도록 둘 다 이만큼 올린다(원 위·아래 여백이 같아짐).
+ */
+private val TODAY_LINE_LIFT = 2.dp
+
+/** Inter Tight 의 '1' 은 왼쪽 깃발 때문에 글자 무게가 오른쪽으로 쏠려 보인다. 1로 시작하는 날짜(1, 10~19)만 살짝 왼쪽으로 */
+private fun numNudgeX(day: Int) = if (day == 1 || day in 10..19) (-0.5).dp else 0.dp
+
 @Composable
 private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, todoLists: List<CalEvent>, s: Snapshot, marks: MarkInput, modifier: Modifier) {
     val p = LocalPalette.current

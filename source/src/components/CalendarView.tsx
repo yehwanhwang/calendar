@@ -238,7 +238,9 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
                     aria-label={label}
                     onClick={() => select(date)}
                   >
-                    <span className="num">{parts(date).d}</span>
+                    <span className="num">
+                      <span className="n">{parts(date).d}</span>
+                    </span>
                     {lanes > 0 && stickers.length > 0 && (
                       <span className={`day-sticker n${stickers.length}`} aria-hidden="true">
                         {stickers.map((e, i) => (
