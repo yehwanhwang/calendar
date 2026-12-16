@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- 캘린더 앱 아이콘: 먹색 바탕 + 흰 카드 한 장 + 하트와 달력 고리 두 개
+       세트 규칙(캘린더·비상연락망 공통): 바탕·카드·그림자는 같고 카드 안 기호만 다르다.
+       #background 는 108dp 적응형 아이콘 바탕까지 덮도록 -256~1280 으로 넓게 그린다. -->
+  <defs>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1024" y2="1024"><stop offset="0" stop-color="#3A3B40"/><stop offset="1" stop-color="#0E0E10"/></linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#E9E9EC"/></linearGradient>
+    <linearGradient id="glyph" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4A4B52"/><stop offset="1" stop-color="#111113"/></linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="22" stdDeviation="26" flood-color="#000" flood-opacity=".5"/></filter>
+  </defs>
+  <g id="background">
+    <rect x="-256" y="-256" width="1536" height="1536" fill="url(#bg)"/>
+    <circle cx="820" cy="170" r="330" fill="#FFFFFF" opacity=".06"/>
+  </g>
+  <g id="foreground">
+    <rect x="262" y="282" width="500" height="500" rx="112" fill="url(#card)" filter="url(#shadow)"/>
+    <rect x="383" y="232" width="48" height="110" rx="24" fill="#FFFFFF"/>
+    <rect x="383" y="288" width="48" height="64" rx="24" fill="#2A2B30"/>
+    <rect x="593" y="232" width="48" height="110" rx="24" fill="#FFFFFF"/>
+    <rect x="593" y="288" width="48" height="64" rx="24" fill="#2A2B30"/>
+    <svg x="382.0" y="427.4" width="260" height="239.20000000000002" viewBox="2 3 96 87" preserveAspectRatio="none" overflow="visible"><path d="M50 88 C 22 68 4 52 4 31 C 4 15 16 5 29 5 C 38 5 46 10 50 18 C 54 10 62 5 71 5 C 84 5 96 15 96 31 C 96 52 78 68 50 88 Z" fill="url(#glyph)"/></svg>
+  </g>
+</svg>
