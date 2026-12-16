@@ -95,4 +95,17 @@ class DomainTest {
         val bd = ev("예빵 생일", "1990-05-01", repeat = "yearly").copy(isAnniversary = true, annKind = "birthday")
         assertEquals("예빵 생일", Anniversaries.upcoming(listOf(bd), "2026-12-12").single().label)
     }
+    @Test fun starredDays() {
+        val bday = ev("둘의 생일", "1990-08-23", repeat = "yearly").copy(isAnniversary = true, annKind = "birthday")
+        val trip = ev("가족여행 무주", "2027-01-24").copy(endDate = "2027-01-26", starred = true)
+        val plain = ev("그냥 일정", "2027-01-02")
+        val list = Anniversaries.upcomingDays(listOf(bday, trip, plain), "2026-12-16")
+        assertEquals(listOf("가족여행 무주" to 39L, "둘의 생일" to 250L), list.map { it.label to it.dday })
+        assertEquals(listOf(true, false), list.map { it.star })
+        // 별표는 기념일 알림 목록(upcoming)에 섞이지 않고, 여행 중엔 D-day, 끝나면 사라진다
+        assertEquals(1, Anniversaries.upcoming(listOf(bday, trip), "2026-12-16").size)
+        assertEquals(0L, Anniversaries.starred(listOf(trip), "2027-01-25").single().dday)
+        assertEquals(0, Anniversaries.starred(listOf(trip), "2027-01-27").size)
+        assertEquals(1, Anniversaries.upcomingDays(listOf(bday.copy(starred = true)), "2026-12-16").size)
+    }
 }

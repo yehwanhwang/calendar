@@ -77,14 +77,15 @@ fun AnniversaryListScreen() {
     val s = snap ?: return
     val me = s.me
     val today = Dates.today()
-    val items = remember(s.events, today) { Anniversaries.upcoming(s.events.values, today, 400) }
+    val items = remember(s.events, today) { Anniversaries.upcomingDays(s.events.values, today, 400) }
     val married = remember(s.events) { Anniversaries.context(s.events.values).married }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-        TopBar({ Nav.pop() }, title = "기념일")
+        TopBar({ Nav.pop() }, title = "다가오는 날")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             if (items.isEmpty()) Empty("아직 기념일이 없어요.\n결혼기념일이나 생일을 넣으면 2주 전에 둘에게 맞는 일정을 제안해 드려요.")
-            for (a in items.take(30)) AnnRow(a) { Nav.push(Screen.AnniversaryDetail(a.event.id, a.date)) }
+            // 기념일은 제안 화면, 별표 일정은 그 일정으로
+            for (a in items.take(30)) AnnRow(a) { Nav.push(if (a.star) Screen.Event(a.event.id, a.date) else Screen.AnniversaryDetail(a.event.id, a.date)) }
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (married) Pill("결혼기념일 넣기") { Nav.push(Screen.Editor(date = today, title = "결혼기념일", annKind = "wedding")) }
                 else {
@@ -94,7 +95,7 @@ fun AnniversaryListScreen() {
                 Pill("생일 넣기") { Nav.push(Screen.Editor(date = today, title = "${me?.name ?: ""} 생일".trim(), annKind = "birthday")) }
             }
             Text(
-                "알림은 두 번만 와요. 2주 전에 둘이 평소 하는 일과 쉬는 날을 보고 '이런 일정은 어때요?'를 제안하고, 당일에 축하 한마디를 보내요.",
+                "기념일 알림은 두 번만 와요. 2주 전에 둘이 평소 하는 일과 쉬는 날을 보고 '이런 일정은 어때요?'를 제안하고, 당일에 축하 한마디를 보내요. 별표 일정은 여기와 달력 위에만 보여요.",
                 style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
         }
@@ -108,6 +109,7 @@ private fun AnnRow(a: Anniversary, onClick: () -> Unit) {
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Icon(if (a.star) Ic.star else Ic.heart, if (a.star) "기다리는 일정" else "기념일", tint = p.ink, modifier = Modifier.padding(end = 12.dp).size(14.dp))
         Column(Modifier.weight(1f)) {
             Text(a.label, style = T.sans(16.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(Dates.formatDay(a.date, withYear = a.date.take(4) != Dates.today().take(4)), style = T.small, color = p.muted)

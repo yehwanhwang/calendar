@@ -164,3 +164,11 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 메모에도 일정과 같은 카테고리 목록(할 일 제외)을 붙인다. 새 설정은 없다. 메모 `categoryId`(없으면 null).
 - 서버 `saveMemo`: `categoryId` 를 보내지 않으면(옛 앱·옛 웹) 원래 카테고리를 그대로 둔다. 없는 카테고리·할 일은 null. `deleteCategory` 는 메모도 옮길 곳으로(할 일이면 null).
 - 화면: 메모 창 제목 아래 칩 줄(없음 + 카테고리, 고른 걸 다시 누르면 빠짐), 목록 왼쪽 카테고리 막대, 메모에 붙은 카테고리가 있을 때만 위에 거르기 칩(전체 + 쓰인 카테고리). 새 메모는 거르던 카테고리가 기본, '일정으로'는 그 카테고리로. 웹 `MemoView.tsx`, 앱 `ui/OtherScreens.kt`(`MemoScreen`·`MemoEditScreen`, 거르기 상태 `Nav.memoFilter`).
+
+## 기다려지는 일정 별표 (2026-12-16)
+
+- 기념일이 아닌데 기다려지는 일정(여행 등)에 별표를 켜면 달력 위 기념일 띠에 ★ 로 함께 돌아간다(가까운 순, 여러 날 일정은 끝날 때까지 D-day, 지나면 사라짐). 띠를 누르면 '다가오는 날' 목록(♥ 기념일 + ★ 일정). 알림은 없다(기념일 알림 `dueReminders` 와 따로).
+- 켜는 곳: 일정 편집 화면 제목 오른쪽 별(사용자에게 시안 A 스위치 줄 / B 제목 옆 별 물어봄, B 로 먼저 만듦). 기념일을 켠 일정에는 안 보인다.
+- 서버 이벤트 `starred`(boolean). `saveEvent` 에 `starred` 가 없으면(옛 앱) 원래 값을 그대로 두고, 별표만 바뀌면 짝에게 '일정을 바꿨어요' 알림을 보내지 않는다(`strip`).
+- 규칙: 웹 `src/lib/anniversary.ts` 의 `upcomingStarred`·`upcomingDays`, 앱 `domain/Recurrence.kt` `Anniversaries.starred`·`upcomingDays`. 띠는 아이콘이 항목과 같이 넘어간다(웹 `DayIcon`, 앱 `AnniversaryBand`).
+

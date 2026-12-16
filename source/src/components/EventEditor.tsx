@@ -388,6 +388,20 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
                   <Icon name="sparkle" size={20} />
                 </button>
               )}
+              {/* 기다려지는 일정: 별표를 켜면 달력 위 띠에 ★ D-day (기념일은 이미 띠에 나와서 숨김) */}
+              {!(isNew && !copied && !draft.title) && !draft.isAnniversary && (
+                <button
+                  type="button"
+                  className={`ed-star ${draft.starred ? 'on' : ''}`}
+                  aria-label="기다려지는 일정"
+                  aria-pressed={!!draft.starred}
+                  title={draft.starred ? '달력 위에 D-day 로 보여요' : '별표를 누르면 달력 위에 D-day 로 보여요'}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => set({ starred: !draft.starred })}
+                >
+                  <Icon name="star" size={24} filled={!!draft.starred} />
+                </button>
+              )}
             </div>
             {aiNote && <p className="ed-auto-note">{aiNote}</p>}
             {titleFocus && suggestions.length > 0 && (

@@ -18,6 +18,8 @@ export interface AnniversaryInfo {
   key: string;
   /** 두 사람 생일이 같은 날이라 하나로 합친 회차 */
   together?: boolean;
+  /** 기념일이 아니라 별표 붙인 기다려지는 일정 */
+  star?: boolean;
 }
 
 /** 알림: 2주 전(일정 제안)과 당일(축하) 두 번만 */
@@ -122,6 +124,30 @@ export function upcomingAnniversaries(events: CalEvent[], today: string, withinD
     }
   }
   return out.sort((a, b) => a.dday - b.dday || a.label.localeCompare(b.label));
+}
+
+/**
+ * 별표 붙인 기다려지는 일정(기념일 아닌 것): 다가오는 회차 하나씩. 여러 날 일정은 끝날 때까지 D-day.
+ * 알림은 없다(기념일 알림 dueReminders 와 따로).
+ */
+export function upcomingStarred(events: CalEvent[], today: string, withinDays = 366): AnniversaryInfo[] {
+  const out: AnniversaryInfo[] = [];
+  for (const e of events) {
+    if (!e.starred || e.isAnniversary) continue;
+    const o = nextOccurrence(e, today, withinDays);
+    if (!o) continue;
+    const dday = Math.max(0, diffDays(o.date, today));
+    if (dday > withinDays) continue;
+    out.push({ event: e, date: o.date, dday, years: 0, days: 0, kind: 'other', label: e.title, key: `${e.id}:${o.date}`, star: true });
+  }
+  return out;
+}
+
+/** 달력 위 띠·목록: 기념일(♥)과 별표 일정(★)을 가까운 순으로 */
+export function upcomingDays(events: CalEvent[], today: string, withinDays = 366): AnniversaryInfo[] {
+  return [...upcomingAnniversaries(events, today, withinDays), ...upcomingStarred(events, today, withinDays)].sort(
+    (a, b) => a.dday - b.dday || a.label.localeCompare(b.label),
+  );
 }
 
 /** 오늘 알려야 할 기념일: 2주 전과 당일 */

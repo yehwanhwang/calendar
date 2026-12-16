@@ -51,6 +51,8 @@ export interface CalEvent {
   countDays?: boolean | null;
   /** 생일이면 누구 생일인지 (members.userId) */
   annFor?: string | null;
+  /** 기다려지는 일정: 달력 위 띠에 ★ D-day 로 보인다 (기념일과 달리 알림은 없다) */
+  starred?: boolean;
   memo: string;
   checklist: ChecklistItem[];
   sourceUid: string | null;

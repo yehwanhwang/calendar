@@ -52,6 +52,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -171,6 +173,16 @@ fun EditorScreen(screen: Screen.Editor) {
                             .clickable(role = Role.Button, onClickLabel = "자동 입력") { capOpen = true },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Ic.sparkle, "자동 입력", tint = p.ink, modifier = Modifier.size(20.dp)) }
+                } else if (!e.isAnniversary) {
+                    // 기다려지는 일정: 별표를 켜면 달력 위 띠에 ★ D-day (기념일은 이미 띠에 나와서 숨김)
+                    Box(
+                        Modifier.size(42.dp).clip(CircleShape)
+                            .clickable(role = Role.Switch, onClickLabel = if (e.starred) "별표 끄기" else "별표 켜기") { e = e.copy(starred = !e.starred) }
+                            .semantics { stateDescription = if (e.starred) "켜짐, 달력 위에 D-day 로 보여요" else "꺼짐" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(if (e.starred) Ic.star else Ic.starLine, "기다려지는 일정", tint = if (e.starred) p.ink else p.muted, modifier = Modifier.size(26.dp))
+                    }
                 }
             }
             if (aiNote.isNotEmpty()) Text(aiNote, style = T.small, color = p.muted, modifier = Modifier.padding(bottom = 8.dp))

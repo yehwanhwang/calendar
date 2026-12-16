@@ -3,7 +3,7 @@ import type { CalEvent } from './types';
 import { expandEvent, nextOccurrence, onDay, expandAll } from './recurrence';
 import { lunarToSolar, solarToLunar } from './lunar';
 import { loadHolidays } from './holidays';
-import { upcomingAnniversaries } from './anniversary';
+import { upcomingAnniversaries, upcomingDays, upcomingStarred } from './anniversary';
 import { addDays, diffDays, formatSpan, todayKST, weekday } from './dates';
 import { layoutWeek } from './layout';
 
@@ -22,6 +22,7 @@ function ev(p: Partial<CalEvent>): CalEvent {
     lunarDay: p.lunarDay ?? null,
     lunarLeap: p.lunarLeap ?? false,
     isAnniversary: p.isAnniversary ?? false,
+    starred: p.starred,
     memo: '',
     checklist: [],
     sourceUid: null,
@@ -115,6 +116,23 @@ describe('anniversary', () => {
     expect(a.dday).toBe(17);
     expect(a.years).toBe(1);
     expect(nextOccurrence(e, '2026-12-21')?.date).toBe('2027-12-20');
+  });
+
+  it('shows starred events with anniversaries, D-day while a trip lasts, gone after', () => {
+    const bday = ev({ id: 'bday', title: '둘의 생일', startDate: '1990-08-23', repeat: 'yearly', isAnniversary: true });
+    const trip = ev({ id: 'trip', title: '가족여행 무주', startDate: '2027-01-24', endDate: '2027-01-26', starred: true });
+    const plain = ev({ id: 'plain', title: '그냥 일정', startDate: '2027-01-02' });
+    const list = upcomingDays([bday, trip, plain], '2026-12-16');
+    expect(list.map((a) => [a.label, a.dday, !!a.star])).toEqual([
+      ['가족여행 무주', 39, true],
+      ['둘의 생일 37주년', 250, false],
+    ]);
+    // 별표는 기념일 알림에 섞이지 않는다
+    expect(upcomingAnniversaries([bday, trip], '2026-12-16').map((a) => a.event.id)).toEqual(['bday']);
+    expect(upcomingStarred([trip], '2027-01-25')[0]).toMatchObject({ dday: 0, date: '2027-01-24' });
+    expect(upcomingStarred([trip], '2027-01-27')).toEqual([]);
+    // 기념일에 별표를 같이 켜도 한 번만
+    expect(upcomingDays([{ ...bday, starred: true }], '2026-12-16')).toHaveLength(1);
   });
 });
 

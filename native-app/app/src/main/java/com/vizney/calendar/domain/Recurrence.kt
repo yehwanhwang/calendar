@@ -98,6 +98,8 @@ data class Anniversary(
     val days: Int = 0,
     /** '사귄 날 100일', '결혼기념일 3주년', '예빵 생일' */
     val label: String = event.title,
+    /** 기념일이 아니라 별표 붙인 기다려지는 일정 */
+    val star: Boolean = false,
 ) {
     val ddayLabel get() = if (dday == 0L) "D-day" else "D-$dday"
     val title get() = label
@@ -169,6 +171,19 @@ object Anniversaries {
         }
         return out.sortedWith(compareBy<Anniversary> { it.dday }.thenBy { it.label })
     }
+
+    /** 별표 붙인 기다려지는 일정(기념일 아닌 것): 다가오는 회차 하나씩, 여러 날 일정은 끝날 때까지 D-day. 알림 없음 (웹 upcomingStarred 와 같다) */
+    fun starred(events: Collection<CalEvent>, today: String, withinDays: Long = 366): List<Anniversary> =
+        events.filter { it.starred && !it.isAnniversary }.mapNotNull { e ->
+            Recurrence.next(e, today, withinDays)?.let { o ->
+                val dday = maxOf(0L, Dates.diffDays(o.date, today))
+                if (dday <= withinDays) Anniversary(e, o.date, dday, 0, 0, e.title, star = true) else null
+            }
+        }
+
+    /** 달력 위 띠·목록: 기념일(♥)과 별표 일정(★)을 가까운 순으로 */
+    fun upcomingDays(events: Collection<CalEvent>, today: String, withinDays: Long = 366): List<Anniversary> =
+        (upcoming(events, today, withinDays) + starred(events, today, withinDays)).sortedWith(compareBy<Anniversary> { it.dday }.thenBy { it.label })
 }
 
 /** 한 주에 놓인 막대 */
