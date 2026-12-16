@@ -381,6 +381,7 @@ export function createCoupleApp(env) {
         if (!body && photos.length === 0) fail('bad_input:body');
         const c = { id: cid, eventId: e.id, authorId: me.userId, authorName: null, body, createdAt: nowIso(), reactions: [] };
         if (photos.length) c.photos = photos;
+        if (p.ask === true && body) c.ask = true;
         const said = commentText(c);
         store.put('comments', cid, c, `${e.title}: ${said.slice(0, 40)}`);
         log(me, eventLog(e, 'comment', said.slice(0, 120)));

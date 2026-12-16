@@ -499,16 +499,16 @@ export const localRepo: Repo = {
       .comments.filter((c) => c.eventId === eventId)
       .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
   },
-  async addComment(eventId, body, photos = []) {
+  async addComment(eventId, body, photos = [], ask = false) {
     const data = load();
-    const c: Comment = { id: newId(), eventId, authorId: data.me, authorName: null, body, createdAt: stamp(), reactions: [], ...(photos.length ? { photos } : {}) };
+    const c: Comment = { id: newId(), eventId, authorId: data.me, authorName: null, body, createdAt: stamp(), reactions: [], ...(photos.length ? { photos } : {}), ...(ask ? { ask: true } : {}) };
     data.comments.push(c);
     const e = data.events.find((x) => x.id === eventId);
     if (e) log(data, eventLog(e, 'comment', (body || `사진 ${photos.length}장`).slice(0, 120)));
     changed('comments');
     changed('activity');
     // 미리보기: 도우미를 부르면 잠깐 '찾아보는 중'을 보이고 흉내 낸 답을 남긴다(실제 서버는 웹에서 찾아본다)
-    if (callsBot(body)) {
+    if (ask || callsBot(body)) {
       const bid = newId();
       const reply = (fields: Partial<Comment>) => {
         const d = load();

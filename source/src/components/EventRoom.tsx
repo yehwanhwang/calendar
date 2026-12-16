@@ -38,6 +38,8 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   // 도우미가 찾아보는 중이면 답이 올 때까지 자주 받아 온다(2분까지)
   const waitingBot = comments.some((c) => c.bot && c.pending);
   const askedAt = useRef(0);
+  /** ✦ 버튼을 켜면 보내는 말이 도우미에게 간다(한 번 보내면 꺼진다) */
+  const [ask, setAsk] = useState(false);
   useEffect(() => {
     if (!waitingBot && Date.now() - askedAt.current > 10_000) return;
     const started = Date.now();
@@ -141,10 +143,11 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
     if (!body || sending) return;
     setSending(true);
     try {
-      const c = await addComment(event, body);
+      const c = await addComment(event, body, undefined, ask);
       setComments((list) => (list.some((x) => x.id === c.id) ? list : [...list, c]));
       setText('');
-      if (callsBot(body)) askedAt.current = Date.now();
+      if (ask || callsBot(body)) askedAt.current = Date.now();
+      setAsk(false);
     } catch (e) {
       showToast((e as Error).message);
     } finally {
@@ -406,6 +409,11 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
                 )}
                 {(c.body || !c.photos?.length) && (
                   <button type="button" className="bubble" aria-expanded={picker === c.id} onClick={() => setPicker(picker === c.id ? null : c.id)}>
+                    {c.ask && (
+                      <span className="ask-tag">
+                        <Icon name="sparkle" size={12} /> {BOT_NAME}에게
+                      </span>
+                    )}
                     {c.body}
                   </button>
                 )}
@@ -459,6 +467,18 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
         <button type="button" className="attach" disabled={!!uploading} onClick={() => fileRef.current?.click()} aria-label="사진 보내기">
           <Icon name="photo" size={20} />
         </button>
+        <button
+          type="button"
+          className={`attach ask ${ask ? 'on' : ''}`}
+          aria-pressed={ask}
+          onClick={() => {
+            setAsk((v) => !v);
+            inputRef.current?.focus();
+          }}
+          aria-label={`${BOT_NAME}에게 물어보기`}
+        >
+          <Icon name="sparkle" size={20} />
+        </button>
         <input
           ref={fileRef}
           type="file"
@@ -475,8 +495,8 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
           <textarea
             ref={inputRef}
             rows={1}
-            placeholder="메시지"
-            aria-label="메시지"
+            placeholder={ask ? `${BOT_NAME}에게 물어보기` : '메시지'}
+            aria-label={ask ? `${BOT_NAME}에게 물어보기` : '메시지'}
             enterKeyHint="send"
             value={text}
             onChange={(e) => setText(e.target.value)}

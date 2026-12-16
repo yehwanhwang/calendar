@@ -84,6 +84,8 @@ export interface Comment {
   reactions: Reaction[];
   /** 대화에 올린 사진(준비물 캡처 등). 사진만 보내면 body 는 빈 글 */
   photos?: DiaryPhoto[];
+  /** 입력줄의 ✦ 버튼으로 도우미에게 물은 말(낱말 '도우미' 없이도 답한다) */
+  ask?: boolean;
   /** 도우미(AI)가 남긴 말: authorId 없이 authorName '도우미' (server/features/prep.js) */
   bot?: boolean;
   /** 도우미가 찾아보는 중(답이 오면 같은 말이 채워진다) */

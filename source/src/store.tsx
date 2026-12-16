@@ -50,7 +50,7 @@ interface StoreValue {
   canWriteTodo: boolean;
   saveEvent(e: CalEvent, isNew: boolean): Promise<CalEvent>;
   deleteEvent(e: CalEvent): Promise<void>;
-  addComment(e: CalEvent, body: string, photos?: DiaryPhoto[]): Promise<Comment>;
+  addComment(e: CalEvent, body: string, photos?: DiaryPhoto[], ask?: boolean): Promise<Comment>;
   addTodo(date: string, text: string): Promise<void>;
   defaultCategoryId(): string | null;
 }
@@ -263,8 +263,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const addComment = useCallback(
-    async (e: CalEvent, body: string, photos?: DiaryPhoto[]) => {
-      const c = await repo.addComment(e.id, body, photos);
+    async (e: CalEvent, body: string, photos?: DiaryPhoto[], ask?: boolean) => {
+      const c = await repo.addComment(e.id, body, photos, ask);
       setVersions((v) => ({ ...v, comments: v.comments + 1 }));
       return c;
     },

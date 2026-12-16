@@ -228,5 +228,13 @@ describe('대화에서 도우미 부르기', () => {
     await s.call('addComment', b, { id: crypto.randomUUID(), eventId: hike.id, body: '좋아요 8시 출발' });
     await s.settle();
     expect(s.ai).toHaveLength(1);
+
+    // ✦ 버튼으로 물으면 낱말 없이도 답한다
+    s.queue.push(text('길이 얼어 있어요.\n준비물: 아이젠'));
+    const byButton = await s.call('addComment', a, { id: crypto.randomUUID(), eventId: hike.id, body: '정상에 눈 쌓였을까?', ask: true });
+    expect(byButton.data.ask).toBe(true);
+    await s.settle();
+    expect(s.ai).toHaveLength(2);
+    expect((await comments(s, a, hike.id)).find((c) => c.replyTo === byButton.data.id)).toMatchObject({ bot: true, body: '길이 얼어 있어요.', items: ['아이젠'] });
   });
 });

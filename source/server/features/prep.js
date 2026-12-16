@@ -200,7 +200,7 @@ export default (ctx) => {
 
     /** 대화에서 '도우미'를 부르면: 바로 '찾아보는 중' 자리를 두고, 찾아본 뒤 그 자리에 답을 채운다 */
     onComment: async (said, who) => {
-      if (!said || said.bot || !callsBot(said.body)) return;
+      if (!said || said.bot || !(said.ask || callsBot(said.body))) return;
       const e = data('events', said.eventId);
       if (!e) return;
       const me = ctx.memberOf(who?.userId) ?? members().find((m) => m.userId === said.authorId);
