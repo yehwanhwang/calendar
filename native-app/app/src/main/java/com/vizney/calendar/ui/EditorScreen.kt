@@ -52,8 +52,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -121,6 +119,8 @@ fun EditorScreen(screen: Screen.Editor) {
     val isNew = original == null
     // 자동 입력(문자·캡처를 AI 로 읽어 채우기): 공유로 받았으면 바로 연다
     var capOpen by remember(screen) { mutableStateOf(isNew && screen.capture != null) }
+    // 기념일을 고르며 반복을 매년으로 바꿨는지(다른 D-day 를 고르면 되돌리려고)
+    var autoYearly by remember(screen) { mutableStateOf(false) }
     var aiNote by remember(screen) { mutableStateOf("") }
     val titles = remember(s.events) { s.events.values.map { it.title }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } }
     val suggestions = if (titleFocused && e.title.length >= 1) titles.filter { it != e.title && it.contains(e.title) }.take(5) else emptyList()
@@ -173,16 +173,6 @@ fun EditorScreen(screen: Screen.Editor) {
                             .clickable(role = Role.Button, onClickLabel = "자동 입력") { capOpen = true },
                         contentAlignment = Alignment.Center,
                     ) { Icon(Ic.sparkle, "자동 입력", tint = p.ink, modifier = Modifier.size(20.dp)) }
-                } else if (!e.isAnniversary) {
-                    // 기다려지는 일정: 별표를 켜면 달력 위 띠에 ★ D-day (기념일은 이미 띠에 나와서 숨김)
-                    Box(
-                        Modifier.size(42.dp).clip(CircleShape)
-                            .clickable(role = Role.Switch, onClickLabel = if (e.starred) "별표 끄기" else "별표 켜기") { e = e.copy(starred = !e.starred) }
-                            .semantics { stateDescription = if (e.starred) "켜짐, 달력 위에 D-day 로 보여요" else "꺼짐" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(if (e.starred) Ic.star else Ic.starLine, "기다려지는 일정", tint = if (e.starred) p.ink else p.muted, modifier = Modifier.size(26.dp))
-                    }
                 }
             }
             if (aiNote.isNotEmpty()) Text(aiNote, style = T.small, color = p.muted, modifier = Modifier.padding(bottom = 8.dp))
@@ -247,17 +237,23 @@ fun EditorScreen(screen: Screen.Editor) {
                 val l = Lunar.withLunar(e.copy(lunarMonth = null, lunarDay = null))
                 if (l.lunarMonth != null && l.lunarDay != null) Text("매년 " + Lunar.format(l.lunarMonth, l.lunarDay, l.lunarLeap), style = T.small, color = p.muted, modifier = Modifier.padding(top = 8.dp))
             }
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Ic.heartLine, null, tint = p.ink, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.height(8.dp))
+            // D-day: 기다리는 날(★)과 기념일(♥)을 반복 줄처럼 한 줄에서 고른다. 달력 위 띠에 남은 날이 보인다
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Ic.starLine, null, tint = p.ink, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("기념일", style = T.body)
-                    Text(if (e.isAnniversary) "2주 전에 일정 제안, 당일에 축하 알림이 와요" else "달력 위에 D-day 로 보여요", style = T.small, color = p.muted)
+                    Text("D-day", style = T.body)
+                    Text(if (e.isAnniversary) "기념일은 2주 전에 일정 제안, 당일에 축하 알림이 와요" else "달력 위에 남은 날이 보여요", style = T.small, color = p.muted)
                 }
-                BwSwitch(e.isAnniversary) { on ->
-                    // 기념일은 보통 매년 돌아온다: 반복이 없으면 매년으로
-                    e = e.copy(isAnniversary = on, repeat = if (on && e.repeat == "none") "yearly" else e.repeat)
+            }
+            val dday = if (e.isAnniversary) "ann" else if (e.starred) "star" else "none"
+            Row(Modifier.padding(bottom = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Chip("안 함", dday == "none") { e = e.copy(isAnniversary = false, starred = false, repeat = if (autoYearly && e.repeat == "yearly") "none" else e.repeat); autoYearly = false }
+                Chip("기다리는 날", dday == "star", Ic.star) { e = e.copy(isAnniversary = false, starred = true, repeat = if (autoYearly && e.repeat == "yearly") "none" else e.repeat); autoYearly = false }
+                Chip("기념일", dday == "ann", Ic.heart) {
+                    // 기념일은 보통 매년 돌아온다: 반복이 없으면 매년으로(다른 걸 고르면 되돌린다)
+                    if (!e.isAnniversary) { autoYearly = e.repeat == "none"; e = e.copy(isAnniversary = true, starred = false, repeat = if (e.repeat == "none") "yearly" else e.repeat) }
                 }
             }
             if (e.isAnniversary) {
@@ -435,14 +431,18 @@ private fun WhenRow(label: String, date: String, time: String?, onDate: () -> Un
 }
 
 @Composable
-fun Chip(text: String, on: Boolean, onClick: () -> Unit) {
+fun Chip(text: String, on: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector? = null, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Box(
+    Row(
         Modifier.height(36.dp).clip(RoundedCornerShape(999.dp))
             .then(if (on) Modifier.background(p.ink) else Modifier.border(1.dp, p.line, RoundedCornerShape(999.dp)))
             .clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = 14.dp),
-        contentAlignment = Alignment.Center,
-    ) { Text(text, style = T.sans(13.sp, FontWeight.Bold), color = if (on) p.onInk else p.ink) }
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (icon != null) Icon(icon, null, tint = if (on) p.onInk else p.ink, modifier = Modifier.size(12.dp))
+        Text(text, style = T.sans(13.sp, FontWeight.Bold), color = if (on) p.onInk else p.ink)
+    }
 }
 
 @Composable

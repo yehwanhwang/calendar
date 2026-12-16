@@ -248,7 +248,20 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
     set({ lunarMonth: month, lunarDay: day, lunarLeap: leap, startDate: solar, endDate: addDays(solar, span) });
   };
 
-  const setAnniversary = (v: boolean) => set({ isAnniversary: v, repeat: v && draft.repeat === 'none' ? 'yearly' : draft.repeat });
+  // D-day: 안 함 / 기다리는 날(★, 알림 없음) / 기념일(♥). 기념일은 보통 매년 돌아와서 반복이 없으면 매년으로, 다시 바꾸면 되돌린다
+  const dday: 'none' | 'star' | 'ann' = draft.isAnniversary ? 'ann' : draft.starred ? 'star' : 'none';
+  const autoYearly = useRef(false);
+  const setDday = (k: 'none' | 'star' | 'ann') => {
+    if (k === dday) return;
+    if (k === 'ann') {
+      autoYearly.current = draft.repeat === 'none';
+      set({ isAnniversary: true, starred: false, repeat: draft.repeat === 'none' ? 'yearly' : draft.repeat });
+    } else {
+      const back = autoYearly.current && draft.repeat === 'yearly';
+      autoYearly.current = false;
+      set({ isAnniversary: false, starred: k === 'star', ...(back ? { repeat: 'none' as Repeat } : {}) });
+    }
+  };
 
   const setItem = (i: number, p: Partial<ChecklistItem>) => {
     const list = draft.checklist.slice();
@@ -388,20 +401,6 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
                   <Icon name="sparkle" size={20} />
                 </button>
               )}
-              {/* 기다려지는 일정: 별표를 켜면 달력 위 띠에 ★ D-day (기념일은 이미 띠에 나와서 숨김) */}
-              {!(isNew && !copied && !draft.title) && !draft.isAnniversary && (
-                <button
-                  type="button"
-                  className={`ed-star ${draft.starred ? 'on' : ''}`}
-                  aria-label="기다려지는 일정"
-                  aria-pressed={!!draft.starred}
-                  title={draft.starred ? '달력 위에 D-day 로 보여요' : '별표를 누르면 달력 위에 D-day 로 보여요'}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => set({ starred: !draft.starred })}
-                >
-                  <Icon name="star" size={24} filled={!!draft.starred} />
-                </button>
-              )}
             </div>
             {aiNote && <p className="ed-auto-note">{aiNote}</p>}
             {titleFocus && suggestions.length > 0 && (
@@ -527,17 +526,32 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
               </div>
             )}
 
-            {/* 기념일 */}
-            <label className="ed-row">
+            {/* D-day: 기다리는 날(★)과 기념일(♥)을 한 줄에서 고른다. 달력 위 띠에 남은 날이 보인다 */}
+            <div className="ed-row">
               <span className="ed-ic" aria-hidden="true">
-                <Icon name="heart" size={22} />
+                <Icon name="star" size={22} />
               </span>
               <span className="ed-k">
-                기념일
-                <small>달력 위에 D-day로 보여 줘요</small>
+                D-day
+                <small>{draft.isAnniversary ? '기념일은 2주 전과 당일에 알림이 와요' : '달력 위에 남은 날이 보여요'}</small>
               </span>
-              <Switch label="기념일" checked={draft.isAnniversary} onChange={setAnniversary} />
-            </label>
+            </div>
+            <div className="ed-sub">
+              <div className="chips dday-pick" role="radiogroup" aria-label="D-day">
+                {(
+                  [
+                    ['none', null, '안 함'],
+                    ['star', 'star', '기다리는 날'],
+                    ['ann', 'heart', '기념일'],
+                  ] as const
+                ).map(([k, icon, label]) => (
+                  <button key={k} type="button" role="radio" aria-checked={dday === k} className={`chip ${dday === k ? 'on' : ''}`} onClick={() => setDday(k)}>
+                    {icon && <Icon name={icon} size={13} filled />}
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </>
         )}
 
