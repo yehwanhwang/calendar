@@ -188,7 +188,7 @@ fun AnniversaryDetailScreen(screen: Screen.AnniversaryDetail) {
                     Pill("다시 해 보기", modifier = Modifier.padding(top = 12.dp)) { load(false) }
                 }
                 ideas == null -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("AI 도우미를 켜면 두 분이 평소 하는 일에 맞춘 일정을 제안해요.", style = T.body, color = p.muted)
+                    Text("AI를 켜면 두 분이 평소 하는 일에 맞춘 일정을 제안해요.", style = T.body, color = p.muted)
                     Pill("일정 제안 받기", filled = true, modifier = Modifier.padding(top = 12.dp)) { load(false) }
                 }
                 else -> {

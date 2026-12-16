@@ -109,9 +109,13 @@ fun EventScreen(screen: Screen.Event) {
     val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ChatUploads.MAX)) { uris ->
         ChatUploads.send(context, e.id, uris)
     }
+    // 물음 아래 붙은 AI 한 줄(물은 말 id → 답)은 대화 말로 세우지 않고 그 말풍선 아래에 둔다
+    val ids = comments.mapTo(HashSet()) { it.id }
+    val notes = comments.filter { it.bot && it.note && !it.pending && it.body.isNotBlank() && it.replyTo != null }.associateBy { it.replyTo!! }
+    val talk = comments.filterNot { it.bot && it.note && it.replyTo in ids }
     // 대화는 메신저처럼 아래부터 쌓는다(reverseLayout: 0번 = 가장 최근 말). 처음 열 때도,
     // 위 요약을 펼치거나 키보드가 떠서 칸이 줄어도 최근 말이 보인다.
-    val shown = comments.size + sending.size
+    val shown = talk.size + sending.size
     val list = rememberLazyListState()
     // 대화가 없으면 화면이 허전하지 않게 메모·준비물을 펼쳐서 연다.
     var detailOpen by remember(e.id) { mutableStateOf(shown == 0) }
@@ -120,12 +124,12 @@ fun EventScreen(screen: Screen.Event) {
         if (shown > seenCount) list.animateScrollToItem(0)
         seenCount = shown
     }
-    // 도우미를 불렀거나 찾아보는 중이면 답이 올 때까지 자주 받아 온다(2분까지)
+    // 물을 만한 말을 보낸 뒤 1분 동안은 AI 한 줄 답이 붙는지 자주 받아 온다
     var askedAt by remember(e.id) { mutableStateOf(0L) }
     val waitingBot = comments.any { it.bot && it.pending }
     LaunchedEffect(waitingBot, askedAt) {
-        if (!waitingBot && System.currentTimeMillis() - askedAt > 10_000) return@LaunchedEffect
-        val until = System.currentTimeMillis() + 120_000
+        if (!waitingBot && System.currentTimeMillis() - askedAt > 5_000) return@LaunchedEffect
+        val until = System.currentTimeMillis() + 60_000
         while (System.currentTimeMillis() < until) {
             delay(3000)
             runCatching { Repo.pull() }
@@ -144,13 +148,14 @@ fun EventScreen(screen: Screen.Event) {
         EventSummary(e, occ, cat?.name, categoryColor(cat?.color, p.dark), expanded = detailOpen, onToggle = { detailOpen = !detailOpen }, nameOf = { s.nameOf(it) })
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true, contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp)) {
             if (comments.isEmpty() && sending.isEmpty()) item {
-                Text("이 일정에 대해 이야기하거나 준비물 캡처를 올려 보세요. '도우미'를 부르면 날씨·길 상황을 찾아봐 줘요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
+                Text("이 일정에 대해 이야기하거나 준비물 캡처를 올려 보세요. 날씨·길 상황을 물으면 AI가 찾아봐서 말 아래에 짧게 붙여 줘요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
             }
             items(sending.asReversed(), key = { it.key }) { job -> SendingBubble(job) }
-            items(comments.asReversed(), key = { it.id }) { c ->
+            items(talk.asReversed(), key = { it.id }) { c ->
                 if (c.bot) BotCard(c, onLong = { picking = c }, onReact = { Repo.toggleReaction(c.id, it) }) else Bubble(
                     c, mine = c.authorId == s.userId, name = c.authorName ?: s.nameOf(c.authorId), photo = s.avatarOf(c.authorId),
                     onLong = { picking = c }, onReact = { Repo.toggleReaction(c.id, it) }, onPhoto = { viewing = c.photos to it },
+                    note = notes[c.id],
                 )
             }
         }
@@ -173,7 +178,7 @@ fun EventScreen(screen: Screen.Event) {
             Box(
                 Modifier.size(46.dp).clip(CircleShape).background(if (draft.isBlank()) p.faint else p.ink)
                     .clickable(enabled = draft.isNotBlank(), onClickLabel = "보내기") {
-                        if (Bot.calls(draft)) askedAt = System.currentTimeMillis()
+                        if (Bot.worthReading(draft)) askedAt = System.currentTimeMillis()
                         Repo.addComment(e.id, draft.trim()); draft = ""
                     },
                 contentAlignment = Alignment.Center,
@@ -195,7 +200,7 @@ fun EventScreen(screen: Screen.Event) {
                         ) { Text(em, fontSize = 26.sp) }
                     }
                 }
-                // 내 말과 도우미 말은 지울 수 있다
+                // 내 말과 AI 말은 지울 수 있다
                 if (c.authorId == s.userId || c.bot) {
                     Spacer(Modifier.height(16.dp))
                     Row(
@@ -306,7 +311,7 @@ private fun DetailRow(icon: androidx.compose.ui.graphics.vector.ImageVector, con
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = null, onLong: () -> Unit, onReact: (String) -> Unit, onPhoto: (Int) -> Unit) {
+private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = null, onLong: () -> Unit, onReact: (String) -> Unit, onPhoto: (Int) -> Unit, note: Comment? = null) {
     val p = LocalPalette.current
     val shape = if (mine) RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp) else RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
     val grouped = c.reactions.groupBy { it.emoji }
@@ -335,6 +340,7 @@ private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = nul
                     .combinedClickable(onClick = {}, onLongClick = onLong, onLongClickLabel = "반응·지우기")
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             )
+            if (note != null) BotNote(note)
             if (grouped.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for ((em, rs) in grouped) {
@@ -350,14 +356,67 @@ private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = nul
     }
 }
 
-/** 대화방의 '도우미'. 사람 이름 대신 쓰는 이름과 부르는 낱말(서버 src/lib/bot.ts 와 같음) */
+/** 일정 대화방의 AI. 사람처럼 이름을 붙이지 않고 ✦ 표시와 한 일만 보인다(서버·웹 src/lib/bot.ts 와 같음) */
 object Bot {
-    const val NAME = "도우미"
-    fun calls(body: String) = body.contains(NAME)
+    /** 아침에 먼저 챙겨 준 카드의 머리글 */
+    const val NAME = "미리 챙겨요"
+    /** 물음 아래 한 줄을 펼쳤을 때 머리글 */
+    const val NOTE_LABEL = "찾아봤어요"
+    /** AI 가 읽어 볼 만한 말: 네 글자 이상이고 글자가 있으면(서버도 같은 기준으로만 판단한다) */
+    fun worthReading(body: String): Boolean {
+        val t = body.trim()
+        return t.count { !it.isWhitespace() } >= 4 && t.any { it in '가'..'힣' || it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' }
+    }
+    /** 접힌 한 줄: 답의 첫 문장 */
+    fun noteLine(body: String): String {
+        val t = body.trim()
+        val m = Regex("^.+?[.!?。](?=\\s|$)|^.+?요(?=\\s|$)").find(t)
+        return (m?.value ?: t.lineSequence().first()).trim()
+    }
     fun addLabel(items: List<String>) = "준비물에 넣기 (${items.joinToString("·")})"
 }
 
-/** 도우미 말: 대화 사이 테두리 카드(흑백). 준비물이 있으면 '준비물에 넣기' 한 번으로 일정 준비물에 들어간다 */
+/** 물음 아래 AI 한 줄: 첫 문장만 옅게, 누르면 펼쳐 전부와 '준비물에 넣기' */
+@Composable
+private fun BotNote(c: Comment) {
+    val p = LocalPalette.current
+    var open by remember(c.id) { mutableStateOf(false) }
+    Column(Modifier.widthIn(max = 290.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = if (open) "접기" else "AI 답 펼치기") { open = !open }.padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(Ic.sparkle, null, tint = p.muted, modifier = Modifier.size(12.dp))
+            Text(
+                if (open) Bot.NOTE_LABEL else Bot.noteLine(c.body),
+                style = T.sans(13.sp, if (open) FontWeight.Bold else FontWeight.Normal), color = p.muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+            )
+            if (!open) Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(12.dp))
+        }
+        if (open) {
+            val shape = RoundedCornerShape(14.dp)
+            Column(Modifier.clip(shape).border(1.dp, p.line, shape).padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Text(c.body, style = T.body.copy(lineHeight = 21.sp), color = p.ink)
+                if (c.items.isNotEmpty()) {
+                    if (c.itemsAdded) {
+                        Text("준비물에 넣었어요", style = T.small, color = p.muted, modifier = Modifier.padding(top = 8.dp))
+                    } else {
+                        Text(
+                            Bot.addLabel(c.items), style = T.sans(14.sp, FontWeight.Bold), color = p.onInk,
+                            modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(999.dp)).background(p.ink)
+                                .clickable(onClickLabel = "준비물에 넣기") { Repo.addPrepItems(c.id) }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 아침에 먼저 챙겨 준 말: 대화 사이 테두리 카드(흑백). 준비물이 있으면 '준비물에 넣기' 한 번으로 일정 준비물에 들어간다 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BotCard(c: Comment, onLong: () -> Unit, onReact: (String) -> Unit) {

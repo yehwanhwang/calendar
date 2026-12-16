@@ -1,15 +1,16 @@
-// 미리 챙겨요: 일정 대화방에 함께 있는 '도우미'.
+// 미리 챙겨요: 일정 대화방의 AI. 사람처럼 이름을 붙이지 않고 ✦ 표시로만 보인다.
 // - 매일 아침(한국 9시) 앞으로 열흘 일정을 읽고, 미리 알려 줄 게 있는 일정만 골라 알맞은 날 그 일정 대화에 한 마디 남긴다
 //   (예: 산 아래는 맑아도 정상은 영하·눈이 남아 있으면 아이젠). 정해진 규칙 없이 AI 가 일정 값과 지난 기록을 읽고 판단한다.
-// - 대화에서 '도우미'를 부르면 그 일정에 대해 찾아보고 답한다.
+// - 대화에 올라온 말을 읽고(부르지 않아도), 찾아봐서 도울 수 있는 물음일 때만 그 말 아래에 조용한 한 줄 답(note)을 붙인다.
+//   알림은 보내지 않는다. 도울 게 없으면 아무것도 남기지 않는다.
 // - 말에 준비물이 있으면 '준비물에 넣기' 한 번으로 그 일정 준비물에 들어간다(addPrepItems).
-// 도우미 말은 comments 표에 authorId 없이 authorName '도우미', bot: true 로 저장한다(옛 앱에서는 '도우미'의 말로 보인다).
+// AI 말은 comments 표에 authorId 없이 authorName BOT_NAME, bot: true 로 저장한다(옛 앱에서는 그 이름의 말로 보인다).
 import { addDays, diffDays, parts, weekday, WEEKDAYS } from '../../src/lib/dates.ts';
 import { expandAll } from '../../src/lib/recurrence.ts';
-import { BOT_NAME, callsBot } from '../../src/lib/bot.ts';
+import { BOT_NAME, worthReading } from '../../src/lib/bot.ts';
 import { aiEnvFor, aiJson, aiText } from '../ai.js';
 
-export { BOT_NAME, callsBot };
+export { BOT_NAME, worthReading };
 /** 앞으로 며칠 일정까지 볼지 */
 const WINDOW = 10;
 /** 하트를 켠 기다리는 일정(여행 등)은 예약·준비할 시간이 있게 더 멀리 본다 */
@@ -20,6 +21,8 @@ const LOOKBACK = 730;
 const MAX_PER_DAY = 3;
 /** 한 번 답할 때 웹 검색 최대 횟수 */
 const SEARCHES = 5;
+/** 하루에 대화 말을 읽어 판단하는 수(커플당). 아침 미리 챙겨요 몫을 남겨 둔다 */
+const MAX_READS = 25;
 const KST = 9 * 3600000;
 const SOFT = new Set(['ai_not_configured', 'ai_limit', 'ai_busy', 'ai_refused', 'ai_failed', 'ai_consent_required']);
 
@@ -72,14 +75,14 @@ const PLAN_SCHEMA = {
   },
 };
 
-const PLAN_SYSTEM = `너는 커플 캘린더의 '도우미'야. 두 사람의 다가오는 일정을 보고, 미리 알려 주면 실제로 도움이 될 일정만 고른다.
+const PLAN_SYSTEM = `너는 커플 캘린더의 AI 야. 두 사람의 다가오는 일정을 보고, 미리 알려 주면 실제로 도움이 될 일정만 고른다.
 - 도움이 되는 경우: 날씨·기온·높이(산 정상은 아래보다 춥다)·눈·비·바람·해 지는 시각에 따라 준비가 달라지는 야외 활동(등산·캠핑·자전거·수영·철인3종·여행), 미리 사거나 예약해야 하는 것, 지난 비슷한 일정에서 둘이 남긴 아쉬움·교훈이 있는 일정.
 - 매일 하는 일·출근·실내 일상·이미 준비가 다 된 일정은 고르지 않는다(worth=false). 애매하면 고르지 않는다. 알림이 많으면 귀찮다.
 - notifyOn 은 알려 줄 날(YYYY-MM-DD, 오늘~일정 시작일). 날씨는 예보가 맞아지는 1~2일 전, 사거나 빌릴 물건이 있으면 사러 갈 시간이 있게 3~5일 전, 미리 예약해야 하는 것(하트를 켠 여행 등)은 1~2주 전. 일정이 코앞이면 오늘.
 - focus 는 그날 찾아볼 것(예: '중미산 정상 기온·최근 적설, 아이젠 필요 여부'). lesson 은 지난 기록에서 이 일정과 이어지는 말이 있으면 그대로 짧게(없으면 빈 글).
 - 받은 모든 key 에 대해 하나씩 답한다.`;
 
-const SAY_SYSTEM = `너는 커플 캘린더 일정 대화방에 두 사람과 함께 있는 '도우미'야. 다가오는 일정에 대해 미리 챙길 것을 알려 준다.
+const SAY_SYSTEM = `너는 커플 캘린더 일정 대화방을 함께 보는 AI 야. 다가오는 일정에 대해 미리 챙길 것을 알려 준다.
 - 웹 검색으로 그 장소·그 날의 실제 상황을 찾아본다: 일기 예보(산이면 정상 높이 기온과 바람, 체감 온도), 최근 눈·비·결빙, 최근 다녀온 사람들의 후기, 해 지는 시각, 휴무·예약 같은 것.
 - 일반론(물 챙기세요, 안전 산행) 말고 이 일정에만 해당하는 구체적인 사실과 숫자로 말한다. 찾은 사실이 불확실하면 그렇다고 짧게 말한다.
 - 지난 기록에 이어지는 교훈이 있으면 한 문장으로 짚어 준다.
@@ -87,11 +90,24 @@ const SAY_SYSTEM = `너는 커플 캘린더 일정 대화방에 두 사람과 �
 - 사야 하거나 챙길 물건이 있으면 마지막 줄에 '준비물: 물건1, 물건2' (짧은 낱말, 5개까지). 이미 준비물에 있는 것은 빼고, 없으면 그 줄을 쓰지 않는다.
 - 찾아보니 특별히 챙길 게 없으면 한 낱말 SKIP 만 쓴다.`;
 
-const REPLY_SYSTEM = `너는 커플 캘린더 일정 대화방에 두 사람과 함께 있는 '도우미'야. 대화에서 누가 너를 불렀다. 그 일정과 대화 흐름을 보고 부른 말에 답한다.
-- 날씨·장소·길·영업 시간처럼 바뀌는 것은 웹 검색으로 확인하고 구체적인 사실과 숫자로 답한다. 모르면 모른다고 한다.
-- 친근한 해요체, 짧게(보통 2~4문장), 마크다운·목록 없이. 이름 대신 '두 분' 또는 부른 사람에게 바로 말한다.
+const NOTE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['help', 'focus'],
+  properties: { help: { type: 'boolean' }, focus: { type: 'string' } },
+};
+
+const JUDGE_SYSTEM = `너는 커플 캘린더 일정 대화방을 조용히 함께 보는 AI 야. 두 사람의 대화에 끼어들지 않고, 방금 올라온 말에 네가 찾아봐서 실제로 도움이 될 때만 그 말 아래 짧은 답을 붙인다.
+- help=true: 웹에서 찾거나 일정 정보로 확인할 수 있는 사실을 묻거나 궁금해하는 말. 예) 날씨·기온·눈비·바람, 해 지는 시각, 길·거리·걸리는 시간·주차, 영업·휴무·예약·입장료, 준비물·복장, 지난 기록에 남은 정보. 물음표가 없어도 '~려나', '~할까' 처럼 궁금해하면 해당한다.
+- help=false: 짝에게 하는 말·약속 정하기·마음 묻기('몇 시에 볼까?', '뭐 먹지?', '좋아?'), 인사·감탄·대답, 두 사람만 아는 것, 이미 대화에 답이 나온 것. 애매하면 false. 괜히 끼어들면 둘의 대화를 방해한다.
+- focus: help=true 일 때 찾아볼 것 한 줄(예: '12월 21일 중미산 일몰 시각'). 아니면 빈 글.`;
+
+const NOTE_SYSTEM = `너는 커플 캘린더 일정 대화방을 조용히 함께 보는 AI 야. 방금 올라온 말 아래에 짧은 답을 붙인다. 대화 말이 아니라 각주처럼 보인다.
+- 날씨·장소·길·영업 시간처럼 바뀌는 것은 웹 검색으로 확인하고 구체적인 사실과 숫자로 답한다.
+- 첫 문장은 그것만 읽어도 답이 되는 핵심 한 문장(40자 안쪽)으로 쓴다. 접힌 상태에서는 첫 문장만 보인다.
+- 그 뒤에 필요하면 1~2문장 더. 친근한 해요체, 마크다운·목록·이모지 없이, 이름 대신 '두 분'.
 - 준비물에 넣을 만한 물건을 권하면 마지막 줄에 '준비물: 물건1, 물건2' (5개까지, 이미 준비물에 있는 것은 빼고). 없으면 그 줄을 쓰지 않는다.
-- 선물·쇼핑 추천은 하지 않는다. 일정 이야기에만 집중한다.`;
+- 찾아봐도 확실한 답이 없거나 도움이 안 되면 한 낱말 SKIP 만 쓴다. 선물·쇼핑 추천은 하지 않는다.`;
 
 export default (ctx) => {
   const { store, live, data } = ctx;
@@ -101,12 +117,12 @@ export default (ctx) => {
   /** 말한 사람 이름표: 사람 이름 대신 A·B(AI 에 이름을 보내지 않는다) */
   const labeler = () => {
     const ms = members();
-    return (c) => (c.bot ? BOT_NAME : c.authorId ? (ms.findIndex((m) => m.userId === c.authorId) === 1 ? 'B' : 'A') : c.authorName ? '예전 사람' : '?');
+    return (c) => (c.bot ? 'AI' : c.authorId ? (ms.findIndex((m) => m.userId === c.authorId) === 1 ? 'B' : 'A') : c.authorName ? '예전 사람' : '?');
   };
   const commentsOf = (eventId) =>
     live('comments')
       .map((r) => r.data)
-      .filter((c) => c.eventId === eventId && !c.pending)
+      .filter((c) => c.eventId === eventId && !c.pending && !c.note)
       .sort((x, y) => (x.createdAt < y.createdAt ? -1 : 1));
 
   function eventBlock(e, date, cats, who, chatN) {
@@ -145,7 +161,7 @@ export default (ctx) => {
     return out;
   }
 
-  /** 도우미 말을 남기고 두 사람에게 알린다(대화·사진 일기 알림 묶음) */
+  /** AI 말을 남기고 두 사람에게 알린다(대화·사진 일기 알림 묶음) */
   function postBot(eventId, cid, fields, pushTitle) {
     const e = data('events', eventId);
     if (!e) return null;
@@ -180,7 +196,7 @@ export default (ctx) => {
 
   return {
     fns: {
-      /** addPrepItems({ commentId }) → { event, comment }. 도우미 말의 준비물을 그 일정 준비물에 넣는다(이미 있는 이름은 건너뜀) */
+      /** addPrepItems({ commentId }) → { event, comment }. AI 말의 준비물을 그 일정 준비물에 넣는다(이미 있는 이름은 건너뜀) */
       addPrepItems: (p, who) =>
         ctx.write(who, (me) => {
           const c = data('comments', ctx.id(p.commentId)) ?? ctx.fail('not_found');
@@ -198,54 +214,60 @@ export default (ctx) => {
         }),
     },
 
-    /** 대화에서 '도우미'를 부르면: 바로 '찾아보는 중' 자리를 두고, 찾아본 뒤 그 자리에 답을 채운다 */
+    /**
+     * 대화에 새 말이 올라오면: 찾아봐서 도울 수 있는 물음인지 먼저 가볍게 판단하고(검색 없이),
+     * 그렇다면 찾아본 뒤 그 말 아래에 조용한 한 줄 답(note)을 붙인다. 알림은 없다.
+     * 말한 사람이 AI 에 동의했을 때만 그 말을 AI 에 보낸다.
+     */
     onComment: async (said, who) => {
-      if (!said || said.bot || !callsBot(said.body)) return;
+      if (!said || said.bot || !worthReading(said.body)) return;
       const e = data('events', said.eventId);
-      if (!e) return;
+      if (!e || !ctx.env.prop('ANTHROPIC_API_KEY')) return;
       const me = ctx.memberOf(who?.userId) ?? members().find((m) => m.userId === said.authorId);
-      const cid = `bot-${said.id}`.slice(0, 64);
+      if (!me?.prefs?.aiConsent) return;
+      // 하루에 읽는 수를 묶어 둔다(아침 미리 챙겨요 몫을 남긴다)
+      const day = today();
+      const quotaKey = `reads:${day}`;
+      let ok = false;
       ctx.env.lock(() => {
-        postBot(e.id, cid, { pending: true, replyTo: said.id });
+        const r = data('prep', quotaKey);
+        const n = r?.n ?? 0;
+        if (n >= MAX_READS) return;
+        store.put('prep', quotaKey, { id: quotaKey, date: day, n: n + 1 }, 'reads');
         store.flush();
+        ok = true;
       });
-      let fields;
-      if (!me?.prefs?.aiConsent) {
-        fields = { body: '설정에서 AI 도우미를 켜면 제가 찾아보고 답할 수 있어요.' };
-      } else {
-        try {
-          const w = labeler();
-          const asker = w(said);
-          const content = [
-            {
-              type: 'text',
-              text: [
-                `오늘: ${dayText(today())}`,
-                `\n[일정]\n${eventBlock(e, e.startDate, categories(), w, 30)}`,
-                `\n방금 ${asker} 님이 불렀어요: ${said.body.slice(0, 500)}`,
-              ].join('\n'),
-            },
-          ];
-          const answer = await aiText(aiEnvFor(ctx), { kind: 'prep.reply', system: REPLY_SYSTEM, content, search: SEARCHES, effort: 'medium' });
-          const { text, items } = splitItems(answer);
-          fields = { body: text || '찾아봤는데 딱히 드릴 말이 없어요.', ...(items.length ? { items } : {}) };
-        } catch (err) {
-          ctx.env.log(`도우미 답 실패 ${err && (err.code || err.message)}`);
-          fields = { body: err?.code === 'ai_limit' ? '오늘은 많이 불러서 내일 다시 답할게요.' : '지금은 찾아보기 어려워요. 잠시 뒤에 다시 불러 주세요.' };
-        }
+      if (!ok) return;
+      try {
+        const w = labeler();
+        const block = [`오늘: ${dayText(day)}`, `\n[일정]\n${eventBlock(e, e.startDate, categories(), w, 20)}`, `\n[방금 ${w(said)} 님이 한 말] ${said.body.slice(0, 500)}`].join('\n');
+        const judged = await aiJson(aiEnvFor(ctx), { kind: 'prep.judge', system: JUDGE_SYSTEM, content: [{ type: 'text', text: block }], schema: NOTE_SCHEMA, effort: 'low' });
+        if (!judged?.help) return;
+        const answer = await aiText(aiEnvFor(ctx), {
+          kind: 'prep.note',
+          system: NOTE_SYSTEM,
+          content: [{ type: 'text', text: `${block}\n\n[찾아볼 것] ${judged.focus || said.body.slice(0, 200)}` }],
+          search: SEARCHES,
+          effort: 'medium',
+        });
+        if (/^SKIP\b/.test(answer.trim())) return;
+        const { text, items } = splitItems(answer);
+        if (!text) return;
+        ctx.env.lock(() => {
+          if (!data('comments', said.id)) return; // 기다리는 사이 지운 말에는 붙이지 않는다
+          postBot(e.id, `note-${said.id}`.slice(0, 64), { body: text, note: true, replyTo: said.id, ...(items.length ? { items } : {}) });
+          store.flush();
+        });
+      } catch (err) {
+        if (!SOFT.has(err?.code)) throw err;
+        ctx.env.log(`물음 한 줄 답 실패 ${err.code}`);
       }
-      ctx.env.lock(() => {
-        if (!data('comments', cid)) return; // 기다리는 사이 지웠으면 그대로 둔다
-        postBot(e.id, cid, { ...fields, replyTo: said.id }, `${BOT_NAME} · ${e.title}`);
-        store.flush();
-      });
-      await ctx.sendPushes();
     },
 
     internal: {
       /**
        * 매일 아침 cron: 앞으로 열흘 일정 중 새로 생기거나 바뀐 것을 AI 가 읽고 '알려 줄 날'을 정한다(prep 표).
-       * 알려 줄 날이 된 일정은 웹 검색으로 찾아보고 그 일정 대화에 도우미 말을 남긴다. 한 회차에 한 번만.
+       * 알려 줄 날이 된 일정은 웹 검색으로 찾아보고 그 일정 대화에 한 마디를 남긴다. 한 회차에 한 번만.
        */
       prepTips: async (args = {}) => {
         const day = args.today ?? today();

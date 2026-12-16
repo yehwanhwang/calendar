@@ -96,7 +96,7 @@ export interface Repo {
   commentDiary(id: string, body: string): Promise<void>;
   deleteDiaryComment(id: string, commentId: string): Promise<void>;
 
-  // AI 도우미 (server/features/ 의 함수: setAiConsent, aiStatus, parseEventDraft …)
+  // AI (server/features/ 의 함수: setAiConsent, aiStatus, parseEventDraft …)
   ai<T>(fn: string, p?: Record<string, unknown>): Promise<T>;
 
   // 알림 탭 (최신순)

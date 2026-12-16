@@ -17,7 +17,7 @@ export function memoryService(o = {}) {
   const log = o.log ?? (() => {});
   const fetch = async (req) => (o.fetch ? o.fetch(req) : { code: 404, text: '' });
   const fetchAll = async (reqs) => Promise.all(reqs.map(fetch));
-  // 뒤 작업(도우미 답 등): 테스트가 settle() 로 끝날 때까지 기다릴 수 있게 모아 둔다
+  // 뒤 작업(물음 아래 AI 한 줄 답 등): 테스트가 settle() 로 끝날 때까지 기다릴 수 있게 모아 둔다
   const deferred = new Set();
   const defer = (p) => {
     deferred.add(p);

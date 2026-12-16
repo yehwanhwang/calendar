@@ -178,14 +178,15 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 규칙: 웹 `src/lib/anniversary.ts` 의 `isHearted`·`applyHeart`·`guessAnnKind`·`upcomingStarred`·`upcomingDays`, 앱 `domain/Recurrence.kt` `Anniversaries` 의 같은 이름. 화면: 웹 `EventEditor.tsx` `.ed-heart`, 앱 `ui/EditorScreen.kt`.
 - 거쳐 온 안(안 씀): 제목 옆 별(★ 따로), 'D-day' 한 줄 칩(안 함·기다리는 날·기념일). 사용자는 선택지가 늘면 복잡하다고 본다.
 
-## 미리 챙겨요 · 일정 대화의 도우미 (2026-12-16)
+## 미리 챙겨요 · 일정 대화의 AI (2026-12-16)
 
 - 계기: 중미산 등산 때 아래 날씨만 보고 갔다가 정상이 춥고 눈이 쌓여 아이젠 없이 위험했다. 정해진 규칙 대신 AI 가 일정 값(제목·날짜·시간·카테고리·메모·준비물·대화)과 지난 기록(메모·대화가 남은 지난 2년 일정)을 읽고 판단한다. 설정 화면은 없다.
-- 도우미는 일정 대화에 함께 있는 참가자처럼 보인다: 대화 사이 테두리 카드(✦ 도우미 · 시각), 준비물이 있으면 `준비물에 넣기 (아이젠·장갑·핫팩)` 버튼 하나. 지울 수 있고 반응도 단다.
+- 사람처럼 이름을 붙이지 않는다(사용자: '도우미'라는 말은 바꾸기, 부르는 이름·버튼 없이 자연스럽게 녹아들게). 이름표는 `src/lib/bot.ts` 의 `BOT_NAME`('미리 챙겨요', 아침 카드 머리·옛 앱에 보이는 이름)·`NOTE_LABEL`('찾아봤어요'), 앱 `ui/EventScreen.kt` 의 `Bot`.
+- 아침 카드: 대화 사이 테두리 카드(✦ 미리 챙겨요 · 시각), 준비물이 있으면 `준비물에 넣기 (아이젠·장갑·핫팩)` 버튼 하나. 지울 수 있고 반응도 단다.
 - 매일 아침 9시(KST) cron `prepTips`(annReminders 다음): 앞으로 10일 회차 중 새로 생기거나 바뀐 것만 AI 판단 한 번(`prep.plan`, 구조화 출력·검색 없음) → `prep` 표에 알릴 날(notifyOn)·찾아볼 것·이어지는 교훈. 알릴 날이 되면 웹 검색으로 찾아보고(`prep.say`) 그 일정 대화에 한 마디 + 두 사람에게 알림('대화·사진 일기' 묶음). 회차마다 한 번, 하루 3개까지, 찾아봐도 챙길 게 없으면(SKIP) 남기지 않는다. 한 사람이라도 AI 에 동의해야 돈다.
-- 대화에서 `도우미`라는 낱말을 쓰면 답한다(`onComment` 훅): 곧바로 `pending` 자리를 두고(화면은 '찾아보는 중…', 3초마다 받아 옴), 찾아본 뒤 같은 말을 채운다. 부른 사람이 AI 에 동의하지 않았으면 켜는 법만 말한다.
+- 물음 아래 한 줄(2026-12-16, 픽셀 Magic Cue·카카오 카나나처럼 부르지 않아도): 대화에 새 말(`worthReading`: 네 글자 이상)이 올라오면 `onComment` 훅이 검색 없이 가볍게 판단(`prep.judge`, 짝에게 하는 말·약속 정하기는 false) → 도울 수 있으면 웹 검색 답(`prep.note`, 첫 문장이 핵심, SKIP 이면 안 남김) → `note-{말 id}` 로 그 말 아래 각주처럼 붙인다. 알림·'찾아보는 중'은 없다. 접힌 한 줄은 첫 문장(`noteLine`), 누르면 전부와 '준비물에 넣기'. 말한 사람이 AI 에 동의했을 때만 읽고, 하루 25번(`MAX_READS`, prep 표 `reads:날짜`)까지. 화면은 그런 말을 보낸 뒤 1분 동안 3초마다 받아 온다. 물은 말을 지우면 한 줄 답도 지운다. 거쳐 온 안: '도우미' 낱말로 부르기(PR 34), ✦ 버튼(사용자: 버튼은 잘 안 쓴다).
 - 서버 `server/features/prep.js`, 글 답(웹 검색) `server/ai.js` 의 `aiText`(web_search_20260318, pause_turn 이어 받기. 웹 검색은 인용과 섞여 JSON 스키마 출력과 같이 쓰지 않고, 답 끝 `준비물: a, b` 줄을 `splitItems` 로 뗀다). `couple.js` 의 `addComment` 뒤 훅은 `env.defer`(일꾼은 `ctx.waitUntil`)로 뒤에서 돈다. 테스트 `server/test/prep.test.js`(`settle()` 로 뒤 작업을 기다림).
-- 도우미 말 = comments 표의 `{ authorId: null, authorName: '도우미', bot: true, body, items?, itemsAdded?, pending?, replyTo?, prepFor? }`. 옛 앱에는 '도우미'의 보통 말로 보인다. `addPrepItems({ commentId })` 가 이미 있는 이름은 건너뛰고 준비물에 넣는다.
+- AI 말 = comments 표의 `{ authorId: null, authorName: BOT_NAME, bot: true, body, note?, items?, itemsAdded?, replyTo?, prepFor? }`(`pending` 은 PR 34 때 방식). 옛 앱에는 그 이름의 보통 말로 보인다. `addPrepItems({ commentId })` 가 이미 있는 이름은 건너뛰고 준비물에 넣는다.
 - AI 에는 이름 대신 A·B 로 보낸다. 동의 문구(`AI_CONSENT_TEXT`, 웹 `src/lib/ai.ts`, 앱 `ui/AiConsent.kt`)에 메모·일정 대화·웹 검색을 넣었다.
-- 화면: 웹 `EventRoom.tsx`(`.bot-card`), 공용 `src/lib/bot.ts`, 앱 `ui/EventScreen.kt` 의 `BotCard`·`Bot`, `Repo.addPrepItems`. 미리보기 예시에 '중미산 등산'(저장 키 v6).
+- 화면: 웹 `EventRoom.tsx`(`.bot-card`, 물음 아래 `BotNote`·`.bot-note`), 공용 `src/lib/bot.ts`, 앱 `ui/EventScreen.kt` 의 `BotCard`·`BotNote`·`Bot`, `Repo.addPrepItems`. 'AI 도우미' 문구도 'AI' 로 바꿨다(동의 문구·오류 문구). 미리보기 예시에 '중미산 등산'(저장 키 v6).
 - 하트와의 관계: 하트를 켠 기다리는 일정(`starred`, 여행 등)은 예약·준비할 시간이 있게 21일 앞부터 본다(보통 일정은 10일). 기념일(하트 + 매년)은 빼고 기념일 알림(2주 전 제안·당일 축하, 사용자가 2026-12-12 정한 원칙)에 맡긴다.
