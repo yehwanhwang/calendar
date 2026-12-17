@@ -233,7 +233,7 @@ export function seed(today = todayKST()): DemoData {
     me: PERSON_A,
     members: [
       // 미리보기에서는 '출근'을 가려 둔 상태로 시작 — 카테고리 버튼에서 켜 볼 수 있다
-      { userId: PERSON_A, role: 'a', name: '지우', prefs: { hidden: [CAT.work], seenAt: ago(160) } },
+      { userId: PERSON_A, role: 'a', name: '지우', prefs: { hidden: [CAT.work], seenAt: ago(160), aiConsent: ago(9000) } },
       { userId: PERSON_B, role: 'b', name: '하늘', prefs: {} },
     ],
     categories,
@@ -591,7 +591,17 @@ export const localRepo: Repo = {
   /** 미리보기: AI 대신 그럴듯한 초안을 만든다 */
   async ai<T>(fn: string, p: Record<string, unknown> = {}): Promise<T> {
     await new Promise((r) => setTimeout(r, 400));
-    if (fn === 'setAiConsent' || fn === 'aiStatus') return { ready: true, consent: true } as T;
+    if (fn === 'setAiConsent') {
+      const data = load();
+      const m = data.members.find((x) => x.userId === data.me);
+      if (m) {
+        const { aiConsent: _old, ...rest } = m.prefs ?? {};
+        m.prefs = p.on === true ? { ...rest, aiConsent: stamp() } : rest;
+        changed('members');
+      }
+      return { ready: true, consent: p.on === true } as T;
+    }
+    if (fn === 'aiStatus') return { ready: true, consent: true } as T;
     if (fn === 'addPrepItems') {
       const data = load();
       const c = data.comments.find((x) => x.id === p.commentId);
