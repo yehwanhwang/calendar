@@ -1,4 +1,4 @@
-import type { Activity, CalEvent, Category, Comment, CoupleInfo, DiaryPhoto, DiaryPost, Member, MemberPrefs, Memo } from './types';
+import type { Activity, CalEvent, Category, Comment, CoupleInfo, DiaryPhoto, DiaryPost, Member, MemberPrefs, Memo, TrashItem } from './types';
 
 export type Table = 'events' | 'comments' | 'reactions' | 'memos' | 'members' | 'categories' | 'activity' | 'diary';
 
@@ -97,6 +97,13 @@ export interface Repo {
   likeDiary(id: string): Promise<void>;
   commentDiary(id: string, body: string): Promise<void>;
   deleteDiaryComment(id: string, commentId: string): Promise<void>;
+
+  // 휴지통 (지운 일정·메모·일기를 30일 모아 둔다)
+  listTrash(): Promise<TrashItem[]>;
+  /** 되살리기: 지울 때 모습 그대로 돌아온다 */
+  restoreTrash(id: string): Promise<void>;
+  /** 영구 삭제(사진까지) */
+  purgeTrash(id: string): Promise<void>;
 
   // AI (server/features/ 의 함수: setAiConsent, aiStatus, parseEventDraft …)
   ai<T>(fn: string, p?: Record<string, unknown>): Promise<T>;

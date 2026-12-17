@@ -232,3 +232,28 @@ object Labels {
         "diary_comment" to "일기에 댓글을 남겼어요",
     )
 }
+
+/** 휴지통 한 칸(서버 features/trash.js 의 listTrash). 지운 지 30일이 지나면 비워진다. */
+@Serializable
+data class TrashItem(
+    val id: String,
+    /** event | memo | diary */
+    val kind: String = "event",
+    val title: String = "",
+    val deletedBy: String? = null,
+    val deletedAt: String = "",
+    val expiresAt: String = "",
+    val date: String? = null,
+    val time: String? = null,
+    val categoryId: String? = null,
+    val body: String? = null,
+    val comments: Int = 0,
+    val photos: Int = 0,
+    /** 일기 첫 사진(작은 것) */
+    val photo: String? = null,
+    /** 영구 삭제할 수 있는지(일기는 쓴 사람만) */
+    val canPurge: Boolean = true,
+)
+
+@Serializable
+data class TrashList(val items: List<TrashItem> = emptyList())

@@ -247,6 +247,31 @@ export interface Activity {
   createdAt: string;
 }
 
+/** 휴지통 한 칸(서버 listTrash). 지운 지 30일이 지나면 비워진다. */
+export interface TrashItem {
+  id: string;
+  kind: 'event' | 'memo' | 'diary';
+  title: string;
+  deletedBy: string;
+  deletedAt: string;
+  expiresAt: string;
+  /** 일정 시작일·일기 날짜 */
+  date?: string;
+  endDate?: string;
+  time?: string | null;
+  categoryId?: string | null;
+  /** 메모 본문 앞부분 */
+  body?: string;
+  /** 일정 대화 수 */
+  comments?: number;
+  /** 사진 수(일기 사진, 일정 대화 사진) */
+  photos?: number;
+  /** 일기 첫 사진(작은 것) */
+  photo?: string | null;
+  /** 영구 삭제할 수 있는지(일기는 쓴 사람만) */
+  canPurge: boolean;
+}
+
 export const ACTIVITY_LABEL: Record<ActivityKind, string> = {
   event_created: '일정을 추가했어요',
   event_updated: '일정을 바꿨어요',

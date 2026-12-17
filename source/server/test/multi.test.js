@@ -421,9 +421,70 @@ describe('여러 커플 서버', () => {
     expect((await s.call('deleteComment', b, { id: 'comment0001' })).error).toBe('forbidden');
     expect((await s.call('deleteComment', a, { id: 'comment0001' })).ok).toBe(true);
     expect((await s.call('photos', b, { ids: [up.f] })).data).toEqual({});
-    // 일정을 지우면 남은 대화 사진도
+    // 일정을 지우면 남은 대화 사진도 휴지통으로, 영구 삭제하면 사라진다
     expect((await s.call('deleteEvent', a, { id: e.id })).ok).toBe(true);
+    expect(Object.keys((await s.call('photos', a, { ids: [up2.f] })).data)).toEqual([up2.f]);
+    const [t] = (await s.call('listTrash', a)).data.items;
+    expect(t).toMatchObject({ kind: 'event', comments: 1, photos: 1 });
+    expect((await s.call('purgeTrash', b, { id: t.id })).ok).toBe(true);
     expect((await s.call('photos', a, { ids: [up2.f] })).data).toEqual({});
+  });
+
+  it('휴지통: 지운 일정·메모·일기를 모아 두고 되살리거나 영구 삭제, 30일 지나면 비운다', async () => {
+    const s = setup();
+    const { a, b } = await couple(s);
+    const cats = (await s.call('sync', a)).data.changes.categories;
+    const todo = cats.find((c) => c.kind === 'todo');
+    const mine = cats.find((c) => c.owner === 'a' && c.kind === 'event');
+    const e = ev({ title: '중미산 등산', categoryId: mine.id });
+    await s.call('saveEvent', a, { event: e });
+    await s.call('addComment', b, { id: 'comment0001', eventId: e.id, body: '아이젠 챙기자' });
+    await s.call('saveMemo', a, { memo: { id: 'memo000001', title: '가고 싶은 곳', body: '설악산', categoryId: mine.id } });
+    const up = (await s.call('uploadPhoto', b, { full: JPEG, thumb: JPEG })).data;
+    await s.call('saveDiary', b, { post: { id: 'diary0001', date: '2026-12-12', body: '첫 눈\n좋았다', photos: [{ ...up, w: 10, h: 10 }] } });
+    // 할 일 목록은 휴지통에 넣지 않는다
+    const list = ev({ title: '할 일', categoryId: todo.id, checklist: [{ id: 'todo000001', text: '장보기', done: false }] });
+    await s.call('saveEvent', a, { event: list });
+    const rev0 = (await s.call('sync', b)).data.rev;
+
+    await s.call('deleteEvent', b, { id: e.id });
+    s.tick(1000);
+    await s.call('deleteMemo', a, { id: 'memo000001' });
+    s.tick(1000);
+    await s.call('deleteDiary', b, { id: 'diary0001' });
+    await s.call('deleteEvent', a, { id: list.id });
+    const trash = (await s.call('listTrash', a)).data;
+    expect(trash.days).toBe(30);
+    expect(trash.items.map((x) => x.kind)).toEqual(['diary', 'memo', 'event']);
+    const [diary, memo, event] = trash.items;
+    expect(event).toMatchObject({ title: '중미산 등산', date: '2026-12-12', categoryId: mine.id, comments: 1, canPurge: true });
+    expect(memo).toMatchObject({ title: '가고 싶은 곳', body: '설악산' });
+    expect(diary).toMatchObject({ title: '첫 눈', photo: up.t, photos: 1, canPurge: false });
+    // 일기 사진은 휴지통에 있는 동안 남아 있다
+    expect(Object.keys((await s.call('photos', a, { ids: [up.f] })).data)).toEqual([up.f]);
+    // 일기 영구 삭제는 쓴 사람만
+    expect((await s.call('purgeTrash', a, { id: diary.id })).error).toBe('forbidden');
+
+    // 되살리면 대화까지 그대로, 짝에게 알림, 짝 기기에 동기화로 간다
+    expect((await s.call('restoreTrash', a, { id: event.id })).data).toEqual({ kind: 'event', id: e.id, date: '2026-12-12' });
+    const got = (await s.call('sync', b, { since: rev0 })).data;
+    expect(got.changes.events.map((x) => x.id)).toContain(e.id);
+    expect(got.changes.comments.map((x) => x.body)).toContain('아이젠 챙기자');
+    expect(got.changes.activity.some((x) => x.kind === 'event_created' && x.eventId === e.id)).toBe(true);
+    // 카테고리가 그새 지워졌으면 옮긴 카테고리로 되살린다
+    const both = cats.find((c) => c.owner === 'both' && c.kind === 'event');
+    await s.call('deleteCategory', a, { id: mine.id, moveTo: both.id });
+    expect((await s.call('restoreTrash', b, { id: memo.id })).ok).toBe(true);
+    expect((await s.call('sync', a)).data.changes.memos.find((m) => m.id === 'memo000001')).toMatchObject({ title: '가고 싶은 곳', categoryId: both.id });
+    expect((await s.call('restoreTrash', b, { id: memo.id })).error).toBe('not_found');
+    expect((await s.call('listTrash', b)).data.items.map((x) => x.id)).toEqual([diary.id]);
+
+    // 30일이 지나면 비우고 사진도 지운다
+    s.tick(30 * DAY);
+    const coupleId = [...s.couples.keys()][0];
+    expect(await s.coupleApp(coupleId).internal.sweepTrash()).toEqual({ removed: 2 });
+    expect((await s.call('listTrash', b)).data.items).toEqual([]);
+    expect((await s.call('photos', b, { ids: [up.f] })).data).toEqual({});
   });
 
   it('메모 카테고리: 일정과 같은 목록, 할 일은 안 됨, 보내지 않으면 그대로, 카테고리를 지우면 옮긴다', async () => {

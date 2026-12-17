@@ -178,8 +178,11 @@ export class Couple extends DurableObject {
 
 /** cron 식(UTC) → 할 일 */
 const CRONS = {
-  // 매일 새벽 3시(한국): 기간이 지난 커플을 지운다
-  '0 18 * * *': (env) => directoryStub(env).sweep(),
+  // 매일 새벽 3시(한국): 기간이 지난 커플을 지우고, 휴지통에서 30일 지난 것을 비운다(features/trash.js)
+  '0 18 * * *': async (env) => {
+    await directoryStub(env).sweep();
+    await forEachCouple(env, 'sweepTrash');
+  },
   // 매주 목요일 저녁 8시(한국): 다음 주 둘 다 쉬는 날 알림(server/features/freetime.js)
   '0 11 * * 4': (env) => forEachCouple(env, 'weeklyDateSuggest'),
   // 매일 아침 9시(한국): 기념일 미리 알림(features/anniversary.js), 다가오는 일정 미리 챙기기(features/prep.js)

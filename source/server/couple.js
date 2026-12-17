@@ -22,7 +22,8 @@ const COLORS = ['red', 'orange', 'yellow', 'green', 'mint', 'teal', 'blue', 'ind
 export const ROLES = ['a', 'b'];
 const WHO = ['both', ...ROLES];
 const EMOJI = ['❤️', '👍', '😂', '😮', '😢'];
-export const TABLES = ['members', 'categories', 'events', 'comments', 'memos', 'activity', 'pushsubs', 'diary'];
+/** trash: 지운 일정·메모·일기를 30일 모아 두는 곳(동기화하지 않는다, features/trash.js) */
+export const TABLES = ['members', 'categories', 'events', 'comments', 'memos', 'activity', 'pushsubs', 'diary', 'trash'];
 const SYNCED = ['members', 'categories', 'events', 'comments', 'memos', 'activity', 'diary'];
 /** 사진 한 장(base64 JPEG) 최대 크기: 긴 변 2560px 사진이 넉넉히 들어간다 */
 const PHOTO_MAX_B64 = 12 * 1024 * 1024;
@@ -32,6 +33,8 @@ const COMMENT_PHOTOS = 10;
 /** 사진만 보낸 말은 알림·기록에 '사진 2장' 으로 */
 const commentText = (c) => c.body || `사진 ${c.photos?.length ?? 0}장`;
 const photoFiles = (c) => (c.photos ?? []).flatMap((x) => [x.f, x.t]);
+/** 휴지통 한 칸에 든 사진 파일 id(일기 사진, 일정 대화 사진) */
+const trashFiles = (t) => [...(t.rows?.diary ?? []).flatMap((d) => (d.photos ?? []).flatMap((x) => [x.f, x.t])), ...(t.rows?.comments ?? []).flatMap(photoFiles)];
 const fileId = (v) => (typeof v === 'string' && /^[A-Za-z0-9_-]{10,100}$/.test(v) ? v : fail('bad_input:photo'));
 
 /** 새 커플의 기본 카테고리. 두 번째 사람의 카테고리는 들어올 때 만든다. */
@@ -122,6 +125,14 @@ export function createCoupleApp(env) {
     return r && !r.deleted ? r.data : null;
   };
   const newKey = (n = 16) => b64url(env.random(n));
+  /**
+   * 휴지통에 넣는다(write 안에서). 사진 파일은 그대로 두고 영구 삭제 때 지운다(features/trash.js).
+   * rows = { events?: [...], comments?: [...], memos?: [...], diary?: [...] } 되살릴 때 그대로 다시 넣는 줄
+   */
+  const toTrash = (me, kind, item, rows, title) => {
+    const tid = newKey(12);
+    store.put('trash', tid, { id: tid, kind, itemId: item.id, rows, deletedBy: me.userId, deletedAt: nowIso() }, `${kind} ${String(title ?? '').slice(0, 60)}`);
+  };
   const pushes = [];
 
   const memberOf = (userId) => data('members', userId);
@@ -350,14 +361,15 @@ export function createCoupleApp(env) {
       const out = await write(who, (me) => {
         const e = data('events', id(p.id));
         if (!e) return { id: p.id };
+        const todoList = data('categories', e.categoryId ?? '')?.kind === 'todo';
+        const talk = live('comments').filter((c) => c.data.eventId === e.id);
         store.remove('events', e.id);
-        for (const c of live('comments')) {
-          if (c.data.eventId !== e.id) continue;
-          files.push(...photoFiles(c.data));
-          store.remove('comments', c.id);
-        }
+        for (const c of talk) store.remove('comments', c.id);
+        // 할 일 목록(비어서 지워지는 것)은 휴지통에 넣지 않고 바로 지운다. 일정은 대화·사진과 함께 휴지통으로
+        if (todoList) files = talk.flatMap((c) => photoFiles(c.data));
+        else toTrash(me, 'event', e, { events: [e], comments: talk.map((c) => c.data) }, `${e.startDate} ${e.title}`);
         // 할 일 목록이 비어 지워질 때는 알리지 않는다
-        if (notifies(e) && data('categories', e.categoryId ?? '')?.kind !== 'todo') {
+        if (notifies(e) && !todoList) {
           log(me, eventLog(e, 'event_deleted'));
           queuePush(me, { title: `${nim(me.name)}이 일정을 지웠어요`, body: `${e.title} · ${fmtDay(e.startDate)}`, url: './#/' }, 'event');
         }
@@ -444,6 +456,7 @@ export function createCoupleApp(env) {
         const m = data('memos', id(p.id));
         if (!m) return { id: p.id };
         store.remove('memos', m.id);
+        toTrash(me, 'memo', m, { memos: [m] }, m.title);
         log(me, { kind: 'memo_deleted', memoId: m.id, eventId: null, title: m.title, detail: '', eventDate: null });
         return { id: m.id };
       }),
@@ -478,6 +491,15 @@ export function createCoupleApp(env) {
         // 메모는 옮길 곳이 할 일이면 카테고리 없음으로
         for (const r of live('memos')) {
           if (r.data.categoryId === c.id) store.put('memos', r.id, { ...r.data, categoryId: to.kind === 'todo' ? null : to.id }, r.data.title);
+        }
+        // 휴지통에 든 일정·메모도 옮겨 둔다(되살렸을 때 없는 카테고리가 되지 않게)
+        for (const r of live('trash')) {
+          const rows = r.data.rows;
+          const ev = (rows.events ?? []).map((e) => (e.categoryId === c.id ? { ...e, categoryId: to.id } : e));
+          const mm = (rows.memos ?? []).map((m) => (m.categoryId === c.id ? { ...m, categoryId: to.kind === 'todo' ? null : to.id } : m));
+          if (JSON.stringify(ev) !== JSON.stringify(rows.events ?? []) || JSON.stringify(mm) !== JSON.stringify(rows.memos ?? [])) {
+            store.put('trash', r.id, { ...r.data, rows: { ...rows, ...(rows.events ? { events: ev } : {}), ...(rows.memos ? { memos: mm } : {}) } }, `${r.data.kind} 카테고리 옮김`);
+          }
         }
         store.remove('categories', c.id);
         return { id: c.id };
@@ -589,19 +611,16 @@ export function createCoupleApp(env) {
       return out;
     },
 
-    deleteDiary: async (p, who) => {
-      let files = [];
-      const out = await write(who, (me) => {
+    /** 일기 지우기: 사진과 함께 휴지통으로(사진 파일은 영구 삭제 때 지운다) */
+    deleteDiary: (p, who) =>
+      write(who, (me) => {
         const d = data('diary', id(p.id));
         if (!d) return { id: p.id };
         if (d.createdBy !== me.userId) fail('forbidden');
-        files = d.photos.flatMap((x) => [x.f, x.t]);
         store.remove('diary', d.id);
+        toTrash(me, 'diary', d, { diary: [d] }, `${d.date} ${d.body.slice(0, 40)}`);
         return { id: d.id };
-      });
-      if (files.length && env.photos) await env.photos.remove(files);
-      return out;
-    },
+      }),
 
     likeDiary: (p, who) =>
       write(who, (me) => {
@@ -731,6 +750,8 @@ export function createCoupleApp(env) {
     for (const r of live('members')) if (r.data.avatar) known.add(r.data.avatar.f).add(r.data.avatar.t);
     // 일정 대화 AI 프사(features/prep.js setBotProfile)
     for (const r of live('members')) if (r.data.prefs?.bot?.avatar) known.add(r.data.prefs.bot.avatar.f).add(r.data.prefs.bot.avatar.t);
+    // 휴지통에 든 일기·대화 사진(되살릴 수 있게 남겨 둔 것)
+    for (const r of live('trash')) for (const f of trashFiles(r.data)) known.add(f);
     return known;
   }
 
@@ -886,7 +907,7 @@ export function createCoupleApp(env) {
       .catch((e) => env.log(`뒤 작업 실패 ${e && (e.code || e.stack || e.message)}`));
     if (env.defer) env.defer(run);
   };
-  const ctx = { env, store, live, data, memberOf, requireMember, partnerOf, write, queuePush, sendPushes, newKey, nowIso, fmtDay, nim, fail, text, id, date, fileId };
+  const ctx = { env, store, live, data, memberOf, requireMember, partnerOf, write, queuePush, sendPushes, newKey, nowIso, fmtDay, nim, fail, text, id, date, fileId, log, eventLog, notifies, trashFiles };
   for (const make of FEATURES) {
     const f = make(ctx);
     if (f.onComment) commentHooks.push(f.onComment);

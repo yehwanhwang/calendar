@@ -612,6 +612,27 @@ object Repo {
         send(keys, "deleteEvent", buildJsonObject { put("id", id) })
     }
 
+    // ---- 휴지통 (서버 features/trash.js) ----
+
+    /** 지운 일정·메모·일기 목록. 기다리던 지우기·저장을 먼저 서버에 보낸 뒤 받는다. */
+    suspend fun listTrash(): List<com.vizney.calendar.domain.TrashItem> {
+        commitAllDeletes()
+        delay(100)
+        outbox.withLock { }
+        return json.decodeFromJsonElement(com.vizney.calendar.domain.TrashList.serializer(), rpc("listTrash", JsonObject(emptyMap()))).items
+    }
+
+    /** 되살리기: 지울 때 모습 그대로 돌아오고, 바로 받아 온다 */
+    suspend fun restoreTrash(id: String) {
+        rpc("restoreTrash", buildJsonObject { put("id", id) })
+        pull()
+    }
+
+    /** 영구 삭제(사진까지) */
+    suspend fun purgeTrash(id: String) {
+        rpc("purgeTrash", buildJsonObject { put("id", id) })
+    }
+
     /** 앱을 벗어날 때: 기다리던 지우기를 모두 서버에 보낸다(앱이 닫혀도 사본과 서버가 어긋나지 않게) */
     fun commitAllDeletes() = trashed.keys.toList().forEach { commitDelete(it) }
 

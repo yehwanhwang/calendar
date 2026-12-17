@@ -194,3 +194,11 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 이름·프사 바꾸기(2026-12-17 사용자 요청): 설정 AI 묶음의 '대화 속 AI' 줄(웹 `BotSheet`, 앱 `BotDialog`). 서버 `setBotProfile({ name?, avatar? })` 가 바꾼 사람 `prefs.bot = { name, avatar, at }` 에 두고 짝 줄의 옛 값은 지워 둘에게 같게 보인다(`botProfile`/`BotProfile.of` = 가장 나중 `at`). 이름은 12자, 비우면 이름 없음(대화에 이름 줄 없음). 프사는 내 프로필 사진과 같은 `uploadPhoto` → 안 쓰게 된 옛 파일은 지운다. 이름이 있으면 알림 제목이 `🤖 이름 · 일정 제목`. 서버에 남는 말의 작성자 이름(`BOT_NAME`)은 그대로라 옛 앱에는 '미리 챙겨요'로 보인다.
 - 화면: 웹 `EventRoom.tsx`(`li.bot`·`BotAvatar`·`.bot-add`), 공용 `src/lib/bot.ts`, 앱 `ui/EventScreen.kt` 의 `Bubble`(c.bot 이면 `BotAvatar`·이름·`AddItemsButton`)·`Bot`, `Repo.addPrepItems`. 'AI 도우미' 문구도 'AI' 로 바꿨다(동의 문구·오류 문구). 미리보기 예시에 '중미산 등산'(저장 키 v6).
 - 하트와의 관계: 하트를 켠 기다리는 일정(`starred`, 여행 등)은 예약·준비할 시간이 있게 21일 앞부터 본다(보통 일정은 10일). 기념일(하트 + 매년)은 빼고 기념일 알림(2주 전 제안·당일 축하, 사용자가 2026-12-12 정한 원칙)에 맡긴다.
+
+## 휴지통 (2026-12-18)
+
+- 사용자 말 "설정에 휴지통 만들어줘. 삭제한 일정이나 일기, 메모가 쌓여 있으면 좋겠어." 설정 → 휴지통(앱 `Screen.Trash` → `ui/TrashScreen.kt`, 웹 `components/TrashSheet.tsx`). 최근에 지운 것부터, 줄마다 `되살리기`·`영구 삭제`(빨강). 30일이 지나면 저절로 지운다.
+- 서버: `deleteEvent`·`deleteMemo`·`deleteDiary` 가 지우면서 `trash` 표에 `{ kind, itemId, rows: { events, comments | memos | diary }, deletedBy, deletedAt }` 를 넣는다(`couple.js` 의 `toTrash`). 일정은 대화·사진도 같이. **할 일 목록(할 일 카테고리 일정)은 넣지 않고** 바로 지운다. 타임트리 다시 가져오기의 `drop` 도 넣지 않는다.
+- 사진 파일은 휴지통에 있는 동안 남겨 두고(`knownPhotos` 에 포함) 영구 삭제·30일 뒤에 지운다. `trash` 표는 동기화하지 않는다(`SYNCED` 에 없음). 화면이 `listTrash` 로 그때그때 받는다.
+- `server/features/trash.js`: `listTrash`(30일 지난 것은 이때도 비움), `restoreTrash({id})`(같은 id 로 다시 넣어 번호가 올라 두 기기에 동기화로 감, 일정은 짝에게 '지운 일정을 되살렸어요' 알림 + 알림 탭 `event_created`), `purgeTrash({id})`(일기는 쓴 사람만), 매일 새벽 3시 cron `sweepTrash`. `deleteCategory` 는 휴지통 안 일정·메모의 카테고리도 옮긴다.
+- 옛 앱(휴지통 화면이 없는 APK)도 지우면 서버 휴지통에 들어가므로 웹·새 앱에서 되살릴 수 있다.

@@ -1,5 +1,5 @@
 // 미리보기용 저장소: 예시 데이터로 시작하고, 이 기기의 브라우저에만 저장한다.
-import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, Memo, Role } from './types';
+import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, Memo, Role, TrashItem } from './types';
 import type { AuthUser, ImportBundle, Repo, Table } from './repo';
 import { addDays, newId, todayKST, weekday } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
@@ -19,6 +19,38 @@ interface DemoData {
   memos: Memo[];
   activity: Activity[];
   diary: DiaryPost[];
+  /** 휴지통(서버 features/trash.js 흉내) */
+  trash?: DemoTrash[];
+}
+
+interface DemoTrash {
+  id: string;
+  kind: TrashItem['kind'];
+  deletedBy: string;
+  deletedAt: string;
+  events?: CalEvent[];
+  comments?: Comment[];
+  memos?: Memo[];
+  diary?: DiaryPost[];
+}
+
+const TRASH_DAYS = 30;
+function toTrash(data: DemoData, t: Omit<DemoTrash, 'id' | 'deletedBy' | 'deletedAt'>) {
+  data.trash = [{ id: newId(), deletedBy: data.me, deletedAt: stamp(), ...t }, ...(data.trash ?? [])];
+}
+function trashView(t: DemoTrash, me: string): TrashItem {
+  const base = { id: t.id, kind: t.kind, deletedBy: t.deletedBy, deletedAt: t.deletedAt, expiresAt: new Date(Date.parse(t.deletedAt) + TRASH_DAYS * 86400000).toISOString() };
+  if (t.kind === 'event') {
+    const e = t.events![0];
+    const talk = t.comments ?? [];
+    return { ...base, title: e.title, date: e.startDate, endDate: e.endDate, time: e.startTime, categoryId: e.categoryId, comments: talk.length, photos: talk.reduce((n, c) => n + (c.photos?.length ?? 0), 0), canPurge: true };
+  }
+  if (t.kind === 'memo') {
+    const m = t.memos![0];
+    return { ...base, title: m.title || m.body.split('\n')[0].slice(0, 60), body: m.body.slice(0, 120), categoryId: m.categoryId ?? null, canPurge: true };
+  }
+  const d = t.diary![0];
+  return { ...base, title: d.body.split('\n')[0].slice(0, 60), date: d.date, photo: d.photos[0]?.t ?? null, photos: d.photos.length, canPurge: d.createdBy === me };
 }
 
 function stamp(): string {
@@ -454,8 +486,11 @@ export const localRepo: Repo = {
   async deleteEvent(id) {
     const data = load();
     const gone = data.events.find((x) => x.id === id);
+    const talk = data.comments.filter((x) => x.eventId === id);
     data.events = data.events.filter((x) => x.id !== id);
     data.comments = data.comments.filter((x) => x.eventId !== id);
+    // 할 일 목록은 휴지통에 넣지 않는다
+    if (gone && data.categories.find((c) => c.id === gone.categoryId)?.kind !== 'todo') toTrash(data, { kind: 'event', events: [gone], comments: talk });
     if (gone && notifies(data, gone)) log(data, eventLog(gone, 'event_deleted'));
     changed('events');
     changed('activity');
@@ -583,9 +618,37 @@ export const localRepo: Repo = {
     const data = load();
     const gone = data.memos.find((x) => x.id === id);
     data.memos = data.memos.filter((x) => x.id !== id);
+    if (gone) toTrash(data, { kind: 'memo', memos: [gone] });
     if (gone) log(data, { kind: 'memo_deleted', eventId: null, memoId: id, title: gone.title, detail: '', eventDate: null });
     changed('memos');
     changed('activity');
+  },
+
+  async listTrash() {
+    const data = load();
+    const now = Date.now();
+    data.trash = (data.trash ?? []).filter((t) => Date.parse(t.deletedAt) + TRASH_DAYS * 86400000 > now);
+    return data.trash.map((t) => trashView(t, data.me));
+  },
+  async restoreTrash(id) {
+    const data = load();
+    const t = (data.trash ?? []).find((x) => x.id === id);
+    if (!t) return;
+    const cat = (cid: string | null | undefined) => (cid && data.categories.some((c) => c.id === cid) ? cid : null);
+    for (const e of t.events ?? []) if (!data.events.some((x) => x.id === e.id)) data.events.push({ ...e, categoryId: cat(e.categoryId) });
+    for (const c of t.comments ?? []) if (!data.comments.some((x) => x.id === c.id)) data.comments.push(c);
+    for (const m of t.memos ?? []) if (!data.memos.some((x) => x.id === m.id)) data.memos.push({ ...m, categoryId: cat(m.categoryId) });
+    for (const d of t.diary ?? []) if (!(data.diary ?? []).some((x) => x.id === d.id)) data.diary = [...(data.diary ?? []), d];
+    data.trash = (data.trash ?? []).filter((x) => x.id !== id);
+    changed('events');
+    changed('comments');
+    changed('memos');
+    changed('diary');
+  },
+  async purgeTrash(id) {
+    const data = load();
+    data.trash = (data.trash ?? []).filter((x) => x.id !== id);
+    persist();
   },
 
   async listDiary() {
@@ -690,7 +753,9 @@ export const localRepo: Repo = {
   },
   async deleteDiary(id) {
     const data = load();
+    const gone = data.diary?.find((x) => x.id === id);
     data.diary = (data.diary ?? []).filter((x) => x.id !== id);
+    if (gone) toTrash(data, { kind: 'diary', diary: [gone] });
     changed('diary');
   },
   async likeDiary(id) {

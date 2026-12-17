@@ -6,5 +6,6 @@ import anniversary from './anniversary.js';
 import eventDraft from './event-draft.js';
 import freetime from './freetime.js';
 import prep from './prep.js';
+import trash from './trash.js';
 
-export const FEATURES = [ai, eventDraft, freetime, anniversary, prep];
+export const FEATURES = [ai, eventDraft, freetime, anniversary, prep, trash];
