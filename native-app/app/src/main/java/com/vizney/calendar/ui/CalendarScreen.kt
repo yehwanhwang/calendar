@@ -10,6 +10,16 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.selected
 import com.vizney.calendar.domain.Marks
 import kotlin.math.roundToInt
+import kotlin.math.abs
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.core.Animatable
@@ -745,31 +755,83 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
     }
 }
 
-/** 왼쪽으로 밀어 지우기: 너비의 35% 넘게 밀고 놓으면 밀려 나가며 지운다. 뒤에는 빨간 바탕과 휴지통. */
+/**
+ * 왼쪽으로 밀어 지우기: 너비의 35% 넘게 밀거나 왼쪽으로 휙 밀고 놓으면 밀려 나가며 지운다. 뒤에는 빨간 바탕과 휴지통.
+ *
+ * 가로 밀기는 이 줄이 먼저 가져간다(PointerEventPass.Initial). 안에 든 할 일 글자 칸(BasicTextField)은 글이 칸보다 길면
+ * 가로로 넘기는 스크롤을 갖고 있어서, 예전 draggable 로는 그 칸이 밀기를 먼저 먹어 긴 할 일이 안 지워졌다(2026-12-17).
+ * 세로로 먼저 움직이면 손을 떼 목록 스크롤에 맡긴다.
+ */
 @Composable
 private fun SwipeToDelete(modifier: Modifier = Modifier, onDelete: () -> Unit, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
     var width by remember { mutableStateOf(1f) }
-    Box(modifier.fillMaxWidth().onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }.clipToBounds()) {
+    val delete by rememberUpdatedState(onDelete)
+    val focus = LocalFocusManager.current
+    // 지우기로 넘어간 뒤에는 다시 밀리지 않게
+    var gone by remember { mutableStateOf(false) }
+    Box(
+        modifier.fillMaxWidth().onSizeChanged { width = it.width.toFloat().coerceAtLeast(1f) }.clipToBounds()
+            .pointerInput(Unit) {
+                val fling = 600.dp.toPx() // 이보다 빠르게 왼쪽으로 휙 밀면 짧게 밀어도 지운다
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (gone) return@awaitEachGesture
+                    val slop = viewConfiguration.touchSlop
+                    val base = offset.value
+                    var dx = 0f
+                    var dy = 0f
+                    var dragging = false
+                    val tracker = VelocityTracker()
+                    while (true) {
+                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) {
+                            if (dragging) {
+                                c.consume()
+                                val x = offset.value
+                                val vx = tracker.calculateVelocity().x
+                                val out = x < -width * 0.35f || (vx < -fling && x < 0f)
+                                scope.launch {
+                                    if (out) {
+                                        gone = true
+                                        try { offset.animateTo(-width, tween(160)) } finally { delete() }
+                                        // 지웠는데도 줄이 남아 있으면(이미 지워진 것 등) 제자리로
+                                        kotlinx.coroutines.delay(800)
+                                        gone = false
+                                        offset.snapTo(0f)
+                                    } else offset.animateTo(0f, tween(160))
+                                }
+                            }
+                            break
+                        }
+                        val d = c.positionChange()
+                        dx += d.x
+                        dy += d.y
+                        if (!dragging) {
+                            if (c.isConsumed) break
+                            if (abs(dy) > slop && abs(dy) >= abs(dx)) break // 세로: 목록 스크롤
+                            if (abs(dx) > slop && abs(dx) > abs(dy) && (dx < 0f || base < 0f)) {
+                                dragging = true
+                                focus.clearFocus() // 고치던 글자 칸·키보드를 닫고 민다
+                                dx = if (dx < 0f) dx + slop else dx - slop
+                            } else continue
+                        }
+                        c.consume()
+                        tracker.addPosition(c.uptimeMillis, Offset(dx, 0f))
+                        val x = (base + dx).coerceIn(-width, 0f)
+                        scope.launch { offset.snapTo(x) }
+                    }
+                }
+            },
+    ) {
         if (offset.value < 0f) Row(
             Modifier.matchParentSize().background(p.red).padding(end = 18.dp),
             horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
         ) { Icon(Ic.trash, "지우기", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(18.dp)) }
-        Box(
-            Modifier.fillMaxWidth().offset { IntOffset(offset.value.roundToInt(), 0) }.background(p.bg)
-                .draggable(
-                    rememberDraggableState { d -> scope.launch { offset.snapTo((offset.value + d).coerceIn(-width, 0f)) } },
-                    Orientation.Horizontal,
-                    onDragStopped = {
-                        if (offset.value < -width * 0.35f) {
-                            offset.animateTo(-width, tween(160))
-                            onDelete()
-                        } else offset.animateTo(0f, tween(160))
-                    },
-                ),
-        ) { content() }
+        Box(Modifier.fillMaxWidth().offset { IntOffset(offset.value.roundToInt(), 0) }.background(p.bg)) { content() }
     }
 }
 
