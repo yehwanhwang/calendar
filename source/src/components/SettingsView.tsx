@@ -13,6 +13,9 @@ import { isAndroid } from '../lib/device';
 import { Avatar, BackButton, Dot, Icon, Nav, Segmented, Sheet, Switch, TintButton } from './ui';
 import { NOTIFY_ITEMS, wantsNotify } from '../lib/notify';
 import { AI_CONSENT_TEXT } from '../lib/ai';
+import { BOT_NAME_MAX, botProfile } from '../lib/bot';
+import { preparePhoto } from '../lib/photos';
+import { BotAvatar } from './BotAvatar';
 import { ownerLabel } from '../lib/types';
 import { APP_DOWNLOAD_URL, BRAND_NAME, LEGAL_PAGES_LIVE, PRIVACY_URL, TERMS_URL, partnerCall } from '../lib/brand';
 import { CategoryEditorSheet, blankCategory } from './CategoryViews';
@@ -41,6 +44,8 @@ export function SettingsView() {
   const [ttJunk, setTtJunk] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
   const [naming, setNaming] = useState(false);
+  const [botEditing, setBotEditing] = useState(false);
+  const bot = botProfile([me, partner].filter((m): m is NonNullable<typeof m> => !!m));
   // AI 켜기·끄기: 화면에 바로 보이고, 서버 값을 받아 오면 그 값으로
   const [aiOn, setAiOn] = useState<boolean | null>(null);
   const aiShown = aiOn ?? !!me?.prefs?.aiConsent;
@@ -306,6 +311,14 @@ export function SettingsView() {
             </span>
             <Switch label="AI 쓰기" checked={aiShown} onChange={(on) => void setAi(on)} />
           </label>
+          <button type="button" className="row" onClick={() => setBotEditing(true)} aria-label="대화 속 AI 이름·프사 바꾸기">
+            <BotAvatar photo={bot.avatar} size={30} />
+            <span className="k">대화 속 AI</span>
+            <span className="v">{bot.name || '이름 없음'}</span>
+            <span className="chev">
+              <Icon name="right" size={16} />
+            </span>
+          </button>
         </div>
         <p className="group-foot">끄면 내 물음에는 답하지 않아요. 둘 중 한 사람이라도 켜 두면 아침에 미리 챙겨 주는 말은 와요.</p>
 
@@ -518,6 +531,7 @@ export function SettingsView() {
       </div>
       {editing && <CategoryEditorSheet category={editing} onClose={() => setEditing(null)} />}
       {naming && me && <NameSheet current={me.name} onClose={() => setNaming(false)} />}
+      {botEditing && <BotSheet onClose={() => setBotEditing(false)} />}
     </div>
   );
 }
@@ -564,3 +578,69 @@ function NameSheet({ current, onClose }: { current: string; onClose: () => void 
   );
 }
 
+
+/** 대화 속 AI 의 이름·프사 바꾸기(둘에게 같게 보인다, 서버 setBotProfile) */
+function BotSheet({ onClose }: { onClose: () => void }) {
+  const { repo, reload, showToast, me, partner } = useStore();
+  const cur = botProfile([me, partner].filter((m): m is NonNullable<typeof m> => !!m));
+  const [name, setName] = useState(cur.name);
+  const [avatar, setAvatar] = useState(cur.avatar);
+  const [busy, setBusy] = useState(false);
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const prep = await preparePhoto(file);
+      URL.revokeObjectURL(prep.preview);
+      setAvatar(await repo.uploadPhoto(prep.full, prep.thumb, todayKST()));
+    } catch (e) {
+      showToast((e as Error).message || '사진을 올리지 못했어요.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async () => {
+    setBusy(true);
+    try {
+      await repo.ai('setBotProfile', { name: name.trim(), avatar });
+      await reload('members');
+      onClose();
+    } catch (e) {
+      showToast((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet
+      title="대화 속 AI"
+      onClose={onClose}
+      left={<TintButton onClick={onClose}>취소</TintButton>}
+      right={
+        <TintButton bold disabled={busy} onClick={save}>
+          완료
+        </TintButton>
+      }
+    >
+      <div className="bot-edit">
+        <label className="bot-edit-ava">
+          <BotAvatar photo={avatar} size={88} />
+          <input type="file" accept="image/*" hidden onChange={(e) => void pick(e.target.files?.[0])} />
+          <span className="link">{busy ? '올리는 중…' : '프사 바꾸기'}</span>
+        </label>
+        {avatar && (
+          <button type="button" className="link muted" onClick={() => setAvatar(null)}>
+            기본 로봇으로
+          </button>
+        )}
+      </div>
+      <div className="group-wrap">
+        <div className="group">
+          <label className="row">
+            <input value={name} maxLength={BOT_NAME_MAX} placeholder="이름 없음" aria-label="AI 이름" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
+          </label>
+        </div>
+        <p className="group-foot">일정 대화와 알림에서 이 이름·프사로 보여요. 둘 중 누가 바꿔도 둘에게 같게 보여요.</p>
+      </div>
+    </Sheet>
+  );
+}

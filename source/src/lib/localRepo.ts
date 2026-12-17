@@ -3,7 +3,7 @@ import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, Memo, Ro
 import type { AuthUser, ImportBundle, Repo, Table } from './repo';
 import { addDays, newId, todayKST, weekday } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
-import { BOT_NAME, worthReading } from './bot';
+import { BOT_NAME, BOT_NAME_MAX, botProfile, worthReading } from './bot';
 
 const KEY = 'couple-calendar-demo-v6';
 // 예시 두 사람: 지우(만든 사람, 자리 a)·하늘(들어온 사람, 자리 b)
@@ -603,6 +603,21 @@ export const localRepo: Repo = {
         changed('members');
       }
       return { ready: true, consent: p.on === true } as T;
+    }
+    if (fn === 'setBotProfile') {
+      const data = load();
+      const cur = botProfile(data.members);
+      const bot = {
+        name: typeof p.name === 'string' ? p.name.trim().slice(0, BOT_NAME_MAX) : cur.name,
+        avatar: 'avatar' in p ? ((p.avatar as { f: string; t: string } | null) ?? null) : cur.avatar,
+        at: stamp(),
+      };
+      for (const m of data.members) {
+        const { bot: _old, ...rest } = m.prefs ?? {};
+        m.prefs = m.userId === data.me ? { ...rest, bot } : rest;
+      }
+      changed('members');
+      return { name: bot.name, avatar: bot.avatar } as T;
     }
     if (fn === 'aiStatus') return { ready: true, consent: true } as T;
     if (fn === 'addPrepItems') {

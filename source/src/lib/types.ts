@@ -159,6 +159,8 @@ export interface MemberPrefs {
   notify?: Partial<Record<'event' | 'talk' | 'todo' | 'suggest', boolean>>;
   /** AI 를 켠 때(ISO). 없으면 꺼짐(server/features/ai.js setAiConsent) */
   aiConsent?: string;
+  /** 일정 대화 AI 의 이름·프사(둘 중 마지막으로 바꾼 사람 값을 둘 다 본다, src/lib/bot.ts botProfile) */
+  bot?: { name?: string; avatar?: { f: string; t: string } | null; at?: string };
 }
 
 export interface Member {

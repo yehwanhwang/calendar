@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import crypto from 'node:crypto';
 import { memoryService } from '../memory-service.js';
 import { splitItems, worthReading } from '../features/prep.js';
+import { botProfile } from '../../src/lib/bot.ts';
 
 const SITE = 'https://calendar.example/';
 const ev = (over) => ({
@@ -255,6 +256,26 @@ describe('대화 물음에 AI 참여자가 답하기', () => {
 
     // SKIP 이면 '…' 자리도 남지 않는다
     expect((await comments(s, a, hike.id)).some((c) => c.pending)).toBe(false);
+
+    // AI 프로필: 이름을 바꾸면 알림 제목에 이름이 붙고, 짝도 같은 프로필을 본다
+    await s.call('setBotProfile', b, { name: '쿠키' });
+    s.queue.push(text(JSON.stringify({ help: true, focus: '주차' })));
+    s.queue.push(text('휴양림 주차장은 무료예요.'));
+    s.pushes.length = 0;
+    await s.call('addComment', a, { id: crypto.randomUUID(), eventId: hike.id, body: '휴양림 주차비 있으려나?' });
+    await s.settle();
+    expect(s.pushes.filter((p) => p.notification.title === '🤖 쿠키 · 중미산 등산')).toHaveLength(2);
+    const ms = (await s.call('sync', a)).data.changes.members;
+    expect(botProfile(ms)).toEqual({ name: '쿠키', avatar: null });
+    // 프사: 올린 사진을 두 사람 다 받아 보고, 바꾸면 옛 파일은 지운다
+    const JPEG = `/9j/${'A'.repeat(200)}`;
+    const up1 = (await s.call('uploadPhoto', a, { full: JPEG, thumb: JPEG })).data;
+    await s.call('setBotProfile', a, { avatar: up1 });
+    expect(botProfile((await s.call('sync', b)).data.changes.members)).toEqual({ name: '쿠키', avatar: up1 });
+    expect(Object.keys((await s.call('photos', b, { ids: [up1.t] })).data)).toEqual([up1.t]);
+    await s.call('setBotProfile', b, { avatar: null });
+    expect((await s.call('photos', a, { ids: [up1.t] })).data).toEqual({});
+    expect((await s.call('setBotProfile', a, { name: '열두글자가넘는아주긴이름이에요' })).error).toBe('bad_input:name');
 
     // 물은 말을 지우면 AI 답도 같이 지운다
     await s.call('deleteComment', a, { id: asked.data.id });

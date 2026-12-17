@@ -1155,7 +1155,7 @@ textarea {
 /* AI 참여자: 로봇 프사 + 짝의 말처럼 왼쪽 말풍선(흑백) */
 .bubbles li.bot {
   flex-direction: row;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 8px;
   max-width: 86%;
 }
@@ -1168,7 +1168,6 @@ textarea {
   display: grid;
   place-items: center;
   box-shadow: inset 0 0 0 1.5px var(--label);
-  margin-bottom: 18px;
 }
 
 .bot-col {
@@ -1188,53 +1187,101 @@ textarea {
   color: var(--label2);
 }
 
+/* '준비물 추가': 말풍선 아래 꽉 찬 검정 버튼(+ 아이콘·글자·넣을 것), 누르면 '준비물에 추가했어요' */
 .bot-add {
-  margin-top: 8px;
-}
-
-.bot-card {
-  width: 100%;
-  border: 1px solid var(--label);
-  border-radius: 18px;
-  padding: 12px 14px;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin-top: 6px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: var(--tint-fill);
+  color: var(--tint-ink);
+  font-size: 15px;
+  font-weight: 700;
+  text-align: left;
   cursor: pointer;
 }
 
-.bot-head {
-  display: flex;
-  align-items: center;
-  gap: 5px;
+.bot-add:active {
+  opacity: 0.75;
+}
+
+.bot-add-t {
+  flex: none;
+}
+
+.bot-add-items {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+  font-size: 14px;
+  opacity: 0.7;
+}
+
+.bot-add.done {
+  background: none;
+  color: var(--label2);
+  box-shadow: inset 0 0 0 1px var(--sep);
+  cursor: default;
+}
+
+.bot-ava img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.bot-ava:has(img) {
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.bot-col .author {
   font-size: 12px;
   color: var(--label2);
+  margin: 0 0 3px 4px;
 }
 
-.bot-body {
-  margin: 6px 0 0;
+.bot-edit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 0 6px;
+}
+
+.bot-edit-ava {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.bot-edit .bot-ava {
+  margin-bottom: 0;
+}
+
+.bot-edit .link {
+  color: var(--tint);
   font-size: 15px;
-  line-height: 1.55;
-  white-space: pre-wrap;
-  word-break: break-word;
+  font-weight: 600;
 }
 
-.bot-body.muted {
+.bot-edit .link.muted {
   color: var(--label2);
+  font-weight: 400;
 }
 
-.bot-add {
-  margin-top: 6px;
-  padding: 6px 14px;
-  border-radius: 16px;
-  background: var(--tint-fill);
-  color: var(--tint-ink);
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.bot-done {
-  display: inline-block;
-  margin-top: 10px;
-  font-size: 13px;
-  color: var(--label2);
+.bot-ava .photo {
+  width: 100%;
+  height: 100%;
 }
 
 .stamp {

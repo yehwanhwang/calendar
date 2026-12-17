@@ -138,7 +138,24 @@ data class MemberPrefs(
     val marks: Marks? = null,
     /** 알림 받을 범위(event·talk·todo·suggest). 없는 묶음은 기본값, 할 일 체크만 꺼짐 (domain/Notify.kt) */
     val notify: Map<String, Boolean>? = null,
+    /** 일정 대화 AI 의 이름·프사(서버 setBotProfile 이 마지막에 바꾼 사람 prefs 에만 둔다) */
+    val bot: BotPrefs? = null,
 )
+
+@Serializable
+data class BotPrefs(val name: String? = null, val avatar: Avatar? = null, val at: String? = null)
+
+/** 일정 대화 AI 가 두 사람에게 같게 보이는 이름·프사(웹 src/lib/bot.ts 의 botProfile 과 같음) */
+data class BotProfile(val name: String, val avatar: Avatar?) {
+    companion object {
+        const val NAME_MAX = 12
+        /** 두 사람 prefs.bot 중 가장 나중(at)에 바꾼 것. 없으면 이름 없음·기본 로봇 */
+        fun of(members: Collection<Member>): BotProfile {
+            val b = members.mapNotNull { it.prefs.bot }.filter { it.at != null }.maxByOrNull { it.at!! }
+            return BotProfile(b?.name?.trim().orEmpty(), b?.avatar)
+        }
+    }
+}
 
 /**
  * 달력에 해 두는 표시 두 가지(서버 setMarks 가 저장).

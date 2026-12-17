@@ -9,7 +9,8 @@ import { yearsAt } from '../lib/anniversary';
 import { WEEKDAYS, formatDay, formatStamp, formatTime, todayKST } from '../lib/dates';
 import { formatLunar } from '../lib/lunar';
 import { preparePhoto } from '../lib/photos';
-import { addItemsLabel, worthReading } from '../lib/bot';
+import { botProfile, worthReading } from '../lib/bot';
+import { BotAvatar } from './BotAvatar';
 import { PhotoImg, Viewer } from './DiaryView';
 import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
 
@@ -17,7 +18,8 @@ import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
 const MAX_PHOTOS = 10;
 
 export function EventRoom({ id, date }: { id: string; date: string | null }) {
-  const { events, repo, user, nameOf, saveEvent, deleteEvent, addComment, showToast, versions, confirm, catOf, canWriteTodo } = useStore();
+  const { events, repo, user, nameOf, saveEvent, deleteEvent, addComment, showToast, versions, confirm, catOf, canWriteTodo, me, partner } = useStore();
+  const bot = botProfile([me, partner].filter((m): m is NonNullable<typeof m> => !!m));
   const event = events.find((e) => e.id === id);
   const [comments, setComments] = useState<Comment[]>([]);
   const [text, setText] = useState('');
@@ -130,7 +132,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   const addItems = async (c: Comment) => {
     try {
       await repo.ai('addPrepItems', { commentId: c.id });
-      showToast('준비물에 넣었어요');
+      showToast('준비물에 추가했어요');
     } catch (e) {
       showToast((e as Error).message);
     }
@@ -329,10 +331,9 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
               const grouped = groupReactions(c);
               return (
                 <li key={c.id} className="theirs bot">
-                  <span className="bot-ava" aria-label="AI">
-                    <Icon name="robot" size={18} />
-                  </span>
+                  <BotAvatar photo={bot.avatar} />
                   <div className="bot-col">
+                    {bot.name && (!comments[i - 1]?.bot) && <span className="author">{bot.name}</span>}
                     <button type="button" className="bubble" aria-expanded={picker === c.id} onClick={() => setPicker(picker === c.id ? null : c.id)}>
                       {c.pending ? <span className="typing" aria-label="찾아보는 중">•••</span> : c.body}
                     </button>
@@ -340,10 +341,15 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
                       c.items &&
                       c.items.length > 0 &&
                       (c.itemsAdded ? (
-                        <span className="bot-done">준비물에 넣었어요</span>
+                        <span className="bot-add done">
+                          <Icon name="check" size={16} weight={2.4} />
+                          <span className="bot-add-t">준비물에 추가했어요</span>
+                        </span>
                       ) : (
                         <button type="button" className="bot-add" onClick={() => void addItems(c)}>
-                          {addItemsLabel(c.items)}
+                          <Icon name="plus" size={16} weight={2.4} />
+                          <span className="bot-add-t">준비물 추가</span>
+                          <span className="bot-add-items">{c.items.join(' · ')}</span>
                         </button>
                       ))}
                     {grouped.length > 0 && (

@@ -340,6 +340,10 @@ fun SettingsScreen() {
     var avatarBusy by remember { mutableStateOf(false) }
     var avatarMenu by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf(false) }
+    /** 대화 속 AI 이름·프사 창 */
+    var botEditing by remember { mutableStateOf(false) }
+    /** 고르는 사진이 AI 프사인지(아니면 내 프로필 사진) */
+    var cropForBot by remember { mutableStateOf(false) }
     /** 고른 사진: 자르기 화면에 띄워 둔다 */
     var cropping by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -356,8 +360,13 @@ fun SettingsScreen() {
             val (f, t) = Repo.uploadPhoto(Photos.b64(prep.first), Photos.b64(prep.second), Dates.today())
             Photos.remember(f, prep.first)
             Photos.remember(t, prep.second)
-            Repo.saveAvatar(com.vizney.calendar.domain.Avatar(f, t))
-            Repo.emitError("프로필 사진을 바꿨어요.")
+            if (cropForBot) {
+                setBotProfile(avatar = com.vizney.calendar.domain.Avatar(f, t))
+                Repo.emitError("AI 프사를 바꿨어요.")
+            } else {
+                Repo.saveAvatar(com.vizney.calendar.domain.Avatar(f, t))
+                Repo.emitError("프로필 사진을 바꿨어요.")
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -366,7 +375,10 @@ fun SettingsScreen() {
             avatarBusy = false
         }
     }
-    fun choosePhoto() = pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    fun choosePhoto(forBot: Boolean = false) {
+        cropForBot = forBot
+        pickAvatar.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
     fun open(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         TopBar({ Nav.pop() }, title = "설정")
@@ -433,6 +445,12 @@ fun SettingsScreen() {
                 if (aiOn) "일정 대화 물음에 찾아봐 답하고, 미리 챙겨 주고, 자동 입력을 써요" else "꺼져 있어요 · 켜면 날씨·길을 찾아봐 미리 챙겨 줘요",
                 trailing = { BwSwitch(aiOn) { if (it) askAi = true else turnAiOff() } },
             ) { if (aiOn) turnAiOff() else askAi = true }
+            val bot = s.bot
+            SettingRow(
+                null, "대화 속 AI", if (bot.name.isBlank()) "이름 없음 · 이름과 프사를 바꿀 수 있어요" else "${bot.name} · 둘에게 같게 보여요",
+                lead = { BotAvatar(bot.avatar?.t, 28.dp) },
+                trailing = { Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(18.dp)) },
+            ) { botEditing = true }
             SettingRow(Ic.calendar, "웹으로 열기", "${Brand.WEB_HOST} · 컴퓨터에서도 같은 달력") { open(Brand.WEB_URL) }
             Divider()
             SettingRow(Ic.logout, "로그아웃") { confirmLogout = true }
@@ -475,6 +493,21 @@ fun SettingsScreen() {
             scope.launch {
                 try { Repo.saveName(name) } catch (e: com.vizney.calendar.data.ApiError) { Repo.emitError(e.message ?: "") }
             }
+        }
+    }
+    if (botEditing) {
+        val bot = s.bot
+        BotDialog(
+            bot,
+            onDismiss = { botEditing = false },
+            onPhoto = { botEditing = false; choosePhoto(forBot = true) },
+            onReset = {
+                botEditing = false
+                scope.launch { try { setBotProfile(avatar = null, resetAvatar = true) } catch (e: Exception) { Repo.emitError(e.message ?: "다시 해 주세요.") } }
+            },
+        ) { name ->
+            botEditing = false
+            if (name != bot.name) scope.launch { try { setBotProfile(name = name) } catch (e: Exception) { Repo.emitError(e.message ?: "다시 해 주세요.") } }
         }
     }
     if (askAi) AiConsentDialog(onDone = { askAi = false; aiOn = true; scope.launch { runCatching { Repo.pull() } } }, onDismiss = { askAi = false })
@@ -658,6 +691,51 @@ fun SearchScreen() {
 }
 
 /** 부르는 이름(애칭). 성 뺀 이름이 기본이고, 여기서 바꾸면 짝 화면·알림·내 이름 카테고리에 이 이름으로 보인다. */
+/** 대화 속 AI 의 이름·프사 바꾸기(서버 setBotProfile, 둘에게 같게 보인다). 바꾼 뒤 받아 온다 */
+private suspend fun setBotProfile(name: String? = null, avatar: com.vizney.calendar.domain.Avatar? = null, resetAvatar: Boolean = false) {
+    Repo.callFn(
+        "setBotProfile",
+        kotlinx.serialization.json.buildJsonObject {
+            if (name != null) put("name", kotlinx.serialization.json.JsonPrimitive(name))
+            if (avatar != null) put("avatar", kotlinx.serialization.json.buildJsonObject { put("f", kotlinx.serialization.json.JsonPrimitive(avatar.f)); put("t", kotlinx.serialization.json.JsonPrimitive(avatar.t)) })
+            else if (resetAvatar) put("avatar", kotlinx.serialization.json.JsonNull)
+        },
+    )
+    Repo.pull()
+}
+
+/** 대화 속 AI: 프사(바꾸기·기본 로봇으로)와 이름 */
+@Composable
+private fun BotDialog(bot: com.vizney.calendar.domain.BotProfile, onDismiss: () -> Unit, onPhoto: () -> Unit, onReset: () -> Unit, onSave: (String) -> Unit) {
+    val p = LocalPalette.current
+    var text by remember { mutableStateOf(bot.name) }
+    val max = com.vizney.calendar.domain.BotProfile.NAME_MAX
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = p.bg,
+        title = { Text("대화 속 AI", style = T.sans(18.sp, FontWeight.Bold)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(Modifier.clip(CircleShape).clickable(onClickLabel = "AI 프사 바꾸기", onClick = onPhoto)) { BotAvatar(bot.avatar?.t, 56.dp) }
+                    Column {
+                        TextButton(onPhoto) { Text("프사 바꾸기", style = T.label, color = p.ink) }
+                        if (bot.avatar != null) TextButton(onReset) { Text("기본 로봇으로", style = T.label, color = p.muted) }
+                    }
+                }
+                BasicTextField(
+                    text, { text = it.take(max) },
+                    textStyle = T.sans(18.sp).copy(color = p.ink), cursorBrush = SolidColor(p.ink), singleLine = true,
+                    decorationBox = { inner -> Box { if (text.isEmpty()) Text("이름 없음", style = T.sans(18.sp), color = p.faint); inner() } },
+                    modifier = Modifier.fillMaxWidth().border(1.dp, p.line, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                )
+                Text("일정 대화와 알림에서 이 이름·프사로 보여요. 둘 중 누가 바꿔도 둘에게 같게 보여요.", style = T.small, color = p.muted)
+            }
+        },
+        confirmButton = { TextButton({ onSave(text.trim()) }) { Text("완료", style = T.label, color = p.ink) } },
+        dismissButton = { TextButton(onDismiss) { Text("취소", style = T.label, color = p.muted) } },
+    )
+}
+
 @Composable
 private fun NameDialog(current: String, partnerCall: String?, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     val p = LocalPalette.current

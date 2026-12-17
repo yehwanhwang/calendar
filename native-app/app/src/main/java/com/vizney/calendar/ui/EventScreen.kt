@@ -11,6 +11,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -142,6 +144,7 @@ fun EventScreen(screen: Screen.Event) {
         }
         // 일정 요약은 위에 고정하고, 아래 대화만 넘긴다. 누르면 메모·준비물이 펼쳐진다.
         EventSummary(e, occ, cat?.name, categoryColor(cat?.color, p.dark), expanded = detailOpen, onToggle = { detailOpen = !detailOpen }, nameOf = { s.nameOf(it) })
+        val bot = s.bot
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true, contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp)) {
             if (comments.isEmpty() && sending.isEmpty()) item {
                 Text("이 일정에 대해 이야기하거나 준비물 캡처를 올려 보세요. 날씨·길 상황을 물으면 AI도 대화에 들어와 찾아봐 줘요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
@@ -149,7 +152,9 @@ fun EventScreen(screen: Screen.Event) {
             items(sending.asReversed(), key = { it.key }) { job -> SendingBubble(job) }
             items(comments.asReversed(), key = { it.id }) { c ->
                 Bubble(
-                    c, mine = c.authorId == s.userId, name = c.authorName ?: s.nameOf(c.authorId), photo = s.avatarOf(c.authorId),
+                    c, mine = c.authorId == s.userId,
+                    name = if (c.bot) bot.name else c.authorName ?: s.nameOf(c.authorId),
+                    photo = if (c.bot) bot.avatar?.t else s.avatarOf(c.authorId),
                     onLong = { picking = c }, onReact = { Repo.toggleReaction(c.id, it) }, onPhoto = { viewing = c.photos to it },
                 )
             }
@@ -313,16 +318,20 @@ private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = nul
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
-        verticalAlignment = Alignment.Bottom,
+        // AI 는 프사를 위에 두고 이름·말풍선·준비물 추가 버튼을 그 옆에 쌓는다
+        verticalAlignment = if (c.bot) Alignment.Top else Alignment.Bottom,
     ) {
         if (!mine) {
-            // AI 는 로봇 프사를 단 대화 참여자
-            if (c.bot) Box(Modifier.size(28.dp).clip(CircleShape).border(1.5.dp, p.ink, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Ic.robot, "AI", tint = p.ink, modifier = Modifier.size(18.dp))
-            } else Avatar(name, filled = false, size = 28.dp, photo = photo)
+            // AI 는 프사(설정에서 바꾼 사진, 없으면 로봇)를 단 대화 참여자
+            if (c.bot) BotAvatar(photo, 28.dp) else Avatar(name, filled = false, size = 28.dp, photo = photo)
             Spacer(Modifier.width(8.dp))
         }
-        Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            // AI 말은 말풍선과 버튼 너비를 맞춘다
+            if (c.bot) Modifier.width(IntrinsicSize.Max) else Modifier,
+            horizontalAlignment = if (mine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (c.bot && name.isNotBlank()) Text(name, style = T.sans(12.sp), color = p.muted, modifier = Modifier.padding(horizontal = 4.dp))
             if (c.photos.isNotEmpty()) {
                 PhotoGrid(c.photos.size, ratioOf = { c.photos[it].w.toFloat() / c.photos[it].h.coerceAtLeast(1) }) { i, mod ->
                     val ph = c.photos[i]
@@ -344,15 +353,7 @@ private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = nul
                     .combinedClickable(onClick = {}, onLongClick = onLong, onLongClickLabel = "반응·지우기")
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             )
-            if (c.bot && !c.pending && c.items.isNotEmpty()) {
-                if (c.itemsAdded) Text("준비물에 넣었어요", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 4.dp))
-                else Text(
-                    Bot.addLabel(c.items), style = T.sans(14.sp, FontWeight.Bold), color = p.onInk,
-                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(p.ink)
-                        .clickable(onClickLabel = "준비물에 넣기") { Repo.addPrepItems(c.id) }
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                )
-            }
+            if (c.bot && !c.pending && c.items.isNotEmpty()) AddItemsButton(c.items, c.itemsAdded) { Repo.addPrepItems(c.id) }
             if (grouped.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for ((em, rs) in grouped) {
@@ -375,7 +376,43 @@ object Bot {
         val t = body.trim()
         return t.count { !it.isWhitespace() } >= 4 && t.any { it in '가'..'힣' || it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' }
     }
-    fun addLabel(items: List<String>) = "준비물에 넣기 (${items.joinToString("·")})"
+    const val ADD_LABEL = "준비물 추가"
+    const val ADDED_LABEL = "준비물에 추가했어요"
+    fun itemsLine(items: List<String>) = items.joinToString(" · ")
+}
+
+/** AI 의 프사: 설정에서 고른 사진(작은 것 id), 없으면 동그라미 안 로봇 */
+@Composable
+fun BotAvatar(photo: String?, size: Dp) {
+    val p = LocalPalette.current
+    if (photo != null) {
+        DriveImage(photo, Modifier.size(size).clip(CircleShape))
+        return
+    }
+    Box(Modifier.size(size).clip(CircleShape).border(1.5.dp, p.ink, CircleShape), contentAlignment = Alignment.Center) {
+        Icon(Ic.robot, "AI", tint = p.ink, modifier = Modifier.size(size * 0.64f))
+    }
+}
+
+/** AI 말 아래 '준비물 추가' 버튼: 말풍선 너비의 검정 버튼(+ · 글자 · 넣을 것), 누르면 테두리만 남은 '준비물에 추가했어요' */
+@Composable
+private fun AddItemsButton(items: List<String>, added: Boolean, onAdd: () -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(shape)
+            .then(if (added) Modifier.border(1.dp, p.line, shape) else Modifier.background(p.ink).clickable(onClickLabel = Bot.ADD_LABEL, onClick = onAdd))
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        val ink = if (added) p.muted else p.onInk
+        Icon(if (added) Ic.check else Ic.plus, null, tint = ink, modifier = Modifier.size(16.dp))
+        Text(if (added) Bot.ADDED_LABEL else Bot.ADD_LABEL, style = T.sans(15.sp, if (added) FontWeight.Normal else FontWeight.Bold), color = ink)
+        if (!added) Text(
+            Bot.itemsLine(items), style = T.sans(14.sp), color = ink.copy(alpha = 0.7f),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+        )
+    }
 }
 
 /**

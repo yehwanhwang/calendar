@@ -7,7 +7,7 @@
 // AI 말은 comments 표에 authorId 없이 authorName BOT_NAME, bot: true 로 저장한다(옛 앱에서는 그 이름의 말로 보인다).
 import { addDays, diffDays, parts, weekday, WEEKDAYS } from '../../src/lib/dates.ts';
 import { expandAll } from '../../src/lib/recurrence.ts';
-import { BOT_NAME, worthReading } from '../../src/lib/bot.ts';
+import { BOT_NAME, BOT_NAME_MAX, botProfile, botPushTitle, worthReading } from '../../src/lib/bot.ts';
 import { aiEnvFor, aiJson, aiText } from '../ai.js';
 
 export { BOT_NAME, worthReading };
@@ -196,6 +196,33 @@ export default (ctx) => {
 
   return {
     fns: {
+      /**
+       * setBotProfile({ name?, avatar? }) → 내 member. 일정 대화 AI 의 이름·프사를 바꾼다(둘에게 같게 보인다).
+       * 보내지 않은 값은 지금 보이는 값을 그대로 둔다. avatar: { f, t }(uploadPhoto) 또는 null(기본 로봇). 안 쓰게 된 프사는 지운다.
+       */
+      setBotProfile: async (p, who) => {
+        let gone = [];
+        const out = await ctx.write(who, (me) => {
+          const cur = botProfile(members());
+          const name = p.name === undefined ? cur.name : ctx.text(p.name ?? '', BOT_NAME_MAX, 'name').trim();
+          const avatar = p.avatar === undefined ? cur.avatar : p.avatar ? { f: ctx.fileId(p.avatar.f), t: ctx.fileId(p.avatar.t) } : null;
+          const before = members().map((m) => m.prefs?.bot?.avatar).filter(Boolean);
+          const saved = { ...me, prefs: { ...(me.prefs ?? {}), bot: { name, avatar, at: ctx.nowIso() } } };
+          ctx.store.put('members', me.userId, saved, `${me.role} ${me.name}`);
+          // 프로필은 한 사람 줄에만 둔다(짝 줄의 옛 값은 지움). 안 쓰이게 된 옛 프사 파일은 지운다
+          for (const m of members()) {
+            if (m.userId === me.userId || !m.prefs?.bot) continue;
+            const { bot: _old, ...rest } = m.prefs;
+            ctx.store.put('members', m.userId, { ...m, prefs: rest }, `${m.role} ${m.name}`);
+          }
+          const used = new Set(avatar ? [avatar.f, avatar.t] : []);
+          for (const a of before) for (const x of [a.f, a.t]) if (!used.has(x) && !gone.includes(x)) gone.push(x);
+          return saved;
+        });
+        if (gone.length && ctx.env.photos) await ctx.env.photos.remove(gone);
+        return out;
+      },
+
       /** addPrepItems({ commentId }) → { event, comment }. AI 말의 준비물을 그 일정 준비물에 넣는다(이미 있는 이름은 건너뜀) */
       addPrepItems: (p, who) =>
         ctx.write(who, (me) => {
@@ -263,7 +290,7 @@ export default (ctx) => {
           if (!text || !data('comments', said.id) || !data('comments', cid)) {
             if (data('comments', cid)) store.remove('comments', cid);
           } else {
-            postBot(e.id, cid, { body: text, replyTo: said.id, ...(items.length ? { items } : {}) }, `🤖 ${e.title}`);
+            postBot(e.id, cid, { body: text, replyTo: said.id, ...(items.length ? { items } : {}) }, botPushTitle(botProfile(members()), e.title));
           }
           store.flush();
         });
