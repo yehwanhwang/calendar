@@ -71,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -609,6 +610,7 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
     // '할 일 추가' 칸을 누르면 키보드가 다 올라온 뒤 맨 아래(그 칸)까지 내리고, 하나 넣을 때마다 다시 내린다
     val listState = rememberLazyListState()
     var addFocused by remember { mutableStateOf(false) }
+    val addRequester = remember { androidx.compose.ui.focus.FocusRequester() }
     val imeOpen = WindowInsets.isImeVisible
     LaunchedEffect(addFocused, imeOpen, todoItems.size) {
         if (!addFocused || !imeOpen) return@LaunchedEffect
@@ -679,7 +681,7 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
             SwipeToDelete(Modifier.animateItem(), onDelete = { Repo.deleteEventUndoable(o.event.id) }) { OccRow(o, date, s, commentsBy[o.event.id] ?: 0) }
         }
         // 할 일: 제목·시간 없이 이 날의 체크 목록. 옆으로 밀면 지운다.
-        item {
+        item(key = "todo-head") {
             Text("할 일", style = T.sans(12.sp, FontWeight.Bold), color = p.muted, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
         }
         items(todoItems, key = { "todo-" + it.second.id }) { (e, it) ->
@@ -717,15 +719,27 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
             if (mine) SwipeToDelete(Modifier.animateItem(), onDelete = { Repo.removeTodo(e.id, it.id) }) { row() }
             else Box(Modifier.animateItem()) { row() }
         }
-        item {
+        // 키를 고정해 둔다: 키가 없으면 자리 번호가 키라, 할 일이 하나 늘면 이 칸이 새로 만들어져
+        // 포커스가 풀리고 키보드가 닫혔다(2026-12-17). 이제 완료를 눌러도 키보드를 둔 채 다음 할 일을 바로 쓴다.
+        item(key = "todo-add") {
+            val addFocus = androidx.compose.ui.platform.LocalFocusManager.current
             BasicTextField(
                 adding, { adding = it },
                 singleLine = true,
                 textStyle = T.body.copy(color = p.ink),
                 cursorBrush = SolidColor(p.ink),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { if (adding.isNotBlank()) { Repo.addTodo(date, adding.trim()); adding = "" } }),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 12.dp).onFocusChanged { addFocused = it.isFocused },
+                keyboardActions = KeyboardActions(onDone = {
+                    // 쓴 게 있으면 넣고 칸을 비워 그대로 다음 할 일을 받는다. 빈 칸에서 완료를 누르면 키보드를 닫는다.
+                    if (adding.isNotBlank()) {
+                        Repo.addTodo(date, adding.trim())
+                        adding = ""
+                        runCatching { addRequester.requestFocus() }
+                    } else addFocus.clearFocus()
+                }),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 12.dp)
+                    .focusRequester(addRequester)
+                    .onFocusChanged { addFocused = it.isFocused },
                 decorationBox = { inner ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Ic.plus, null, tint = p.muted, modifier = Modifier.size(18.dp))
