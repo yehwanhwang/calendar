@@ -79,9 +79,9 @@ data class Comment(
     val photos: List<DiaryPhoto> = emptyList(),
     /** AI 가 남긴 말: authorId 없이 authorName Bot.NAME (서버 features/prep.js) */
     val bot: Boolean = false,
-    /** 물음에 조용히 붙인 AI 답: 대화 말로 보이지 않고 replyTo 말풍선 아래 한 줄로 보인다 */
+    /** 예전(PR 36) 물음 아래 한 줄 답. 지금은 다른 AI 말과 같이 말풍선으로 보인다 */
     val note: Boolean = false,
-    /** 찾아보는 중(예전 방식의 답 자리) */
+    /** AI 가 찾아보는 중(••• 말풍선, 답이 오면 같은 말이 채워진다) */
     val pending: Boolean = false,
     /** AI 가 권한 준비물. '준비물에 넣기'로 일정 준비물에 넣는다 */
     val items: List<String> = emptyList(),

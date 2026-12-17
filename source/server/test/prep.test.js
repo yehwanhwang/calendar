@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import crypto from 'node:crypto';
 import { memoryService } from '../memory-service.js';
 import { splitItems, worthReading } from '../features/prep.js';
-import { noteLine } from '../../src/lib/bot.ts';
 
 const SITE = 'https://calendar.example/';
 const ev = (over) => ({
@@ -81,8 +80,6 @@ describe('AI 글 다루기', () => {
     expect(worthReading('정상에 눈 쌓였을까?')).toBe(true);
     expect(worthReading('ㅋㅋㅋ')).toBe(false);
     expect(worthReading('👍👍👍👍')).toBe(false);
-    expect(noteLine('그날 해는 오후 5시 20분쯤 져요. 산속은 4시 반이면 어둑해져요.')).toBe('그날 해는 오후 5시 20분쯤 져요.');
-    expect(noteLine('눈이 남아 있어요 바람도 세요')).toBe('눈이 남아 있어요');
   });
 });
 
@@ -198,8 +195,8 @@ describe('미리 챙겨요(cron)', () => {
   });
 });
 
-describe('대화 물음 아래 한 줄 답', () => {
-  it('도울 수 있는 물음에만 조용히 한 줄을 붙이고, 알림은 보내지 않는다', async () => {
+describe('대화 물음에 AI 참여자가 답하기', () => {
+  it('도울 수 있는 물음에만 대화 말로 답하고 두 사람에게 알린다', async () => {
     const s = setup();
     const { a, b, cat } = await couple(s);
     const hike = ev({ title: '중미산 등산', categoryId: cat });
@@ -223,7 +220,7 @@ describe('대화 물음 아래 한 줄 답', () => {
     await s.settle();
     expect(s.ai).toHaveLength(1);
 
-    // 찾아볼 물음: 판단 → 웹 검색 답 → 그 말 아래 한 줄(note), 알림 없음
+    // 찾아볼 물음: 판단 → 웹 검색 답 → 로봇 참여자의 대화 말 + 두 사람에게 알림
     s.queue.push(text(JSON.stringify({ help: true, focus: '토요일 중미산 일몰 시각' })));
     s.queue.push(text('그날 해는 오후 5시 20분쯤 져요. 산속은 4시 반이면 어둑해져요.\n준비물: 헤드랜턴'));
     s.pushes.length = 0;
@@ -236,17 +233,18 @@ describe('대화 물음 아래 한 줄 답', () => {
     expect(prompt).toContain('[찾아볼 것] 토요일 중미산 일몰 시각');
     expect(prompt).toContain('B: 토요일 날씨 괜찮으려나');
     const note = (await comments(s, b, hike.id)).find((c) => c.replyTo === asked.data.id);
-    expect(note).toMatchObject({ bot: true, note: true, body: '그날 해는 오후 5시 20분쯤 져요. 산속은 4시 반이면 어둑해져요.', items: ['헤드랜턴'] });
+    expect(note.note).toBeUndefined();
+    expect(note).toMatchObject({ id: `bot-${asked.data.id}`, bot: true, body: '그날 해는 오후 5시 20분쯤 져요. 산속은 4시 반이면 어둑해져요.', items: ['헤드랜턴'] });
     expect(note.pending).toBeUndefined();
-    // 짝에게 가는 건 보통 대화 알림 하나뿐(한 줄 답 알림은 없다)
-    expect(s.pushes).toHaveLength(1);
-    expect(s.pushes[0].notification.title).toMatch(/ · 중미산 등산$/);
+    // 짝에게 가는 보통 대화 알림 + AI 답 알림(두 사람 모두)
+    expect(s.pushes).toHaveLength(3);
+    expect(s.pushes.filter((p) => p.notification.title === '🤖 중미산 등산')).toHaveLength(2);
 
-    // 다음 판단 때 대화 흐름에 한 줄 답은 넣지 않는다
+    // 다음 판단 때 AI 답도 대화 흐름에 들어간다
     s.queue.push(text(JSON.stringify({ help: false, focus: '' })));
     await s.call('addComment', a, { id: crypto.randomUUID(), eventId: hike.id, body: '헤드랜턴 내가 챙길게' });
     await s.settle();
-    expect(s.ai[3].messages[0].content[0].text).not.toContain('5시 20분');
+    expect(s.ai[3].messages[0].content[0].text).toContain('AI: 그날 해는 오후 5시 20분쯤 져요.');
 
     // 찾아봐도 답이 없으면(SKIP) 남기지 않는다
     s.queue.push(text(JSON.stringify({ help: true, focus: '주차' })));
@@ -255,8 +253,11 @@ describe('대화 물음 아래 한 줄 답', () => {
     await s.settle();
     expect((await comments(s, a, hike.id)).some((c) => c.replyTo === q2.data.id)).toBe(false);
 
-    // 물은 말을 지우면 한 줄 답도 같이 지운다
+    // SKIP 이면 '…' 자리도 남지 않는다
+    expect((await comments(s, a, hike.id)).some((c) => c.pending)).toBe(false);
+
+    // 물은 말을 지우면 AI 답도 같이 지운다
     await s.call('deleteComment', a, { id: asked.data.id });
-    expect((await comments(s, a, hike.id)).some((c) => c.note)).toBe(false);
+    expect((await comments(s, a, hike.id)).some((c) => c.replyTo === asked.data.id)).toBe(false);
   });
 });

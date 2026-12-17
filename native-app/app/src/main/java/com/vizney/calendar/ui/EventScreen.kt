@@ -109,13 +109,9 @@ fun EventScreen(screen: Screen.Event) {
     val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ChatUploads.MAX)) { uris ->
         ChatUploads.send(context, e.id, uris)
     }
-    // 물음 아래 붙은 AI 한 줄(물은 말 id → 답)은 대화 말로 세우지 않고 그 말풍선 아래에 둔다
-    val ids = comments.mapTo(HashSet()) { it.id }
-    val notes = comments.filter { it.bot && it.note && !it.pending && it.body.isNotBlank() && it.replyTo != null }.associateBy { it.replyTo!! }
-    val talk = comments.filterNot { it.bot && it.note && it.replyTo in ids }
     // 대화는 메신저처럼 아래부터 쌓는다(reverseLayout: 0번 = 가장 최근 말). 처음 열 때도,
     // 위 요약을 펼치거나 키보드가 떠서 칸이 줄어도 최근 말이 보인다.
-    val shown = talk.size + sending.size
+    val shown = comments.size + sending.size
     val list = rememberLazyListState()
     // 대화가 없으면 화면이 허전하지 않게 메모·준비물을 펼쳐서 연다.
     var detailOpen by remember(e.id) { mutableStateOf(shown == 0) }
@@ -124,12 +120,12 @@ fun EventScreen(screen: Screen.Event) {
         if (shown > seenCount) list.animateScrollToItem(0)
         seenCount = shown
     }
-    // 물을 만한 말을 보낸 뒤 1분 동안은 AI 한 줄 답이 붙는지 자주 받아 온다
+    // 물을 만한 말을 보낸 뒤나 AI 가 찾아보는 중(•••)이면 2분까지 자주 받아 온다
     var askedAt by remember(e.id) { mutableStateOf(0L) }
     val waitingBot = comments.any { it.bot && it.pending }
     LaunchedEffect(waitingBot, askedAt) {
         if (!waitingBot && System.currentTimeMillis() - askedAt > 5_000) return@LaunchedEffect
-        val until = System.currentTimeMillis() + 60_000
+        val until = System.currentTimeMillis() + 120_000
         while (System.currentTimeMillis() < until) {
             delay(3000)
             runCatching { Repo.pull() }
@@ -148,14 +144,13 @@ fun EventScreen(screen: Screen.Event) {
         EventSummary(e, occ, cat?.name, categoryColor(cat?.color, p.dark), expanded = detailOpen, onToggle = { detailOpen = !detailOpen }, nameOf = { s.nameOf(it) })
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true, contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp)) {
             if (comments.isEmpty() && sending.isEmpty()) item {
-                Text("이 일정에 대해 이야기하거나 준비물 캡처를 올려 보세요. 날씨·길 상황을 물으면 AI가 찾아봐서 말 아래에 짧게 붙여 줘요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
+                Text("이 일정에 대해 이야기하거나 준비물 캡처를 올려 보세요. 날씨·길 상황을 물으면 AI도 대화에 들어와 찾아봐 줘요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
             }
             items(sending.asReversed(), key = { it.key }) { job -> SendingBubble(job) }
-            items(talk.asReversed(), key = { it.id }) { c ->
-                if (c.bot) BotCard(c, onLong = { picking = c }, onReact = { Repo.toggleReaction(c.id, it) }) else Bubble(
+            items(comments.asReversed(), key = { it.id }) { c ->
+                Bubble(
                     c, mine = c.authorId == s.userId, name = c.authorName ?: s.nameOf(c.authorId), photo = s.avatarOf(c.authorId),
                     onLong = { picking = c }, onReact = { Repo.toggleReaction(c.id, it) }, onPhoto = { viewing = c.photos to it },
-                    note = notes[c.id],
                 )
             }
         }
@@ -311,7 +306,7 @@ private fun DetailRow(icon: androidx.compose.ui.graphics.vector.ImageVector, con
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = null, onLong: () -> Unit, onReact: (String) -> Unit, onPhoto: (Int) -> Unit, note: Comment? = null) {
+private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = null, onLong: () -> Unit, onReact: (String) -> Unit, onPhoto: (Int) -> Unit) {
     val p = LocalPalette.current
     val shape = if (mine) RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp) else RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
     val grouped = c.reactions.groupBy { it.emoji }
@@ -320,7 +315,13 @@ private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = nul
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Bottom,
     ) {
-        if (!mine) { Avatar(name, filled = false, size = 28.dp, photo = photo); Spacer(Modifier.width(8.dp)) }
+        if (!mine) {
+            // AI 는 로봇 프사를 단 대화 참여자
+            if (c.bot) Box(Modifier.size(28.dp).clip(CircleShape).border(1.5.dp, p.ink, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Ic.robot, "AI", tint = p.ink, modifier = Modifier.size(18.dp))
+            } else Avatar(name, filled = false, size = 28.dp, photo = photo)
+            Spacer(Modifier.width(8.dp))
+        }
         Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (c.photos.isNotEmpty()) {
                 PhotoGrid(c.photos.size, ratioOf = { c.photos[it].w.toFloat() / c.photos[it].h.coerceAtLeast(1) }) { i, mod ->
@@ -332,7 +333,10 @@ private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = nul
                     )
                 }
             }
-            if (c.body.isNotBlank()) Text(
+            if (c.bot && c.pending) Text(
+                "•••", style = T.body, color = p.muted,
+                modifier = Modifier.clip(shape).background(p.soft).padding(horizontal = 14.dp, vertical = 10.dp),
+            ) else if (c.body.isNotBlank()) Text(
                 c.body,
                 style = T.body.copy(lineHeight = 21.sp),
                 color = if (mine) p.onInk else p.ink,
@@ -340,7 +344,15 @@ private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = nul
                     .combinedClickable(onClick = {}, onLongClick = onLong, onLongClickLabel = "반응·지우기")
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             )
-            if (note != null) BotNote(note)
+            if (c.bot && !c.pending && c.items.isNotEmpty()) {
+                if (c.itemsAdded) Text("준비물에 넣었어요", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 4.dp))
+                else Text(
+                    Bot.addLabel(c.items), style = T.sans(14.sp, FontWeight.Bold), color = p.onInk,
+                    modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(p.ink)
+                        .clickable(onClickLabel = "준비물에 넣기") { Repo.addPrepItems(c.id) }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                )
+            }
             if (grouped.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for ((em, rs) in grouped) {
@@ -356,112 +368,14 @@ private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = nul
     }
 }
 
-/** 일정 대화방의 AI. 사람처럼 이름을 붙이지 않고 ✦ 표시와 한 일만 보인다(서버·웹 src/lib/bot.ts 와 같음) */
+/** 일정 대화방의 AI: 이름 없이 로봇 프사를 단 대화 참여자(서버·웹 src/lib/bot.ts 와 같음) */
 object Bot {
-    /** 아침에 먼저 챙겨 준 카드의 머리글 */
-    const val NAME = "미리 챙겨요"
-    /** 물음 아래 한 줄을 펼쳤을 때 머리글 */
-    const val NOTE_LABEL = "찾아봤어요"
     /** AI 가 읽어 볼 만한 말: 네 글자 이상이고 글자가 있으면(서버도 같은 기준으로만 판단한다) */
     fun worthReading(body: String): Boolean {
         val t = body.trim()
         return t.count { !it.isWhitespace() } >= 4 && t.any { it in '가'..'힣' || it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' }
     }
-    /** 접힌 한 줄: 답의 첫 문장 */
-    fun noteLine(body: String): String {
-        val t = body.trim()
-        val m = Regex("^.+?[.!?。](?=\\s|$)|^.+?요(?=\\s|$)").find(t)
-        return (m?.value ?: t.lineSequence().first()).trim()
-    }
     fun addLabel(items: List<String>) = "준비물에 넣기 (${items.joinToString("·")})"
-}
-
-/** 물음 아래 AI 한 줄: 첫 문장만 옅게, 누르면 펼쳐 전부와 '준비물에 넣기' */
-@Composable
-private fun BotNote(c: Comment) {
-    val p = LocalPalette.current
-    var open by remember(c.id) { mutableStateOf(false) }
-    Column(Modifier.widthIn(max = 290.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = if (open) "접기" else "AI 답 펼치기") { open = !open }.padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(Ic.sparkle, null, tint = p.muted, modifier = Modifier.size(12.dp))
-            Text(
-                if (open) Bot.NOTE_LABEL else Bot.noteLine(c.body),
-                style = T.sans(13.sp, if (open) FontWeight.Bold else FontWeight.Normal), color = p.muted,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-            )
-            if (!open) Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(12.dp))
-        }
-        if (open) {
-            val shape = RoundedCornerShape(14.dp)
-            Column(Modifier.clip(shape).border(1.dp, p.line, shape).padding(horizontal = 12.dp, vertical = 10.dp)) {
-                Text(c.body, style = T.body.copy(lineHeight = 21.sp), color = p.ink)
-                if (c.items.isNotEmpty()) {
-                    if (c.itemsAdded) {
-                        Text("준비물에 넣었어요", style = T.small, color = p.muted, modifier = Modifier.padding(top = 8.dp))
-                    } else {
-                        Text(
-                            Bot.addLabel(c.items), style = T.sans(14.sp, FontWeight.Bold), color = p.onInk,
-                            modifier = Modifier.padding(top = 8.dp).clip(RoundedCornerShape(999.dp)).background(p.ink)
-                                .clickable(onClickLabel = "준비물에 넣기") { Repo.addPrepItems(c.id) }
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** 아침에 먼저 챙겨 준 말: 대화 사이 테두리 카드(흑백). 준비물이 있으면 '준비물에 넣기' 한 번으로 일정 준비물에 들어간다 */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun BotCard(c: Comment, onLong: () -> Unit, onReact: (String) -> Unit) {
-    val p = LocalPalette.current
-    val shape = RoundedCornerShape(18.dp)
-    val grouped = c.reactions.groupBy { it.emoji }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Column(
-            Modifier.fillMaxWidth().clip(shape).border(1.dp, p.ink, shape)
-                .combinedClickable(onClick = {}, onLongClick = onLong, onLongClickLabel = "반응·지우기")
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Icon(Ic.sparkle, null, tint = p.muted, modifier = Modifier.size(14.dp))
-                Text("${Bot.NAME} · ${Dates.stamp(c.createdAt)}", style = T.sans(12.sp), color = p.muted)
-            }
-            if (c.pending) {
-                Text("찾아보는 중…", style = T.body, color = p.muted, modifier = Modifier.padding(top = 6.dp))
-            } else {
-                Text(c.body, style = T.body.copy(lineHeight = 22.sp), color = p.ink, modifier = Modifier.padding(top = 6.dp))
-                if (c.items.isNotEmpty()) {
-                    if (c.itemsAdded) {
-                        Text("준비물에 넣었어요", style = T.small, color = p.muted, modifier = Modifier.padding(top = 10.dp))
-                    } else {
-                        Text(
-                            Bot.addLabel(c.items), style = T.sans(14.sp, FontWeight.Bold), color = p.onInk,
-                            modifier = Modifier.padding(top = 10.dp).clip(RoundedCornerShape(999.dp)).background(p.ink)
-                                .clickable(onClickLabel = "준비물에 넣기") { Repo.addPrepItems(c.id) }
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
-                        )
-                    }
-                }
-            }
-        }
-        if (grouped.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                for ((em, rs) in grouped) {
-                    Text(
-                        if (rs.size > 1) "$em ${rs.size}" else em, fontSize = 13.sp,
-                        modifier = Modifier.clip(RoundedCornerShape(999.dp)).border(1.dp, p.line, RoundedCornerShape(999.dp)).clickable { onReact(em) }.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
-            }
-        }
-    }
 }
 
 /**

@@ -401,7 +401,7 @@ export function createCoupleApp(env) {
         files = photoFiles(c);
         store.remove('comments', c.id);
         // 그 말 아래 붙은 AI 한 줄 답도 같이 지운다(features/prep.js)
-        if (data('comments', `note-${c.id}`.slice(0, 64))) store.remove('comments', `note-${c.id}`.slice(0, 64));
+        for (const k of [`note-${c.id}`, `bot-${c.id}`].map((x) => x.slice(0, 64))) if (data('comments', k)) store.remove('comments', k);
         return { id: c.id };
       });
       if (files.length && env.photos) await env.photos.remove(files);

@@ -9,7 +9,7 @@ import { yearsAt } from '../lib/anniversary';
 import { WEEKDAYS, formatDay, formatStamp, formatTime, todayKST } from '../lib/dates';
 import { formatLunar } from '../lib/lunar';
 import { preparePhoto } from '../lib/photos';
-import { addItemsLabel, BOT_NAME, NOTE_LABEL, noteLine, worthReading } from '../lib/bot';
+import { addItemsLabel, worthReading } from '../lib/bot';
 import { PhotoImg, Viewer } from './DiaryView';
 import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
 
@@ -35,17 +35,14 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   const [detailOpen, setDetailOpen] = useState(false);
   const openDecided = useRef(false);
 
-  // 물을 만한 말을 보낸 뒤 1분 동안은 AI 한 줄 답이 붙는지 자주 받아 온다(옛 '찾아보는 중' 말이 있어도)
+  // 물을 만한 말을 보낸 뒤나 AI 가 찾아보는 중(•••)이면 2분까지 자주 받아 온다
   const waitingBot = comments.some((c) => c.bot && c.pending);
   const askedAt = useRef(0);
-  /** 물음에 붙은 AI 한 줄(물은 말 id → 답) */
-  const notes = new Map(comments.filter((c) => c.bot && c.note && c.replyTo && !c.pending && c.body).map((c) => [c.replyTo!, c]));
-  const [openNote, setOpenNote] = useState<string | null>(null);
   useEffect(() => {
     if (!waitingBot && Date.now() - askedAt.current > 5_000) return;
     const started = Date.now();
     const t = window.setInterval(() => {
-      if (Date.now() - started > 60_000) window.clearInterval(t);
+      if (Date.now() - started > 120_000) window.clearInterval(t);
       else void repo.refresh?.();
     }, 3000);
     return () => window.clearInterval(t);
@@ -324,61 +321,55 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
             </div>
           </>
         )}
-        {comments.length === 0 && !uploading && <p className="hint pad-x">첫 마디를 남기거나 준비물 캡처를 올려 보세요. 날씨·길 상황을 물으면 AI가 찾아봐서 말 아래에 짧게 붙여 줘요.</p>}
+        {comments.length === 0 && !uploading && <p className="hint pad-x">첫 마디를 남기거나 준비물 캡처를 올려 보세요. 날씨·길 상황을 물으면 AI도 대화에 들어와 찾아봐 줘요.</p>}
         <ul className="bubbles">
           {comments.map((c, i) => {
-            // 물음에 붙인 조용한 답은 그 말풍선 아래에서 보인다
-            if (c.bot && c.note && c.replyTo && comments.some((x) => x.id === c.replyTo)) return null;
             if (c.bot) {
+              // AI 는 로봇 프사를 단 대화 참여자(짝의 말처럼 왼쪽 말풍선)
               const grouped = groupReactions(c);
               return (
-                <li key={c.id} className="bot">
-                  <div className="bot-card" onClick={() => setPicker(picker === c.id ? null : c.id)}>
-                    <span className="bot-head">
-                      <Icon name="sparkle" size={14} />
-                      {BOT_NAME} · {formatStamp(c.createdAt)}
-                    </span>
-                    {c.pending ? <p className="bot-body muted">찾아보는 중…</p> : <p className="bot-body">{c.body}</p>}
+                <li key={c.id} className="theirs bot">
+                  <span className="bot-ava" aria-label="AI">
+                    <Icon name="robot" size={18} />
+                  </span>
+                  <div className="bot-col">
+                    <button type="button" className="bubble" aria-expanded={picker === c.id} onClick={() => setPicker(picker === c.id ? null : c.id)}>
+                      {c.pending ? <span className="typing" aria-label="찾아보는 중">•••</span> : c.body}
+                    </button>
                     {!c.pending &&
                       c.items &&
                       c.items.length > 0 &&
                       (c.itemsAdded ? (
                         <span className="bot-done">준비물에 넣었어요</span>
                       ) : (
-                        <button
-                          type="button"
-                          className="bot-add"
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            void addItems(c);
-                          }}
-                        >
+                        <button type="button" className="bot-add" onClick={() => void addItems(c)}>
                           {addItemsLabel(c.items)}
                         </button>
                       ))}
+                    {grouped.length > 0 && (
+                      <span className="reactions">
+                        {grouped.map((g) => (
+                          <button type="button" key={g.emoji} className={g.mine ? 'mine' : ''} onClick={() => react(c.id, g.emoji)} aria-label={`${g.emoji} ${g.count}`}>
+                            {g.emoji}
+                            {g.count > 1 && <small>{g.count}</small>}
+                          </button>
+                        ))}
+                      </span>
+                    )}
+                    {picker === c.id && (
+                      <span className="tapback">
+                        {REACTIONS.map((r) => (
+                          <button type="button" key={r} onClick={() => react(c.id, r)} aria-label={`${r} 반응`}>
+                            {r}
+                          </button>
+                        ))}
+                        <button type="button" className="del" onClick={() => removeComment(c.id)} aria-label="AI 말 지우기">
+                          <Icon name="trash" size={18} />
+                        </button>
+                      </span>
+                    )}
+                    <span className="stamp">{formatStamp(c.createdAt)}</span>
                   </div>
-                  {grouped.length > 0 && (
-                    <span className="reactions">
-                      {grouped.map((g) => (
-                        <button type="button" key={g.emoji} className={g.mine ? 'mine' : ''} onClick={() => react(c.id, g.emoji)} aria-label={`${g.emoji} ${g.count}`}>
-                          {g.emoji}
-                          {g.count > 1 && <small>{g.count}</small>}
-                        </button>
-                      ))}
-                    </span>
-                  )}
-                  {picker === c.id && (
-                    <span className="tapback">
-                      {REACTIONS.map((r) => (
-                        <button type="button" key={r} onClick={() => react(c.id, r)} aria-label={`${r} 반응`}>
-                          {r}
-                        </button>
-                      ))}
-                      <button type="button" className="del" onClick={() => removeComment(c.id)} aria-label="AI 말 지우기">
-                        <Icon name="trash" size={18} />
-                      </button>
-                    </span>
-                  )}
                 </li>
               );
             }
@@ -414,7 +405,6 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
                     {c.body}
                   </button>
                 )}
-                {notes.get(c.id) && <BotNote note={notes.get(c.id)!} open={openNote === c.id} onToggle={() => setOpenNote(openNote === c.id ? null : c.id)} onAdd={addItems} />}
                 {grouped.length > 0 && (
                   <span className="reactions">
                     {grouped.map((g) => (
@@ -500,33 +490,6 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
         </div>
       </div>
       {viewer && <Viewer photos={viewer.photos} start={viewer.start} onClose={() => setViewer(null)} />}
-    </div>
-  );
-}
-
-/** 물음 아래 AI 한 줄: 첫 문장만 옅게, 누르면 펼쳐 전부와 '준비물에 넣기' */
-function BotNote({ note, open, onToggle, onAdd }: { note: Comment; open: boolean; onToggle: () => void; onAdd: (c: Comment) => void }) {
-  const first = noteLine(note.body);
-  return (
-    <div className={`bot-note ${open ? 'open' : ''}`}>
-      <button type="button" className="bot-note-line" aria-expanded={open} onClick={onToggle}>
-        <Icon name="sparkle" size={12} />
-        <span>{open ? NOTE_LABEL : first}</span>
-        {!open && <Icon name="right" size={12} />}
-      </button>
-      {open && (
-        <div className="bot-note-body">
-          <p>{note.body}</p>
-          {note.items && note.items.length > 0 &&
-            (note.itemsAdded ? (
-              <span className="bot-done">준비물에 넣었어요</span>
-            ) : (
-              <button type="button" className="bot-add" onClick={() => onAdd(note)}>
-                {addItemsLabel(note.items)}
-              </button>
-            ))}
-        </div>
-      )}
     </div>
   );
 }

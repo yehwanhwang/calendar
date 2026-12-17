@@ -84,11 +84,11 @@ export interface Comment {
   reactions: Reaction[];
   /** 대화에 올린 사진(준비물 캡처 등). 사진만 보내면 body 는 빈 글 */
   photos?: DiaryPhoto[];
-  /** 물음에 조용히 붙인 AI 답: 대화 말로 보이지 않고 replyTo 말풍선 아래 한 줄로 보인다 */
+  /** 예전(PR 36) 물음 아래 한 줄 답. 지금은 다른 AI 말과 같이 말풍선으로 보인다 */
   note?: boolean;
   /** AI 가 남긴 말: authorId 없이 authorName BOT_NAME (server/features/prep.js, src/lib/bot.ts) */
   bot?: boolean;
-  /** 찾아보는 중(예전 방식의 답 자리. 지금은 쓰지 않는다) */
+  /** AI 가 찾아보는 중(••• 말풍선, 답이 오면 같은 말이 채워진다) */
   pending?: boolean;
   /** AI 가 권한 준비물. '준비물에 넣기'로 일정 준비물에 넣는다 */
   items?: string[];
