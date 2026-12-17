@@ -35,6 +35,8 @@ sealed interface Screen {
     data object Invite : Screen
     /** 설정 → 알림: 받을 알림 고르기 */
     data object Notify : Screen
+    /** 설정 → 휴지통 */
+    data object Trash : Screen
 }
 
 object Nav {

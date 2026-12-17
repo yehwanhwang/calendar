@@ -7,7 +7,7 @@
 // 로그인은 카카오: 카카오 화면에 갔다가 돌아온 code 를 서버가 로그인 토큰으로 바꿔 준다.
 // 로그인 토큰은 이 기기에만 둔다(서버에는 해시만 있다).
 import { AI_ERRORS } from './ai';
-import type { Activity, CalEvent, Category, Comment, CoupleEnded, CoupleInfo, DiaryPost, Member, MemberPrefs, Memo, Role } from './types';
+import type { Activity, CalEvent, Category, Comment, CoupleEnded, CoupleInfo, DiaryPost, Member, MemberPrefs, Memo, Role, TrashItem } from './types';
 import { blobToBase64, photoLoader, rememberPhoto } from './photos';
 import { isNativeApp, kakaoLogin, kakaoLogout } from './native';
 import type { AuthUser, ImportBundle, Repo, Table } from './repo';
@@ -667,6 +667,18 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
 
   async listDiary() {
     return values((await ensureCache()).diary).sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1));
+  },
+  async listTrash() {
+    // 방금 지운 것이 서버에 먼저 닿게 기다린다
+    await outbox.catch(() => {});
+    return (await rpc<{ items: TrashItem[] }>('listTrash')).items;
+  },
+  async restoreTrash(id) {
+    await rpc('restoreTrash', { id });
+    await pull().catch(() => {});
+  },
+  async purgeTrash(id) {
+    await rpc('purgeTrash', { id });
   },
   async ai(fn, p) {
     const out = await rpc(fn, p);

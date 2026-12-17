@@ -19,6 +19,7 @@ import { BotAvatar } from './BotAvatar';
 import { ownerLabel } from '../lib/types';
 import { APP_DOWNLOAD_URL, BRAND_NAME, LEGAL_PAGES_LIVE, PRIVACY_URL, TERMS_URL, partnerCall } from '../lib/brand';
 import { CategoryEditorSheet, blankCategory } from './CategoryViews';
+import { TrashSheet } from './TrashSheet';
 
 const PUSH_TEXT: Record<PushResult, string> = {
   ok: '이 기기에서 알림을 받아요.',
@@ -45,6 +46,7 @@ export function SettingsView() {
   const [editing, setEditing] = useState<Category | null>(null);
   const [naming, setNaming] = useState(false);
   const [botEditing, setBotEditing] = useState(false);
+  const [trashOpen, setTrashOpen] = useState(false);
   const bot = botProfile([me, partner].filter((m): m is NonNullable<typeof m> => !!m));
   // AI 켜기·끄기: 화면에 바로 보이고, 서버 값을 받아 오면 그 값으로
   const [aiOn, setAiOn] = useState<boolean | null>(null);
@@ -322,6 +324,18 @@ export function SettingsView() {
         </div>
         <p className="group-foot">끄면 내 물음에는 답하지 않아요. 둘 중 한 사람이라도 켜 두면 아침에 미리 챙겨 주는 말은 와요.</p>
 
+        <div className="group">
+          <button type="button" className="row" onClick={() => setTrashOpen(true)}>
+            <span className="k two-line">
+              휴지통
+              <span className="sub">지운 일정·일기·메모를 30일 동안 모아 둬요</span>
+            </span>
+            <span className="chev">
+              <Icon name="right" size={16} />
+            </span>
+          </button>
+        </div>
+
         {native ? (
           <>
             <p className="group-label">앱</p>
@@ -532,6 +546,7 @@ export function SettingsView() {
       {editing && <CategoryEditorSheet category={editing} onClose={() => setEditing(null)} />}
       {naming && me && <NameSheet current={me.name} onClose={() => setNaming(false)} />}
       {botEditing && <BotSheet onClose={() => setBotEditing(false)} />}
+      {trashOpen && <TrashSheet onClose={() => setTrashOpen(false)} />}
     </div>
   );
 }

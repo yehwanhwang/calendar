@@ -451,6 +451,7 @@ fun SettingsScreen() {
                 lead = { BotAvatar(bot.avatar?.t, 28.dp) },
                 trailing = { Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(18.dp)) },
             ) { botEditing = true }
+            SettingRow(Ic.trash, "휴지통", "지운 일정·일기·메모를 30일 동안 모아 둬요") { Nav.push(Screen.Trash) }
             SettingRow(Ic.calendar, "웹으로 열기", "${Brand.WEB_HOST} · 컴퓨터에서도 같은 달력") { open(Brand.WEB_URL) }
             Divider()
             SettingRow(Ic.logout, "로그아웃") { confirmLogout = true }
