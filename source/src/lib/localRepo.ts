@@ -1,6 +1,6 @@
 // 미리보기용 저장소: 예시 데이터로 시작하고, 이 기기의 브라우저에만 저장한다.
 import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, Memo, Role, TrashItem } from './types';
-import type { AuthUser, ImportBundle, Repo, Table } from './repo';
+import type { AuthUser, Repo, Table } from './repo';
 import { addDays, newId, todayKST, weekday } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
 import { BOT_NAME, BOT_NAME_MAX, botProfile, worthReading } from './bot';
@@ -495,60 +495,6 @@ export const localRepo: Repo = {
     changed('events');
     changed('activity');
   },
-  async importBundle(b: ImportBundle) {
-    const data = load();
-    const untouched = (e: CalEvent) => e.createdAt === e.updatedAt;
-    let removed = 0;
-    let updated = 0;
-    if (b.sync) {
-      const drop = new Set(b.drop ?? []);
-      const gone = new Set(data.events.filter((e) => e.sourceUid && drop.has(e.sourceUid) && untouched(e)).map((e) => e.id));
-      data.events = data.events.filter((e) => !gone.has(e.id));
-      data.comments = data.comments.filter((c) => !gone.has(c.eventId));
-      removed = gone.size;
-    }
-    const bySource = new Map(data.events.filter((e) => e.sourceUid).map((e) => [e.sourceUid, e]));
-    let events = 0;
-    let skipped = 0;
-    const kept = new Set<string>();
-    for (const e of b.events) {
-      const old = e.sourceUid ? bySource.get(e.sourceUid) : undefined;
-      if (old) {
-        if (b.sync && untouched(old) && old.categoryId !== e.categoryId) {
-          old.categoryId = e.categoryId;
-          updated++;
-        } else skipped++;
-        continue;
-      }
-      const row = { ...e, createdBy: data.me, updatedBy: data.me };
-      data.events.push(row);
-      if (e.sourceUid) bySource.set(e.sourceUid, row);
-      kept.add(e.id);
-      events++;
-    }
-    let comments = 0;
-    const people = new Set(data.members.map((m) => m.userId));
-    const known = new Set(data.comments.map((c) => c.id));
-    for (const c of b.comments) {
-      const eventId = kept.has(c.eventId) ? c.eventId : c.eventSourceUid ? bySource.get(c.eventSourceUid)?.id : undefined;
-      if (!eventId || known.has(c.id)) continue;
-      const { eventSourceUid: _src, ...rest } = c;
-      data.comments.push({ ...rest, eventId, authorId: c.authorId && people.has(c.authorId) ? c.authorId : null, reactions: [] });
-      known.add(c.id);
-      comments++;
-    }
-    let memos = 0;
-    for (const m of b.memos ?? []) {
-      if (data.memos.some((x) => x.id === m.id)) continue;
-      data.memos.push({ ...m, createdBy: m.createdBy ?? data.me, updatedAt: m.createdAt });
-      memos++;
-    }
-    changed('events');
-    if (comments) changed('comments');
-    if (memos) changed('memos');
-    return { events, comments, memos, skipped, updated, removed };
-  },
-
   async listComments(eventId) {
     return load()
       .comments.filter((c) => c.eventId === eventId)
