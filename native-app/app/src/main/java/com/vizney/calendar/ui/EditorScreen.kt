@@ -169,13 +169,14 @@ fun EditorScreen(screen: Screen.Editor) {
                     modifier = Modifier.weight(1f).padding(vertical = 10.dp).onFocusChanged { titleFocused = it.isFocused },
                     decorationBox = { inner -> Box { if (e.title.isEmpty()) Text("제목", style = T.sans(28.sp, FontWeight.ExtraBold), color = p.faint); inner() } },
                 )
-                // 자동 입력: 새 일정이고 아직 제목을 안 썼을 때만 제목 줄 오른쪽에
+                // 자동 입력: 새 일정이고 아직 제목을 안 썼을 때만 제목 줄 오른쪽에.
+                // 바로 옆 하트와 같은 모양(바탕 없는 선 아이콘·같은 칸·같은 옅은 색)으로 맞춘다.
                 if (isNew && screen.copyOf == null && e.title.isEmpty()) {
                     Box(
-                        Modifier.size(38.dp).clip(CircleShape).background(p.soft)
+                        Modifier.size(42.dp).clip(CircleShape)
                             .clickable(role = Role.Button, onClickLabel = "자동 입력") { capOpen = true },
                         contentAlignment = Alignment.Center,
-                    ) { Icon(Ic.sparkle, "자동 입력", tint = p.ink, modifier = Modifier.size(20.dp)) }
+                    ) { Icon(Ic.sparkle, "자동 입력", tint = p.muted, modifier = Modifier.size(28.dp)) }
                 }
                 // 하트: 켜면 달력 위 띠에 D-day (기념일 설정을 없애고 이 하나로 통일, 규칙은 Anniversaries.applyHeart)
                 Box(

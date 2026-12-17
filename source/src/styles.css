@@ -3713,16 +3713,15 @@ a.row:active,
   min-width: 0;
   border-bottom: 0;
 }
+/* 자동 입력: 옆 하트와 같은 모양(바탕 없이, 같은 칸·같은 옅은 색) */
 .ed-auto {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  background: var(--fill);
-  color: var(--label);
+  width: 40px;
+  height: 40px;
+  color: var(--label3);
 }
 .ed-auto:active {
   opacity: 0.7;
