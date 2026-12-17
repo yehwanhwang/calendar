@@ -139,7 +139,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - **스티커** = 칸 맨 아래 이모지, 하루 3개까지(내 것 먼저, 짝 것과 나란히). 스티커가 붙은 주는 막대 한 줄을 비운다.
 - 앱: 날짜를 길게 누르면 '달력에 표시하기'(설정의 같은 이름 줄로도 들어감). 아래 줄 맨 앞이 밑줄, 그 뒤가 스티커(기본 몇 개 + 써 본 것 + 직접 입력). 날짜를 누르면 들어가고 다시 누르면 빠진다. 설정 화면은 따로 없다. 코드 `ui/CalendarScreen.kt`(`MarkInput`·`MarkBar`), `ui/Nav.kt`(`markWork`·`markDays`·`brush`).
 - 서버 `setMarks({ add, remove, set })` → `member.prefs.marks = { name, work, dates, days }`. `dates` = 밑줄 친 날(쉬는 날 찾기에서 일하는 날. 밑줄이 있는 달의 나머지는 쉬는 날), `days` = `{ 날짜: [이모지] }`(보이기만 함). 규칙 `source/server/freetime.js` 의 `applyMarks`·`withMarks`.
-- 웹은 보기만(`CalendarView.tsx`, `src/lib/marks.ts`). 타임트리 가져오기의 내 출근 → 밑줄.
+- 웹은 보기만(`CalendarView.tsx`, `src/lib/marks.ts`).
 - 남은 할 일 수는 날짜 오른쪽 빨간 동그라미 안 숫자(알림 배지와 같은 빨강), 다 하면 옅은 테두리 동그라미 안 체크.
 
 ## 알림 받을 범위 (2026-12-13)
@@ -198,7 +198,12 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 ## 휴지통 (2026-12-18)
 
 - 사용자 말 "설정에 휴지통 만들어줘. 삭제한 일정이나 일기, 메모가 쌓여 있으면 좋겠어." 설정 → 휴지통(앱 `Screen.Trash` → `ui/TrashScreen.kt`, 웹 `components/TrashSheet.tsx`). 최근에 지운 것부터, 줄마다 `되살리기`·`영구 삭제`(빨강). 30일이 지나면 저절로 지운다.
-- 서버: `deleteEvent`·`deleteMemo`·`deleteDiary` 가 지우면서 `trash` 표에 `{ kind, itemId, rows: { events, comments | memos | diary }, deletedBy, deletedAt }` 를 넣는다(`couple.js` 의 `toTrash`). 일정은 대화·사진도 같이. **할 일 목록(할 일 카테고리 일정)은 넣지 않고** 바로 지운다. 타임트리 다시 가져오기의 `drop` 도 넣지 않는다.
+- 서버: `deleteEvent`·`deleteMemo`·`deleteDiary` 가 지우면서 `trash` 표에 `{ kind, itemId, rows: { events, comments | memos | diary }, deletedBy, deletedAt }` 를 넣는다(`couple.js` 의 `toTrash`). 일정은 대화·사진도 같이. **할 일 목록(할 일 카테고리 일정)은 넣지 않고** 바로 지운다. `importBundle` 의 `drop` 도 넣지 않는다.
 - 사진 파일은 휴지통에 있는 동안 남겨 두고(`knownPhotos` 에 포함) 영구 삭제·30일 뒤에 지운다. `trash` 표는 동기화하지 않는다(`SYNCED` 에 없음). 화면이 `listTrash` 로 그때그때 받는다.
 - `server/features/trash.js`: `listTrash`(30일 지난 것은 이때도 비움), `restoreTrash({id})`(같은 id 로 다시 넣어 번호가 올라 두 기기에 동기화로 감, 일정은 짝에게 '지운 일정을 되살렸어요' 알림 + 알림 탭 `event_created`), `purgeTrash({id})`(일기는 쓴 사람만), 매일 새벽 3시 cron `sweepTrash`. `deleteCategory` 는 휴지통 안 일정·메모의 카테고리도 옮긴다.
 - 옛 앱(휴지통 화면이 없는 APK)도 지우면 서버 휴지통에 들어가므로 웹·새 앱에서 되살릴 수 있다.
+
+## 타임트리 가져오기 없앰 (2026-12-17)
+
+- 사용자 요청('타임트리에서 가져오기 설정은 이제 없애줘'): 옮기기가 끝나 웹 설정의 '타임트리에서 가져오기'(.ics·.json 고르기)를 없앴다. 화면 쪽 `src/lib/timetree.ts`·`ics.ts`·`tools/timetree-export.js`, 화면 저장소의 `importBundle` 도 지웠다. 앱에는 원래 없었다.
+- 서버 `importBundle`(couple.js·core.js)과 그 테스트는 남겨 두었다(이미 가져온 일정의 `sourceUid`·대화 `authorName` 은 그대로). 다시 필요하면 git 기록(PR 15·16·25)에서 되살린다.

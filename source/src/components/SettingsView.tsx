@@ -2,9 +2,6 @@ import { useEffect, useState } from 'react';
 import { back, go, useStore } from '../store';
 import { isDemo } from '../lib/config';
 import { enablePush, isIOS, isStandalone, pushState, type PushResult } from '../lib/push';
-import type { ImportBundle } from '../lib/repo';
-import { buildTimeTreeImport, parseTimeTree, planTimeTree, type TimeTreePlan, type TtWho } from '../lib/timetree';
-import { ApiError } from '../lib/sheetRepo';
 import { todayKST } from '../lib/dates';
 import type { Category } from '../lib/types';
 import { resetDemo, switchDemoUser } from '../lib/localRepo';
@@ -32,17 +29,8 @@ const PUSH_TEXT: Record<PushResult, string> = {
 };
 
 export function SettingsView() {
-  const { me, partner, repo, user, reload, refreshAuth, showToast, confirm, categories, events, defaultCategoryId, setNotify } = useStore();
+  const { me, partner, repo, user, reload, refreshAuth, showToast, confirm, categories, events, setNotify } = useStore();
   const [push, setPush] = useState<string>(() => (pushState() === 'on' ? PUSH_TEXT.ok : ''));
-  const [bundle, setBundle] = useState<ImportBundle | null>(null);
-  const [importCat, setImportCat] = useState<string>('');
-  const [importing, setImporting] = useState(false);
-  /** 타임트리 원본(.json)을 골랐을 때: 옮길 계획, 라벨별 누구 일정인지, 내 출근을 날짜 찍기로 할지 */
-  const [tt, setTt] = useState<TimeTreePlan | null>(null);
-  const [ttOwners, setTtOwners] = useState<Record<number, TtWho>>({});
-  const [ttStamps, setTtStamps] = useState(true);
-  const [ttRoutesOff, setTtRoutesOff] = useState<Record<string, boolean>>({});
-  const [ttJunk, setTtJunk] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
   const [naming, setNaming] = useState(false);
   const [botEditing, setBotEditing] = useState(false);
@@ -81,106 +69,6 @@ export function SettingsView() {
     }
   };
 
-  const pickFile = async (file: File | undefined) => {
-    if (!file) return;
-    const text = await file.text();
-    setBundle(null);
-    setTt(null);
-    // 타임트리 원본(.json): 카테고리·출근·기념일을 우리 기능에 맞춰 옮긴다
-    if (/\.json$/i.test(file.name) || text.trimStart().startsWith('{')) {
-      try {
-        if (!me) return;
-        const plan = planTimeTree(
-          parseTimeTree(text),
-          { userId: me.userId, name: me.name, role: me.role },
-          partner ? { userId: partner.userId, name: partner.name, role: partner.role } : null,
-          { categories, events },
-        );
-        setTt(plan);
-        setTtOwners(Object.fromEntries(plan.labels.map((l) => [l.id, l.who])));
-        setTtStamps(true);
-        setTtRoutesOff({});
-        setTtJunk(false);
-      } catch {
-        showToast('타임트리 원본 파일을 읽지 못했어요.');
-      }
-      return;
-    }
-    try {
-      const { parseIcs } = await import('../lib/ics');
-      setBundle(parseIcs(text));
-      setImportCat(defaultCategoryId() ?? '');
-    } catch {
-      showToast('.ics 파일을 읽지 못했어요.');
-    }
-  };
-
-  const ttCatOf = (who: TtWho) => {
-    const owner = who === 'both' ? 'both' : who === 'me' ? me?.role : partner?.role;
-    return categories.find((c) => c.kind === 'event' && c.owner === owner)?.id ?? null;
-  };
-  const ttBuild = (useStamps: boolean) => buildTimeTreeImport(tt!, { owners: ttOwners, categoryOf: ttCatOf, useStamps, today: todayKST(), routesOff: ttRoutesOff, keepJunk: ttJunk });
-  const ttPreview = tt ? ttBuild(ttStamps) : null;
-  const ttWorkCat = categories.find((c) => c.kind === 'event' && c.owner === me?.role && /출근|근무|회사|일터/.test(c.name))?.name ?? null;
-
-  const runTimeTreeImport = async () => {
-    if (!tt || !me) return;
-    setImporting(true);
-    try {
-      let plan = ttBuild(ttStamps);
-      let stamped = 0;
-      try {
-        if (plan.stampDates.length) {
-          // 내 출근 날은 달력 밑줄로
-          await repo.ai('setMarks', { add: plan.stampDates });
-          stamped = plan.stampDates.length;
-        } else if (plan.unstampDates.length) {
-          // 출근을 일정으로 넣기로 했으면, 전에 밑줄 쳐 둔 날은 지운다(밑줄과 일정이 겹치지 않게)
-          await repo.ai('setMarks', { remove: plan.unstampDates });
-        }
-      } catch (e) {
-        // 날짜 찍기가 아직 없는 서버면 출근도 일정으로 넣는다
-        const unknown = (e instanceof ApiError && e.code === 'unknown_function') || (e as Error).message === 'unknown_function';
-        if (!unknown) throw e;
-        plan = ttBuild(false);
-      }
-      // sync: 전에 같은 파일로 넣은 일정이 있으면 카테고리를 이번 것으로 고치고, 이번에 빼기로 한 일정은 지운다(손댄 일정은 그대로)
-      const r = await repo.importBundle({ events: plan.events, comments: plan.comments, memos: plan.memos, sync: true, drop: plan.drop });
-      await reload();
-      setTt(null);
-      const parts = [
-        r.events ? `일정 ${r.events}개를 가져왔어요` : '',
-        r.comments ? `대화 ${r.comments}개` : '',
-        r.memos ? `메모 ${r.memos}개` : '',
-        stamped ? `출근 ${stamped}일을 찍었어요` : '',
-        r.updated ? `${r.updated}개는 카테고리를 고쳤어요` : '',
-        r.removed ? `${r.removed}개는 지웠어요` : '',
-      ].filter(Boolean);
-      showToast(parts.length ? `${parts.join(', ')}.` : '바뀐 것이 없어요.');
-    } catch (e) {
-      showToast((e as Error).message);
-    } finally {
-      setImporting(false);
-    }
-  };
-
-  const runImport = async () => {
-    if (!bundle) return;
-    setImporting(true);
-    try {
-      const cat = importCat || null;
-      const r = await repo.importBundle({ ...bundle, events: bundle.events.map((e) => ({ ...e, categoryId: cat })) });
-      await reload();
-      setBundle(null);
-      showToast(`일정 ${r.events}개, 댓글 ${r.comments}개를 가져왔어요${r.skipped ? ` (이미 있는 ${r.skipped}개는 건너뜀)` : ''}.`);
-    } catch (e) {
-      showToast((e as Error).message);
-    } finally {
-      setImporting(false);
-    }
-  };
-
-
   const deleteAccount = async () => {
     const who = partnerCall(partner?.name);
     const ok = await confirm(
@@ -218,7 +106,6 @@ export function SettingsView() {
   };
 
   const countOf = (c: Category) => events.filter((e) => e.categoryId === c.id).length;
-  const eventCats = categories.filter((c) => c.kind === 'event');
 
   return (
     <div className="screen grouped settings">
@@ -363,110 +250,6 @@ export function SettingsView() {
             </>
           )
         )}
-
-        <p className="group-label">타임트리에서 가져오기</p>
-        <div className="group">
-          <label className="row blue file-row">
-            <Icon name="calendar" size={18} /> 파일 고르기 (.ics · .json)
-            <input type="file" accept=".ics,.json,text/calendar,application/json" className="sr-only" onChange={(e) => pickFile(e.target.files?.[0])} />
-          </label>
-          {tt && (
-            <>
-              <div className="row">
-                <span className="k">
-                  일정 {ttPreview?.events.length ?? 0}개{tt.anniversaries ? ` · 기념일 ${tt.anniversaries}개` : ''}
-                  {ttPreview && ttPreview.comments.length > 0 ? ` · 대화 ${ttPreview.comments.length}개` : ''}
-                  {tt.memos.length > 0 ? ` · 메모 ${tt.memos.length}개` : ''}
-                  {tt.memos.length > 0 && <small className="tt-note">타임트리 메모는 메모 탭으로 가요(달린 대화는 메모 글 아래에)</small>}
-                </span>
-              </div>
-              {tt.stampDates.length > 0 && (
-                <label className="row">
-                  <span className="k">
-                    내 출근 {tt.stampDates.length}일은 달력에 밑줄로
-                    <small className="tt-note">끄면 {ttWorkCat ? `'${ttWorkCat}' 카테고리 ` : ''}일정으로 넣어요</small>
-                  </span>
-                  <input type="checkbox" checked={ttStamps} onChange={(e) => setTtStamps(e.target.checked)} aria-label="내 출근은 달력에 밑줄로" />
-                </label>
-              )}
-              {tt.routes.map((r) => (
-                <label className="row" key={r.categoryId}>
-                  <span className="k">
-                    {r.name} 일정 {ttRoutesOff[r.categoryId] ? r.count : (ttPreview?.events.filter((e) => e.categoryId === r.categoryId).length ?? r.count)}개는 '{r.name}' 카테고리로
-                    <small className="tt-note">{r.samples.join(', ')}</small>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={!ttRoutesOff[r.categoryId]}
-                    onChange={(e) => setTtRoutesOff((o) => ({ ...o, [r.categoryId]: !e.target.checked }))}
-                    aria-label={`${r.name} 일정은 ${r.name} 카테고리로`}
-                  />
-                </label>
-              ))}
-              {tt.junk.count > 0 && (
-                <label className="row">
-                  <span className="k">
-                    할 일·메모용 일정 {tt.junk.count}개는 빼기
-                    <small className="tt-note">{tt.junk.samples.join(', ')}</small>
-                  </span>
-                  <input type="checkbox" checked={!ttJunk} onChange={(e) => setTtJunk(!e.target.checked)} aria-label="할 일·메모용 일정은 빼기" />
-                </label>
-              )}
-              {(tt.dupes > 0 || tt.photos > 0) && (
-                <div className="row">
-                  <span className="k tt-note">
-                    {[tt.dupes ? `달력에 이미 있는 일정 ${tt.dupes}개는 넣지 않아요.` : '', tt.photos ? `대화에 올린 사진 ${tt.photos}장은 아직 옮기지 못해요.` : ''].filter(Boolean).join(' ')}
-                  </span>
-                </div>
-              )}
-              {tt.labels.map((l) => (
-                <div className="row tt-label" key={l.id}>
-                  <span className="tt-label-text">
-                    <span className="tt-swatch" style={{ background: l.color }} aria-hidden="true" />
-                    {l.name ? `${l.name} · ` : ''}
-                    {l.samples.join(', ')} <span className="tt-count">{l.count}개</span>
-                  </span>
-                  <Segmented<TtWho>
-                    label="누구 일정인지"
-                    value={ttOwners[l.id] ?? 'both'}
-                    onChange={(v) => setTtOwners((o) => ({ ...o, [l.id]: v }))}
-                    options={[
-                      { value: 'both', label: '함께' },
-                      { value: 'me', label: me?.name?.trim() || '나' },
-                      { value: 'partner', label: partner?.name?.trim() || '짝', disabled: !partner },
-                    ]}
-                  />
-                </div>
-              ))}
-              <button type="button" className="row blue" disabled={importing} onClick={runTimeTreeImport}>
-                {importing ? '가져오는 중…' : '가져오기'}
-              </button>
-            </>
-          )}
-          {bundle && (
-            <>
-              <div className="row">
-                <span className="k">
-                  일정 {bundle.events.length}개 · 댓글 {bundle.comments.length}개
-                </span>
-              </div>
-              <label className="row">
-                <span className="k">넣을 카테고리</span>
-                <select className="repeat-select" aria-label="넣을 카테고리" value={importCat} onChange={(e) => setImportCat(e.target.value)}>
-                  {eventCats.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button type="button" className="row blue" disabled={importing} onClick={runImport}>
-                {importing ? '가져오는 중…' : '가져오기'}
-              </button>
-            </>
-          )}
-        </div>
-        <p className="group-foot">PC에서 timetree-exporter로 뽑은 .ics 파일을 고르면 지난 일정과 댓글을 한 번에 옮겨요. 타임트리 원본(.json)을 고르면 색 라벨은 함께·{me?.name?.trim() || '나'}·{partner?.name?.trim() || '짝'} 카테고리로, 운동·출근처럼 달력에 있는 카테고리 이름에 맞는 일정은 그 카테고리로, 내 출근은 날짜 밑줄로, 생일과 결혼기념일은 기념일로 옮겨요. 같은 파일을 다시 고르면 겹쳐 들어가지 않고, 전에 넣은 일정이 지금 고른 대로 고쳐져요(직접 고친 일정은 그대로 둬요).</p>
 
         {isDemo && (
           <>
