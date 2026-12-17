@@ -212,7 +212,10 @@ function PostCard({ post, highlight, onEdit, onOpen }: { post: DiaryPost; highli
         <ul className="post-comments">
           {shown.map((c) => (
             <li key={c.id}>
-              <b>{nameFor(c.authorId)}</b> {c.body}
+              <Avatar mine={c.authorId === me?.userId} name={nameFor(c.authorId)} />
+              <span className="c-text">
+                <b>{nameFor(c.authorId)}</b> {c.body}
+              </span>
             </li>
           ))}
         </ul>

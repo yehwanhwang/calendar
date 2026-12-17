@@ -186,8 +186,10 @@ private fun PostCard(post: DiaryPost, s: Snapshot, full: Boolean, onPhoto: (Int)
             )
             if (post.body.isNotBlank()) NameLine(author, post.body)
             val shown = if (full) post.comments else post.comments.takeLast(2)
+            // 댓글은 본문과 띄우고 작은 프사를 앞에 붙여 본문과 이어 보이지 않게
+            if (post.comments.isNotEmpty()) Spacer(Modifier.height(4.dp))
             if (!full && post.comments.size > 2) Text(
-                "댓글 ${post.comments.size}개 모두 보기", style = T.body, color = p.muted,
+                "댓글 ${post.comments.size}개 모두 보기", style = T.sans(13.5.sp), color = p.muted,
                 modifier = Modifier.clickable { Nav.push(Screen.DiaryPost(post.id)) },
             )
             for (c in shown) {
@@ -195,13 +197,20 @@ private fun PostCard(post: DiaryPost, s: Snapshot, full: Boolean, onPhoto: (Int)
                     Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
                         Avatar(s.nameOf(c.authorId), filled = c.authorId == s.userId, size = 26.dp, photo = s.avatarOf(c.authorId))
                         Column(Modifier.weight(1f)) {
-                            NameLine(s.nameOf(c.authorId), c.body)
+                            NameLine(s.nameOf(c.authorId), c.body, small = true)
                             Text(Dates.ago(c.createdAt), style = T.sans(11.sp), color = p.muted)
                         }
                         if (c.authorId == s.userId) Text("지우기", style = T.sans(12.sp, FontWeight.Bold), color = p.red, modifier = Modifier.clickable { Repo.deleteDiaryComment(post.id, c.id) }.padding(4.dp))
                     }
-                } else NameLine(s.nameOf(c.authorId), c.body, maxLines = 1)
+                } else Row(
+                    verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    modifier = Modifier.fillMaxWidth().clickable { Nav.push(Screen.DiaryPost(post.id)) }.padding(vertical = 2.dp),
+                ) {
+                    Box(Modifier.padding(top = 1.dp)) { Avatar(s.nameOf(c.authorId), filled = c.authorId == s.userId, size = 20.dp, photo = s.avatarOf(c.authorId)) }
+                    Box(Modifier.weight(1f)) { NameLine(s.nameOf(c.authorId), c.body, maxLines = 2, small = true) }
+                }
             }
+            if (post.comments.isNotEmpty()) Spacer(Modifier.height(2.dp))
             Text(Dates.ago(post.createdAt), style = T.sans(12.sp), color = p.muted)
         }
     }
@@ -218,14 +227,14 @@ private fun PostCard(post: DiaryPost, s: Snapshot, full: Boolean, onPhoto: (Int)
 }
 
 @Composable
-private fun NameLine(name: String, body: String, maxLines: Int = Int.MAX_VALUE) {
+private fun NameLine(name: String, body: String, maxLines: Int = Int.MAX_VALUE, small: Boolean = false) {
     Text(
         buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(name) }
             append("  ")
             append(body)
         },
-        style = T.sans(14.5.sp).copy(lineHeight = 21.sp), maxLines = maxLines,
+        style = if (small) T.sans(13.5.sp).copy(lineHeight = 19.sp) else T.sans(14.5.sp).copy(lineHeight = 21.sp), maxLines = maxLines,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
     )
 }
