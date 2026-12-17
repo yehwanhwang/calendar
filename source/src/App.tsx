@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { StoreProvider, back, canGoBack, go, takePendingDate, useRoute, useStore } from './store';
 import { CalendarView, openDaySheet, type CalCursor } from './components/CalendarView';
 import { EventRoom } from './components/EventRoom';
@@ -10,12 +10,14 @@ import { SearchView } from './components/SearchView';
 import { InviteView } from './components/InviteView';
 import { SettingsView } from './components/SettingsView';
 import { JoinView, LoginView } from './components/AuthViews';
-import { Icon, type IconName } from './components/ui';
+import { Avatar, Icon, type IconName } from './components/ui';
 import { parts, todayKST } from './lib/dates';
 import { enablePush, registerServiceWorker } from './lib/push';
 import { APK_URL, isNativeApp, minimizeApp, needsAppUpdate, onBackButton, onNotificationTap } from './lib/native';
 import { closeTop, useBackClose } from './lib/backstack';
 import { isDemo } from './lib/config';
+import { useWide } from './lib/wide';
+import { BRAND_NAME } from './lib/brand';
 import { isAndroid, leaveInApp, openWays, stayInApp, waysOut } from './lib/device';
 
 export default function App() {
@@ -127,15 +129,17 @@ function Shell() {
     if (ready && isNativeApp()) void enablePush(repo).catch(() => undefined);
   }, [ready, repo]);
 
+  const wide = useWide();
   let body: JSX.Element;
+  const inRoutes = !inApp && phase !== 'loading' && phase !== 'signed-out' && phase !== 'joining';
   if (inApp) body = <InAppNotice onStay={() => setInApp(false)} />;
   else if (phase === 'loading') body = <div className="loading">불러오는 중…</div>;
   else if (phase === 'signed-out') body = <LoginView />;
   else if (phase === 'joining') body = <JoinView />;
-  else body = <Routes route={route} cursor={cursor} setCursor={setCursor} />;
+  else body = <Routes route={route} cursor={cursor} setCursor={setCursor} wide={wide} />;
 
   return (
-    <div className="app">
+    <div className={`app ${wide && inRoutes ? 'is-wide' : ''}`}>
       {body}
       {ask && (
         <div className="dialog-backdrop" onClick={() => ask.resolve(false)}>
@@ -170,7 +174,7 @@ const TABS: Array<{ id: Tab; path: string; label: string; icon: IconName }> = [
   { id: 'memo', path: '/memo', label: '메모', icon: 'note' },
 ];
 
-function Routes({ route, cursor, setCursor }: { route: ReturnType<typeof useRoute>; cursor: CalCursor; setCursor: (c: CalCursor) => void }) {
+function Routes({ route, cursor, setCursor, wide }: { route: ReturnType<typeof useRoute>; cursor: CalCursor; setCursor: (c: CalCursor) => void; wide: boolean }) {
   const { unread } = useStore();
   const [first, second] = route.parts;
 
@@ -191,6 +195,8 @@ function Routes({ route, cursor, setCursor }: { route: ReturnType<typeof useRout
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [route.path]);
+
+  if (wide) return <WideRoutes route={route} cursor={cursor} setCursor={setCursor} />;
 
   if (first === 'event' && second) return <EventRoom id={second} date={route.query.get('d')} />;
   if (first === 'edit' && second) return <EventEditor key={`edit-${second}`} id={second} query={route.query} />;
@@ -222,5 +228,82 @@ function Routes({ route, cursor, setCursor }: { route: ReturnType<typeof useRout
         ))}
       </nav>
     </>
+  );
+}
+
+/**
+ * 넓은 화면(컴퓨터 브라우저): 왼쪽 메뉴 + 가운데.
+ * 일정 탭은 큰 달력 + 오른쪽 패널(그날 목록 → 일정 방·편집), 나머지 탭은 가운데 넓은 칸.
+ */
+function WideRoutes({ route, cursor, setCursor }: { route: ReturnType<typeof useRoute>; cursor: CalCursor; setCursor: (c: CalCursor) => void }) {
+  const [first, second] = route.parts;
+  const roomOpen = first === 'event' && Boolean(second);
+  // Esc 로 오른쪽 일정 방을 닫고 그날 목록으로 (편집 중에는 쓰던 내용이 날아가지 않게 닫지 않는다)
+  useBackClose(roomOpen, () => back('/'));
+
+  let panel: ReactNode = null;
+  let page: ReactNode = null;
+  if (first === 'event' && second) panel = <EventRoom key={second} id={second} date={route.query.get('d')} />;
+  else if (first === 'edit' && second) panel = <EventEditor key={`edit-${second}`} id={second} query={route.query} />;
+  else if (first === 'new') panel = <EventEditor key={`new-${route.query.toString()}`} query={route.query} />;
+  else if (first === 'search') page = <SearchView />;
+  else if (first === 'settings') page = <SettingsView />;
+  else if (first === 'invite') page = <InviteView />;
+  else if (first === 'diary' || first === 'album') page = <DiaryView openId={route.query.get('open')} />;
+  else if (first === 'activity') page = <ActivityView />;
+  else if (first === 'memo') page = <MemoView openId={route.query.get('open')} />;
+
+  const active = page === null ? '/' : first === 'album' ? '/diary' : `/${first}`;
+  return (
+    <div className="wide">
+      <WideNav active={active} onNew={() => go(`/new?date=${cursor.selected}`)} />
+      {page === null ? <CalendarView cursor={cursor} setCursor={setCursor} wide panel={panel} /> : <main className="wide-page">{page}</main>}
+    </div>
+  );
+}
+
+const SIDE_LINKS: Array<{ path: string; label: string; icon: IconName }> = [
+  { path: '/search', label: '검색', icon: 'search' },
+  { path: '/settings', label: '설정', icon: 'gear' },
+];
+
+/** 넓은 화면 왼쪽 메뉴: 서비스 이름 · 새 일정 · 탭 네 개 · 아래에 검색·설정·두 사람 */
+function WideNav({ active, onNew }: { active: string; onNew: () => void }) {
+  const { unread, me, partner } = useStore();
+  const item = (path: string, label: string, icon: IconName, badge = 0): ReactNode => {
+    const on = active === path;
+    return (
+      <button key={path} type="button" className={`side-item ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} title={label} onClick={() => go(path, true)}>
+        <span className="tab-icon">
+          <Icon name={icon} size={22} weight={on ? 2 : 1.7} />
+          {badge > 0 && (
+            <span className="badge-num" aria-label={`새 알림 ${badge}개`}>
+              {badge > 99 ? '99+' : badge}
+            </span>
+          )}
+        </span>
+        <span className="side-label">{label}</span>
+      </button>
+    );
+  };
+  const names = [me?.name, partner?.name].filter(Boolean).join(' · ');
+  return (
+    <nav className="side" aria-label="메뉴">
+      <div className="side-brand">{BRAND_NAME}</div>
+      <button type="button" className="side-new" title="새 일정" onClick={onNew}>
+        <Icon name="plus" size={18} weight={2.2} />
+        <span className="side-label">새 일정</span>
+      </button>
+      {TABS.map((t) => item(t.path, t.label, t.icon, t.id === 'activity' ? unread : 0))}
+      <span className="side-space" />
+      {SIDE_LINKS.map((l) => item(l.path, l.label, l.icon))}
+      {names && (
+        <div className="side-who" title={names}>
+          {me && <Avatar mine name={me.name} />}
+          {partner && <Avatar mine={false} name={partner.name} />}
+          <span className="side-label">{names}</span>
+        </div>
+      )}
+    </nav>
   );
 }

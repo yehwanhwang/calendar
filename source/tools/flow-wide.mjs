@@ -1,0 +1,26 @@
+// 넓은 화면(컴퓨터 브라우저 1440px) 흐름: 빈 날 고르기 · 두 번 눌러 새 일정 · 오른쪽 패널 일정 방 · Esc 닫기
+import { open } from './common.mjs';
+const { page, base, wait, errors, close, clickText, text } = await open({ root: process.argv[2] || 'dist', port: 4320 });
+await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+const hash = () => page.evaluate(() => location.hash);
+const ok = (c, m) => console.log(c ? 'PASS' : 'FAIL', m);
+await page.goto(base + '#/', { waitUntil: 'networkidle0' }); await page.evaluate(() => localStorage.clear()); await page.reload({ waitUntil: 'networkidle0' }); await wait(600);
+await page.click('[data-date="2026-12-24"]'); await wait();
+ok((await hash()) === '#/' || (await hash()) === '', '빈 날 한 번 누르면 고르기만 ' + await hash());
+ok((await page.$eval('.dp-head h2', (e) => e.textContent)).includes('24일'), '오른쪽에 그날');
+await page.click('[data-date="2026-12-24"]', { clickCount: 2 }); await wait();
+ok((await hash()).startsWith('#/new?date=2026-12-24'), '두 번 누르면 새 일정 ' + await hash());
+await page.type('.title-input', '테스트 저녁'); await clickText('.ed-bar button', '저장'); await wait(600);
+ok((await hash()) === '#/' || (await hash()) === '', '저장 후 달력 ' + await hash());
+ok((await page.$eval('.wide-panel', (e) => e.textContent)).includes('테스트 저녁'), '패널에 새 일정');
+await clickText('.ev-row', '테스트 저녁'); await wait();
+ok((await hash()).startsWith('#/event/'), '일정 방 열림');
+ok(await page.$('.month-grid') !== null, '달력은 그대로');
+await page.click('[data-date="2026-12-18"]'); await wait();
+ok((await hash()) === '#/', '다른 날 누르면 그날 목록 ' + await hash());
+await clickText('.ev-row', '팀 회식'); await wait();
+await page.keyboard.press('Escape'); await wait();
+ok((await hash()) === '#/', 'Esc 로 일정 방 닫기 ' + await hash());
+await page.click('.side-item[title="메모"]'); await wait();
+ok((await hash()) === '#/memo', '메모 탭');
+console.log('errors', errors); await close();

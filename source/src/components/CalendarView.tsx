@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type TouchEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type TouchEvent } from 'react';
 import { useBackClose } from '../lib/backstack';
 import { go, useStore } from '../store';
 import { expandAll, onDay } from '../lib/recurrence';
@@ -31,8 +31,25 @@ export function openDaySheet() {
 }
 const BAR_TOP = 31;
 const BAR_H = 17;
+// 넓은 화면: 칸이 커서 막대도 크게, 숫자는 왼쪽 위
+const WIDE_BAR_TOP = 36;
+const WIDE_BAR_H = 22;
 
-export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCursor: (c: CalCursor) => void }) {
+/** 지금 주소가 달력('/')인지 (넓은 화면에서 오른쪽에 일정 방이 열려 있으면 아니다) */
+const onCalendarRoute = () => (window.location.hash.replace(/^#/, '').split('?')[0] || '/') === '/';
+
+export function CalendarView({
+  cursor,
+  setCursor,
+  wide = false,
+  panel,
+}: {
+  cursor: CalCursor;
+  setCursor: (c: CalCursor) => void;
+  /** 넓은 화면: 아래 시트 대신 오른쪽 패널(그날 목록, 또는 panel 로 받은 일정 방·편집) */
+  wide?: boolean;
+  panel?: ReactNode;
+}) {
   const { events, holidays, ensureHolidays, catOf, hidden, todoCategory, canWriteTodo, me, partner } = useStore();
   const [showCats, setShowCats] = useState(false);
   const [showAnns, setShowAnns] = useState(false);
@@ -41,7 +58,7 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
     sheetWasOpen = v;
     setOpenState(v);
   };
-  useBackClose(open, () => setOpen(false));
+  useBackClose(open && !wide, () => setOpen(false));
   useEffect(() => {
     openListeners.add(setOpenState);
     return () => void openListeners.delete(setOpenState);
@@ -74,7 +91,9 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
     ro.observe(el);
     return () => ro.disconnect();
   }, [weeks]);
-  const lanes = weekH ? Math.max(0, Math.min(6, Math.floor((weekH - BAR_TOP - 13) / BAR_H))) : 2;
+  const barTop = wide ? WIDE_BAR_TOP : BAR_TOP;
+  const barH = wide ? WIDE_BAR_H : BAR_H;
+  const lanes = weekH ? Math.max(0, Math.min(wide ? 8 : 6, Math.floor((weekH - barTop - (wide ? 6 : 13)) / barH))) : 2;
 
   useEffect(() => {
     ensureHolidays([cursor.y]);
@@ -114,6 +133,12 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
   const anniversaries = useMemo(() => upcomingDays(visible, today, 366).slice(0, 5), [visible, today]);
 
   const select = (date: string) => {
+    // 넓은 화면: 누르면 고르기만 하고 오른쪽에 그날 목록 (빈 날도). 일정 방이 열려 있었으면 그날 목록으로
+    if (wide) {
+      if (date !== cursor.selected) setCursor({ y: cursor.y, m: cursor.m, selected: date });
+      if (!onCalendarRoute()) go('/');
+      return;
+    }
     // 일정도 할 일도 없는 빈 날은 바로 그 날짜로 일정 만들기 (돌아오면 그 날이 골라져 있게)
     const empty = !byDate.has(date) && (todoByDate.get(date) ?? []).every((e) => e.checklist.length === 0);
     if (empty) {
@@ -166,26 +191,35 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
   const isThisYear = cursor.y === parts(today).y;
 
   return (
-    <div className={`screen calendar ${open ? 'sheet-open' : ''}`}>
+    <div className={wide ? 'cal-wide' : 'cal-narrow'}>
+    <div className={`screen calendar ${wide ? 'wide' : open ? 'sheet-open' : ''}`}>
       <header className="cal-head">
         <h1 className="month">{isThisYear ? `${cursor.m}월` : `${cursor.y}년 ${cursor.m}월`}</h1>
         <div className="month-arrows">
           <IconBtn icon="left" label="이전 달" onClick={() => move(-1)} />
           <IconBtn icon="right" label="다음 달" onClick={() => move(1)} />
         </div>
-        <div className="cal-actions">
-          <button type="button" className="icon-btn today-btn" aria-label="오늘로" title="오늘" onClick={goToday}>
-            <span>{parts(today).d}</span>
+        {wide && (
+          <button type="button" className="today-pill" onClick={goToday}>
+            오늘
           </button>
+        )}
+        {wide && anniversaries.length > 0 && <AnniversaryTicker items={anniversaries} onOpen={() => setShowAnns(true)} />}
+        <div className="cal-actions">
+          {!wide && (
+            <button type="button" className="icon-btn today-btn" aria-label="오늘로" title="오늘" onClick={goToday}>
+              <span>{parts(today).d}</span>
+            </button>
+          )}
           <IconBtn icon="layers" label="카테고리" onClick={() => setShowCats(true)} />
-          <IconBtn icon="search" label="검색" onClick={() => go('/search')} />
-          <SettingsButton />
+          {!wide && <IconBtn icon="search" label="검색" onClick={() => go('/search')} />}
+          {!wide && <SettingsButton />}
         </div>
       </header>
 
       {isDemo && <p className="demo-note">미리보기예요. 예시 데이터라 고친 내용은 이 기기에만 남아요.</p>}
 
-      {anniversaries.length > 0 && <AnniversaryTicker items={anniversaries} onOpen={() => setShowAnns(true)} />}
+      {!wide && anniversaries.length > 0 && <AnniversaryTicker items={anniversaries} onOpen={() => setShowAnns(true)} />}
 
       <div className="weekdays" aria-hidden="true">
         {WEEKDAYS.map((w, i) => (
@@ -237,10 +271,12 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
                     aria-pressed={date === cursor.selected}
                     aria-label={label}
                     onClick={() => select(date)}
+                    onDoubleClick={wide ? () => go(`/new?date=${date}`) : undefined}
                   >
                     <span className="num">
                       <span className="n">{parts(date).d}</span>
                     </span>
+                    {wide && dayHol && <span className="hol-name">{dayHol.join(' · ')}</span>}
                     {lanes > 0 && stickers.length > 0 && (
                       <span className={`day-sticker n${stickers.length}`} aria-hidden="true">
                         {stickers.map((e, i) => (
@@ -272,15 +308,21 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
                 <div className="bars" aria-hidden="true">
                   {bars.map((b) => {
                     const cat = catOf(b.occ.event);
-                    const l = b.contLeft ? 0 : 2;
-                    const r = b.contRight ? 0 : 2;
+                    const gap = wide ? 4 : 2;
+                    const l = b.contLeft ? 0 : gap;
+                    const r = b.contRight ? 0 : gap;
+                    // 넓은 화면: 하루짜리 시간 일정은 막대 대신 점 + 시각 (구글·애플 캘린더처럼)
+                    const ev = b.occ.event;
+                    const timed = wide && ev.startTime && b.occ.date === b.occ.endDate;
                     return (
                       <span
                         key={b.occ.key}
-                        className={`bar c-${cat.color} ${b.contLeft ? 'cont-left' : ''} ${b.contRight ? 'cont-right' : ''}`}
-                        style={{ left: `calc(${(b.col * 100) / 7}% + ${l}px)`, width: `calc(${(b.span * 100) / 7}% - ${l + r}px)`, top: BAR_TOP + b.lane * BAR_H }}
+                        className={`bar c-${cat.color} ${timed ? 'timed' : ''} ${b.contLeft ? 'cont-left' : ''} ${b.contRight ? 'cont-right' : ''}`}
+                        style={{ left: `calc(${(b.col * 100) / 7}% + ${l}px)`, width: `calc(${(b.span * 100) / 7}% - ${l + r}px)`, top: barTop + b.lane * barH }}
                       >
-                        {b.occ.event.title}
+                        {timed && <i className="bar-dot" />}
+                        {timed && <small>{formatTime(ev.startTime)}</small>}
+                        {ev.title}
                       </span>
                     );
                   })}
@@ -291,6 +333,7 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
         })}
       </div>
 
+      {!wide && (
       <DaySheet
         open={open}
         setOpen={setOpen}
@@ -302,9 +345,76 @@ export function CalendarView({ cursor, setCursor }: { cursor: CalCursor; setCurs
         todos={selectedTodos}
         showTodoCard={showTodoCard}
       />
+      )}
 
       {showCats && <CategoryFilterSheet onClose={() => setShowCats(false)} />}
       {showAnns && <AnniversaryListSheet events={visible} today={today} onClose={() => setShowAnns(false)} />}
+    </div>
+    {wide && (
+      <aside className="wide-panel" aria-label={panel ? '일정' : `${formatDay(cursor.selected)} 일정`}>
+        <div className="wide-panel-in">
+          {panel ?? (
+            <DayPanel
+              date={cursor.selected}
+              withYear={cursor.selected.slice(0, 4) !== today.slice(0, 4)}
+              hol={holidays[cursor.selected]}
+              mark={markLabel(cursor.selected)}
+              occs={dayOccs}
+              todos={selectedTodos}
+              showTodoCard={showTodoCard}
+            />
+          )}
+        </div>
+      </aside>
+    )}
+    </div>
+  );
+}
+
+/** 넓은 화면 오른쪽: 고른 날의 일정·할 일 (폰의 펼친 그날 시트와 같은 내용) */
+function DayPanel({
+  date,
+  withYear,
+  hol,
+  mark,
+  occs,
+  todos,
+  showTodoCard,
+}: {
+  date: string;
+  withYear: boolean;
+  hol?: string[];
+  mark?: string;
+  occs: Occurrence[];
+  todos: CalEvent[];
+  showTodoCard: boolean;
+}) {
+  const items = todos.flatMap((e) => e.checklist);
+  const sub = [hol?.join(' · '), mark, occs.length ? `일정 ${occs.length}개` : '', items.length ? `할 일 ${items.filter((x) => x.done).length}/${items.length}` : '']
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <div className="day-panel">
+      <header className="dp-head">
+        <h2>{formatDay(date, withYear)}</h2>
+        {sub && <p>{sub}</p>}
+      </header>
+      <div className="dp-body">
+        {showTodoCard && <TodoCard date={date} lists={todos} />}
+        {occs.length === 0 ? (
+          !showTodoCard && <p className="empty-day">일정 없음</p>
+        ) : (
+          <ul className="rows">
+            {occs.map((o) => (
+              <EventRow key={o.key} o={o} day={date} />
+            ))}
+          </ul>
+        )}
+      </div>
+      <button type="button" className="dp-add" onClick={() => go(`/new?date=${date}`)}>
+        <Icon name="plus" size={18} weight={2} />
+        이 날에 일정 추가
+      </button>
     </div>
   );
 }

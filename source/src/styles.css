@@ -4275,3 +4275,509 @@ a.row:active,
 .trash-acts button:disabled {
   opacity: 0.4;
 }
+
+/* ==== 넓은 화면(컴퓨터 브라우저, 2026-12-18 사용자 "웹이 모바일 화면일 필요 없어") ====
+   900px 이상: 왼쪽 메뉴 + 가운데 큰 달력 + 오른쪽 패널(그날 목록 → 일정 방·편집). 그보다 좁으면 폰 화면 그대로.
+   900~1279px 은 왼쪽 메뉴를 아이콘 줄로 줄인다. */
+.app.is-wide {
+  max-width: none;
+}
+
+.wide {
+  --side-w: 224px;
+  --panel-w: 380px;
+  display: grid;
+  grid-template-columns: var(--side-w) minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+@media (min-width: 1600px) {
+  .wide {
+    --panel-w: 420px;
+  }
+}
+
+/* -- 왼쪽 메뉴 -- */
+.side {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 18px 12px 16px;
+  box-shadow: inset -0.5px 0 0 var(--sep);
+  z-index: 12;
+}
+
+.side-brand {
+  padding: 6px 12px 20px;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.side-new {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 44px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--tint-fill);
+  color: var(--tint-ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.side-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--label2);
+  font-size: 15px;
+  text-align: left;
+}
+
+.side-item .tab-icon {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.side-item .tab-icon .badge-num {
+  top: -6px;
+  left: calc(100% - 8px);
+  min-width: 17px;
+  height: 17px;
+  line-height: 17px;
+  font-size: 10.5px;
+}
+
+.side-item.on {
+  background: var(--fill);
+  color: var(--label);
+  font-weight: 600;
+}
+
+.side-space {
+  flex: 1;
+}
+
+.side-who {
+  display: flex;
+  align-items: center;
+  padding: 12px 12px 0;
+  font-size: 13px;
+  color: var(--label2);
+}
+
+.side-who .avatar {
+  width: 26px;
+  height: 26px;
+  font-size: 11.5px;
+  background: var(--bg);
+}
+
+.side-who .avatar.mine {
+  background: var(--label);
+}
+
+.side-who .avatar + .avatar {
+  margin-left: -8px;
+}
+
+.side-who .side-label {
+  margin-left: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (hover: hover) {
+  .side-item:hover:not(.on) {
+    background: color-mix(in srgb, var(--fill) 60%, transparent);
+    color: var(--label);
+  }
+}
+
+@media (max-width: 1279px) {
+  .wide {
+    --side-w: 76px;
+    --panel-w: 340px;
+  }
+  .side {
+    align-items: center;
+    padding: 16px 10px;
+  }
+  .side-brand,
+  .side-label {
+    display: none !important;
+  }
+  .side-new,
+  .side-item {
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    justify-content: center;
+  }
+  .side-new {
+    margin: 4px 0 14px;
+  }
+  .side-who {
+    padding: 12px 0 0;
+  }
+}
+
+/* -- 일정 탭: 달력 + 오른쪽 패널 -- */
+.cal-wide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--panel-w);
+  height: 100dvh;
+}
+
+.screen.calendar.wide {
+  height: 100dvh;
+  padding: 0 0 0 8px;
+}
+
+.screen.calendar.wide .cal-head {
+  min-height: 68px;
+  gap: 4px;
+  padding: 6px 12px 6px 16px;
+}
+
+.screen.calendar.wide .cal-head .month {
+  font-size: 28px;
+  margin-right: 6px;
+}
+
+.screen.calendar.wide .cal-head .month-arrows {
+  display: flex;
+  margin-left: 0;
+}
+
+.today-pill {
+  height: 32px;
+  margin-left: 6px;
+  padding: 0 14px;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 1px var(--sep);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.screen.calendar.wide .cal-head .ticker {
+  flex: 0 1 380px;
+  height: 36px;
+  margin: 0 0 0 auto;
+}
+
+.screen.calendar.wide .cal-head .ticker .ticker-window,
+.screen.calendar.wide .cal-head .ticker .tw,
+.screen.calendar.wide .cal-head .ticker .tw > span {
+  height: 36px;
+  line-height: 36px;
+}
+
+.screen.calendar.wide .cal-head .ticker + .cal-actions {
+  margin-left: 8px;
+}
+
+.screen.calendar.wide .demo-note {
+  margin: 0 16px 8px;
+}
+
+.screen.calendar.wide .weekdays {
+  padding: 0 0 8px;
+  text-align: left;
+  font-size: 12px;
+}
+
+.screen.calendar.wide .weekdays span {
+  padding-left: 12px;
+}
+
+.screen.calendar.wide .day {
+  align-items: flex-start;
+  padding: 6px 0 0 6px;
+  box-shadow: inset -0.5px 0 0 color-mix(in srgb, var(--sep) 55%, transparent);
+}
+
+.screen.calendar.wide .day:nth-child(7) {
+  box-shadow: none;
+}
+
+.screen.calendar.wide .day .num {
+  width: 28px;
+  height: 28px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* 고른 날은 칸 전체를 옅게 (오늘 동그라미는 그대로) */
+.screen.calendar.wide .day.selected {
+  background: color-mix(in srgb, var(--fill) 55%, transparent);
+}
+
+.screen.calendar.wide .day.selected:not(.today) .num {
+  background: none;
+  font-weight: 700;
+}
+
+.screen.calendar.wide .day.red.selected:not(.today) .num {
+  color: var(--holiday);
+}
+
+@media (hover: hover) {
+  .screen.calendar.wide .day:hover:not(.selected):not(.blank) {
+    background: color-mix(in srgb, var(--fill) 30%, transparent);
+  }
+}
+
+.screen.calendar.wide .day:active:not(.selected):not(.today) .num {
+  background: none;
+}
+
+.hol-name {
+  position: absolute;
+  top: 12px;
+  left: 40px;
+  right: 26px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--holiday);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.screen.calendar.wide .day .todo-badge {
+  top: 13px;
+  right: 8px;
+  left: auto;
+}
+
+.screen.calendar.wide .day .day-sticker {
+  left: 10px;
+  right: auto;
+  bottom: 5px;
+  justify-content: flex-start;
+  font-size: 18px;
+}
+
+.screen.calendar.wide .day-more {
+  bottom: 5px;
+  left: 12px;
+  right: auto;
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.screen.calendar.wide .day.has-sticker .day-more {
+  left: auto;
+  right: 8px;
+}
+
+.screen.calendar.wide .bar {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+}
+
+/* 하루짜리 시간 일정: 점 + 시각 + 제목 (바탕 없이) */
+.screen.calendar.wide .bar.timed {
+  padding: 0 4px;
+  background: none;
+  color: var(--label);
+}
+
+.bar.timed .bar-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--c);
+  vertical-align: 1px;
+}
+
+.bar.timed small {
+  margin-right: 5px;
+  font-size: 11px;
+  color: var(--label2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* -- 오른쪽 패널: 안에서 넘긴다. transform 으로 안의 fixed(편집 아래 버튼·시트)가 패널 안에 머문다 -- */
+.wide-panel {
+  position: relative;
+  height: 100dvh;
+  overflow: hidden;
+  transform: translateZ(0);
+  box-shadow: inset 0.5px 0 0 var(--sep);
+  background: var(--bg);
+}
+
+.wide-panel-in {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.wide-panel .screen {
+  min-height: 100%;
+}
+
+.wide-panel .screen.detail {
+  height: 100%;
+}
+
+.day-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.dp-head {
+  padding: 22px 20px 10px;
+}
+
+.dp-head h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.dp-head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--label2);
+}
+
+.dp-body {
+  flex: 1;
+  padding: 0 16px;
+}
+
+.dp-body .ev-row {
+  padding-left: 4px;
+  padding-right: 4px;
+  border-radius: 8px;
+}
+
+@media (hover: hover) {
+  .dp-body .ev-row:hover {
+    background: color-mix(in srgb, var(--fill) 55%, transparent);
+  }
+}
+
+.dp-add {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 46px;
+  margin: 12px 16px 16px;
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--sep), 0 -12px 12px var(--bg);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+/* 패널 안 화면은 폰 아래 탭이 없으니 아래 여백만 */
+.wide-panel .screen:not(.detail):not(.editor) {
+  padding-bottom: 24px;
+}
+
+/* -- 나머지 탭: 가운데 넓은 칸 -- */
+.wide-page {
+  min-width: 0;
+  min-height: 100dvh;
+}
+
+.wide-page:has(> .screen.grouped) {
+  background: var(--grouped);
+}
+
+.wide-page > .screen {
+  max-width: 720px;
+  margin: 0 auto;
+  padding-bottom: 48px;
+}
+
+.wide-page > .screen.diary {
+  max-width: 560px;
+}
+
+/* 설정은 왼쪽 메뉴에 있으니 탭 위 톱니는 숨김 */
+.wide-page .nav .icon-btn[aria-label='설정'] {
+  visibility: hidden;
+}
+
+/* 아래에서 올라오는 창은 넓은 화면에서 가운데 창으로 */
+.app.is-wide .sheet-backdrop {
+  align-items: center;
+  padding: 24px;
+}
+
+.app.is-wide .sheet {
+  max-height: 86dvh;
+  border-radius: 14px;
+  padding-bottom: 16px;
+}
+
+.app.is-wide .sheet .nav {
+  border-radius: 14px 14px 0 0;
+}
+
+.app.is-wide .toast {
+  bottom: 28px;
+}
+
+.wide-page .nav {
+  background: var(--bg);
+}
+
+.wide-page:has(> .screen.grouped) .nav {
+  background: var(--grouped);
+}
+
+/* 설정은 왼쪽 메뉴에서 바로 여는 곳이라 '뒤로'가 필요 없다 */
+.wide-page > .screen.settings > .nav .back {
+  visibility: hidden;
+}
+
+/* 공휴일 이름: 할 일 숫자가 없으면 오른쪽 끝까지 */
+.screen.calendar.wide .day:not(:has(.todo-badge)) .hol-name {
+  right: 8px;
+}
+
+.today-pill {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* 칸이 좁으면(창 1279px 이하) 시각은 빼고 점 + 제목만 */
+@media (max-width: 1279px) {
+  .screen.calendar.wide .bar.timed small {
+    display: none;
+  }
+}
