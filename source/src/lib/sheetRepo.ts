@@ -547,6 +547,11 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     if (isNativeApp()) await kakaoLogout();
     dropSession();
   },
+  async saveName(name: string) {
+    const d = await rpc<{ member: Member; couple: MeInfo['couple'] }>('saveName', { name });
+    noteMe({ ...(meInfo ?? { vapidPublicKey: null }), member: d.member, couple: d.couple ?? meInfo?.couple ?? null });
+    await pull().catch(() => {});
+  },
   async savePrefs(prefs: MemberPrefs) {
     const id = me();
     const m = id && cache?.members[id];

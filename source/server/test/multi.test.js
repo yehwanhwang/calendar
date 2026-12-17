@@ -4,6 +4,8 @@ import crypto from 'node:crypto';
 import { memoryService } from '../memory-service.js';
 
 const SITE = 'https://calendar.example/';
+/** 카카오 이름이 성까지 붙은 사람들 */
+const NICKS = { 7: '황예환', 8: '남궁민수', 9: '곰돌이' };
 const DAY = 86400000;
 
 function setup() {
@@ -14,7 +16,7 @@ function setup() {
     if (req.url === 'https://kauth.kakao.com/oauth/token') return { code: 200, text: JSON.stringify({ access_token: `at-${req.payload.code}` }) };
     if (req.url === 'https://kapi.kakao.com/v2/user/me') {
       const n = req.headers.Authorization.replace(/^Bearer (at|app)-u/, '');
-      return { code: 200, text: JSON.stringify({ id: 1000 + Number(n), kakao_account: { profile: { nickname: `사용자${n}` } } }) };
+      return { code: 200, text: JSON.stringify({ id: 1000 + Number(n), kakao_account: { profile: { nickname: NICKS[n] ?? `사용자${n}` } } }) };
     }
     if (req.url === 'https://kapi.kakao.com/v1/user/access_token_info') {
       const t = req.headers.Authorization.replace('Bearer ', '');
@@ -459,5 +461,67 @@ describe('여러 커플 서버', () => {
     expect((await s.call('saveEvent', a, { event: { ...trip, title: '가족여행 무주!!!' } })).data).toMatchObject({ starred: true, title: '가족여행 무주!!!' });
     expect((await s.call('saveEvent', a, { event: { ...trip, starred: false } })).data.starred).toBe(false);
     expect((await s.call('saveEvent', a, { event: { ...trip, starred: 'yes' } })).data.starred).toBe(false);
+  });
+});
+
+describe('부르는 이름: 성 빼기·애칭', () => {
+  it('카카오 이름으로 들어오면 성을 빼고, 따로 적은 이름·별명은 그대로', async () => {
+    const s = setup();
+    const a = await s.login(7);
+    const made = (await s.call('createCouple', a, { name: '' })).data;
+    expect(made.member.name).toBe('예환');
+    const b = await s.login(8);
+    const joined = (await s.call('joinCouple', b, { code: made.couple.inviteCode, name: '남궁민수' })).data;
+    expect(joined.member.name).toBe('민수');
+    const sync = (await s.call('sync', a)).data;
+    expect(sync.changes.categories.map((c) => c.name).sort()).toEqual(['민수', '예환', '할 일', '함께'].sort());
+
+    const c = await s.login(9);
+    expect((await s.call('createCouple', c)).data.member.name).toBe('곰돌이');
+    const d = await s.login(1);
+    expect((await s.call('createCouple', d, { name: '김하늘' })).data.member.name).toBe('김하늘');
+  });
+
+  it('예전에 성까지 들어온 이름은 me 때 한 번 바꾸고, 그 사람 이름의 카테고리도 따라 바뀐다', async () => {
+    const s = setup();
+    const a = await s.login(7);
+    const b = await s.login(2);
+    const made = (await s.call('createCouple', a, { name: '' })).data;
+    await s.call('joinCouple', b, { code: made.couple.inviteCode, name: '지수' });
+    const id = made.couple.id;
+    // 예전 상태로 되돌린다: 디렉터리와 커플 저장소 모두 '황예환', 카테고리도 '황예환'
+    const cp = s.dirStore.get('couples', id).data;
+    s.dirStore.put('couples', id, { ...cp, members: cp.members.map((m) => (m.role === 'a' ? { userId: m.userId, role: 'a', name: '황예환' } : m)) }, '');
+    const cs = s.couples.get(id).store;
+    const m = cs.get('members', 'k1007').data;
+    cs.put('members', 'k1007', { ...m, name: '황예환' }, '');
+    for (const r of cs.rows('categories')) if (r.data.name === '예환') cs.put('categories', r.id, { ...r.data, name: '황예환' }, '');
+    const rev = (await s.call('sync', b)).data.rev;
+
+    const me = (await s.call('me', b)).data;
+    expect(me.couple.members.map((x) => x.name)).toEqual(['예환', '지수']);
+    const sync = (await s.call('sync', b, { since: rev })).data;
+    expect(sync.changes.members.map((x) => x.name)).toEqual(['예환']);
+    expect(sync.changes.categories.map((x) => x.name)).toEqual(['예환']);
+  });
+
+  it('saveName: 애칭으로 바꾸면 짝 화면·카테고리·알림에 그 이름, 그 뒤로는 줄이지 않는다', async () => {
+    const s = setup();
+    const a = await s.login(7);
+    const b = await s.login(2);
+    const made = (await s.call('createCouple', a, { name: '' })).data;
+    await s.call('joinCouple', b, { code: made.couple.inviteCode, name: '지수' });
+    expect((await s.call('saveName', a, { name: '' })).error).toBe('bad_input:name');
+    const saved = (await s.call('saveName', a, { name: '빵빵이' })).data;
+    expect(saved.member.name).toBe('빵빵이');
+    expect(saved.couple.members.map((x) => x.name)).toEqual(['빵빵이', '지수']);
+    const sync = (await s.call('sync', b)).data;
+    expect(sync.changes.members.find((x) => x.userId === 'k1007').name).toBe('빵빵이');
+    expect(sync.changes.categories.map((x) => x.name)).toContain('빵빵이');
+    expect(sync.changes.categories.map((x) => x.name)).not.toContain('예환');
+
+    // 세 글자 성 같은 애칭도 직접 정했으면 그대로
+    await s.call('saveName', a, { name: '황예환' });
+    expect((await s.call('me', a)).data.member.name).toBe('황예환');
   });
 });

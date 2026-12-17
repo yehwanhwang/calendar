@@ -4,6 +4,7 @@ import { Icon, type IconName } from './ui';
 import { isNativeApp } from '../lib/native';
 import { isAndroid } from '../lib/device';
 import { APP_DOWNLOAD_URL, BRAND_NAME, BRAND_TAGLINE, INVITE_LENGTH, LEGAL_PAGES_LIVE, PRIVACY_URL, TERMS_URL, clearPendingInvite, dayLabel, normalizeInvite, pendingInvite } from '../lib/brand';
+import { givenName } from '../lib/names';
 
 const FEATURES: Array<{ icon: IconName; title: string; sub: string }> = [
   { icon: 'calendar', title: '같이 보는 달력', sub: '두 사람의 일정이 한 달력에 모여요. 바뀌면 바로 알려 줘요.' },
@@ -77,7 +78,8 @@ export function JoinView() {
   // 초대 링크로 왔으면 코드를 채운 채로 '초대 코드로 들어가기'부터
   const [linked] = useState(() => pendingInvite());
   const [step, setStep] = useState<'choose' | 'join'>(linked ? 'join' : 'choose');
-  const [name, setName] = useState(user?.name ?? '');
+  // 카카오 이름이 '황예환'이면 '예환'부터 (서버도 같은 규칙)
+  const [name, setName] = useState(() => givenName(user?.name));
   const [code, setCode] = useState(linked);
   const [busy, setBusy] = useState(false);
   const { ended, closed } = repo.coupleInfo();

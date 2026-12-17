@@ -10,6 +10,7 @@ import { b64url, sha256hex } from './util.js';
 import { makeVapidKeys } from './webpush.js';
 import { AppError, fail } from './errors.js';
 import { ROLES } from './couple.js';
+import { givenName } from '../src/lib/names.ts';
 
 const DAY = 86400000;
 const SESSION_DAYS = 365;
@@ -34,6 +35,7 @@ export const DIRECTORY_FNS = [
   'exportData',
   'exportPhotos',
   'deleteAccount',
+  'saveName',
 ];
 
 const text = (v, max, name) => {
@@ -172,6 +174,32 @@ export function createDirectory(env) {
     };
   }
 
+  /**
+   * 들어올 때의 이름. 화면에서 따로 적은 이름이면 그대로(nameSet), 카카오 이름이면 성을 뺀다('황예환' → '예환').
+   */
+  function joinName(p, s) {
+    const typed = text(p.name, 20, 'name');
+    if (typed && typed !== s.name) return { name: typed, nameSet: true };
+    return { name: givenName(typed || s.name) || '나' };
+  }
+
+  /**
+   * 예전에 카카오 이름 그대로 들어온 사람을 성 뺀 이름으로 바꾼다(직접 정한 이름은 그대로).
+   * 커플 저장소의 사람 줄·그 사람 이름을 딴 카테고리도 같이 바꿔, 옛 앱도 다음 동기화에 받는다.
+   */
+  async function shortenNames(c) {
+    const todo = c.members.filter((m) => !m.nameSet && givenName(m.name) && givenName(m.name) !== m.name);
+    if (todo.length === 0) return c;
+    const next = lock(() => {
+      const fresh = data('couples', c.id);
+      const out = { ...fresh, members: fresh.members.map((m) => (todo.some((t) => t.userId === m.userId) && !m.nameSet ? { ...m, name: givenName(m.name) } : m)) };
+      saveCouple(out);
+      return out;
+    });
+    for (const m of todo) await env.couple(c.id).call('rename', { userId: m.userId, name: givenName(m.name) });
+    return next;
+  }
+
   /** 짝 해제 뒤 기다리는 중인 커플(내보내기·복구 가능) */
   function endedOf(u) {
     if (!u.ended) return null;
@@ -284,6 +312,7 @@ export function createDirectory(env) {
           return next;
         });
       }
+      if (c) c = await shortenNames(c);
       const member = c ? await env.couple(c.id).call('member', { userId: u.userId }) : null;
       const v = await vapidKeys();
       return {
@@ -297,12 +326,12 @@ export function createDirectory(env) {
 
     createCouple: async (p, token) => {
       const s = auth(token);
-      const name = text(p.name, 20, 'name') || s.name || '나';
+      const { name, nameSet } = joinName(p, s);
       const c = lock(() => {
         const u = userOf(s);
         if (activeCouple(u)) fail('already_in_couple');
         const id = `c${newKey(12)}`;
-        const fresh = issueInvite({ id, state: 'active', members: [{ userId: u.userId, role: 'a', name }], formerMembers: [], createdAt: nowIso() });
+        const fresh = issueInvite({ id, state: 'active', members: [{ userId: u.userId, role: 'a', name, ...(nameSet ? { nameSet } : {}) }], formerMembers: [], createdAt: nowIso() });
         saveCouple(fresh);
         saveUser({ ...u, coupleId: id, ended: null });
         return fresh;
@@ -313,7 +342,7 @@ export function createDirectory(env) {
 
     joinCouple: async (p, token) => {
       const s = auth(token);
-      const name = text(p.name, 20, 'name') || s.name || '나';
+      const { name, nameSet } = joinName(p, s);
       const code = cleanCode(p.code);
       let role;
       const c = lock(() => {
@@ -337,13 +366,13 @@ export function createDirectory(env) {
         const former = (cp.formerMembers ?? []).find((f) => f.userId === u.userId);
         role = former?.role ?? ROLES.find((r) => !cp.members.some((m) => m.role === r));
         store.remove('invites', code);
-        const next = { ...cp, members: [...cp.members, { userId: u.userId, role, name: former?.name ?? name }], inviteCode: null, inviteExpiresAt: null, restoredFrom: null };
+        const next = { ...cp, members: [...cp.members, former ? { ...former, role } : { userId: u.userId, role, name, ...(nameSet ? { nameSet } : {}) }], inviteCode: null, inviteExpiresAt: null, restoredFrom: null };
         saveCouple(next);
         saveUser({ ...u, coupleId: cp.id, ended: null, joinFails: null });
         return next;
       });
       if (c.err) fail(c.err);
-      const member = await env.couple(c.id).call('addMember', { userId: s.userId, name, role });
+      const member = await env.couple(c.id).call('addMember', { userId: s.userId, name: c.members.find((m) => m.userId === s.userId)?.name ?? name, role });
       return { member, couple: coupleView(c) };
     },
 
@@ -398,6 +427,21 @@ export function createDirectory(env) {
       });
       const member = await env.couple(c.id).call('member', { userId: s.userId });
       return { member, couple: coupleView(c), joined };
+    },
+
+    /** 부르는 이름(애칭) 바꾸기: 짝과 내 화면·알림에 이 이름으로 보인다. 그 뒤로는 성을 저절로 빼지 않는다. */
+    saveName: async (p, token) => {
+      const s = auth(token);
+      const name = text(p.name, 20, 'name');
+      if (!name) fail('bad_input:name');
+      const c = lock(() => {
+        const cp = activeCouple(userOf(s)) ?? fail('not_member');
+        const next = { ...cp, members: cp.members.map((m) => (m.userId === s.userId ? { ...m, name, nameSet: true } : m)) };
+        saveCouple(next);
+        return next;
+      });
+      const member = await env.couple(c.id).call('rename', { userId: s.userId, name });
+      return { member, couple: coupleView(c) };
     },
 
     exportData: async (p, token) => {
