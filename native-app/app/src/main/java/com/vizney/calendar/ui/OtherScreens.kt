@@ -316,6 +316,13 @@ fun SettingsScreen() {
     val together = full ?: (s.partner != null)
     LaunchedEffect(Unit) { try { Repo.refreshCouple() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { } }
     var confirmLogout by remember { mutableStateOf(false) }
+    var askAi by remember { mutableStateOf(false) }
+    // AI 켜짐: 서버 값(me.prefs.aiConsent)을 바로 바꿔 보이게 하고, 받아 오면 그 값으로
+    var aiOn by remember(me?.prefs?.aiConsent) { mutableStateOf(me?.prefs?.aiConsent != null) }
+    fun turnAiOff() = scope.launch {
+        aiOn = false
+        try { setAiConsent(false); Repo.pull() } catch (e: Exception) { aiOn = true; Repo.emitError(e.message ?: "다시 해 주세요.") }
+    }
     var confirmLeave by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
@@ -421,6 +428,11 @@ fun SettingsScreen() {
             Divider()
             val offs = Notify.ITEMS.filter { !Notify.wants(me?.prefs, it.key) }.map { it.label }
             SettingRow(Ic.bell, "알림", if (offs.isEmpty()) "모두 받아요" else "${offs.joinToString(", ")} 꺼짐") { Nav.push(Screen.Notify) }
+            SettingRow(
+                Ic.sparkle, "AI",
+                if (aiOn) "일정 대화 물음에 찾아봐 답하고, 미리 챙겨 주고, 자동 입력을 써요" else "꺼져 있어요 · 켜면 날씨·길을 찾아봐 미리 챙겨 줘요",
+                trailing = { BwSwitch(aiOn) { if (it) askAi = true else turnAiOff() } },
+            ) { if (aiOn) turnAiOff() else askAi = true }
             SettingRow(Ic.calendar, "웹으로 열기", "${Brand.WEB_HOST} · 컴퓨터에서도 같은 달력") { open(Brand.WEB_URL) }
             Divider()
             SettingRow(Ic.logout, "로그아웃") { confirmLogout = true }
@@ -465,6 +477,7 @@ fun SettingsScreen() {
             }
         }
     }
+    if (askAi) AiConsentDialog(onDone = { askAi = false; aiOn = true; scope.launch { runCatching { Repo.pull() } } }, onDismiss = { askAi = false })
     if (confirmLogout) {
         AlertDialog(
             onDismissRequest = { confirmLogout = false }, containerColor = p.bg,

@@ -157,6 +157,8 @@ export interface MemberPrefs {
   marks?: { name?: string; work?: boolean; dates?: string[]; days?: Record<string, string[]> };
   /** 알림 받을 범위(lib/notify.ts). 없는 묶음은 기본값(할 일 체크만 꺼짐) */
   notify?: Partial<Record<'event' | 'talk' | 'todo' | 'suggest', boolean>>;
+  /** AI 를 켠 때(ISO). 없으면 꺼짐(server/features/ai.js setAiConsent) */
+  aiConsent?: string;
 }
 
 export interface Member {

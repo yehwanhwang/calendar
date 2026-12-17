@@ -12,6 +12,7 @@ import { APK_URL, appInfo, isNativeApp } from '../lib/native';
 import { isAndroid } from '../lib/device';
 import { Avatar, BackButton, Dot, Icon, Nav, Segmented, Sheet, Switch, TintButton } from './ui';
 import { NOTIFY_ITEMS, wantsNotify } from '../lib/notify';
+import { AI_CONSENT_TEXT } from '../lib/ai';
 import { ownerLabel } from '../lib/types';
 import { APP_DOWNLOAD_URL, BRAND_NAME, LEGAL_PAGES_LIVE, PRIVACY_URL, TERMS_URL, partnerCall } from '../lib/brand';
 import { CategoryEditorSheet, blankCategory } from './CategoryViews';
@@ -40,6 +41,21 @@ export function SettingsView() {
   const [ttJunk, setTtJunk] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
   const [naming, setNaming] = useState(false);
+  // AI 켜기·끄기: 화면에 바로 보이고, 서버 값을 받아 오면 그 값으로
+  const [aiOn, setAiOn] = useState<boolean | null>(null);
+  const aiShown = aiOn ?? !!me?.prefs?.aiConsent;
+  const setAi = async (on: boolean) => {
+    if (on && !(await confirm(AI_CONSENT_TEXT, '켜기'))) return;
+    setAiOn(on);
+    try {
+      await repo.ai('setAiConsent', { on });
+      await reload('members');
+      setAiOn(null);
+    } catch (e) {
+      setAiOn(!on);
+      showToast((e as Error).message);
+    }
+  };
   const native = isNativeApp();
   /** 초대 코드·짝 해제·계정 삭제는 여러 커플 서버에서만 보인다 */
   const { multi, full } = repo.coupleInfo();
@@ -280,6 +296,18 @@ export function SettingsView() {
           ))}
         </div>
         <p className="group-foot">끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.</p>
+
+        <p className="group-label">AI</p>
+        <div className="group">
+          <label className="row">
+            <span className="k two-line">
+              AI 쓰기
+              <span className="sub">{aiShown ? '일정 대화 물음에 찾아봐 답하고, 미리 챙겨 주고, 자동 입력을 써요' : '꺼져 있어요 · 켜면 날씨·길을 찾아봐 미리 챙겨 줘요'}</span>
+            </span>
+            <Switch label="AI 쓰기" checked={aiShown} onChange={(on) => void setAi(on)} />
+          </label>
+        </div>
+        <p className="group-foot">끄면 내 물음에는 답하지 않아요. 둘 중 한 사람이라도 켜 두면 아침에 미리 챙겨 주는 말은 와요.</p>
 
         {native ? (
           <>
