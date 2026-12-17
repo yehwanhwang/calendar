@@ -1,13 +1,13 @@
-// 미리 챙겨요: 일정 대화방의 AI. 사람처럼 이름을 붙이지 않고 ✦ 표시로만 보인다.
+// 미리 챙겨요: 일정 대화방의 AI. 이름 없이 로봇 프사를 단 대화 참여자로 보인다.
 // - 매일 아침(한국 9시) 앞으로 열흘 일정을 읽고, 미리 알려 줄 게 있는 일정만 골라 알맞은 날 그 일정 대화에 한 마디 남긴다
 //   (예: 산 아래는 맑아도 정상은 영하·눈이 남아 있으면 아이젠). 정해진 규칙 없이 AI 가 일정 값과 지난 기록을 읽고 판단한다.
-// - 대화에 올라온 말을 읽고(부르지 않아도), 찾아봐서 도울 수 있는 물음일 때만 그 말 아래에 조용한 한 줄 답(note)을 붙인다.
-//   알림은 보내지 않는다. 도울 게 없으면 아무것도 남기지 않는다.
+// - 대화에 올라온 말을 읽고(부르지 않아도), 찾아봐서 도울 수 있는 물음일 때만 로봇 참여자로 대화에 답하고 두 사람에게 알린다
+//   (찾아보는 동안 '…' 말). 도울 게 없으면 아무것도 남기지 않는다.
 // - 말에 준비물이 있으면 '준비물에 넣기' 한 번으로 그 일정 준비물에 들어간다(addPrepItems).
 // AI 말은 comments 표에 authorId 없이 authorName BOT_NAME, bot: true 로 저장한다(옛 앱에서는 그 이름의 말로 보인다).
 import { addDays, diffDays, parts, weekday, WEEKDAYS } from '../../src/lib/dates.ts';
 import { expandAll } from '../../src/lib/recurrence.ts';
-import { BOT_NAME, worthReading } from '../../src/lib/bot.ts';
+import { BOT_NAME, BOT_NAME_MAX, botProfile, botPushTitle, worthReading } from '../../src/lib/bot.ts';
 import { aiEnvFor, aiJson, aiText } from '../ai.js';
 
 export { BOT_NAME, worthReading };
@@ -86,7 +86,8 @@ const SAY_SYSTEM = `너는 커플 캘린더 일정 대화방을 함께 보는 AI
 - 웹 검색으로 그 장소·그 날의 실제 상황을 찾아본다: 일기 예보(산이면 정상 높이 기온과 바람, 체감 온도), 최근 눈·비·결빙, 최근 다녀온 사람들의 후기, 해 지는 시각, 휴무·예약 같은 것.
 - 일반론(물 챙기세요, 안전 산행) 말고 이 일정에만 해당하는 구체적인 사실과 숫자로 말한다. 찾은 사실이 불확실하면 그렇다고 짧게 말한다.
 - 지난 기록에 이어지는 교훈이 있으면 한 문장으로 짚어 준다.
-- 친근한 해요체, 2~4문장, 이모지·목록·마크다운 없이. 이름 대신 '두 분'.
+- 단체 대화방에 한 사람이 남기는 말처럼 짧게: 친근한 해요체 2~3문장, 이모지·목록·마크다운 없이. 이름 대신 '두 분'.
+- 일정에 장소가 없어 어디인지 모르면 날씨를 짐작하지 말고, 장소와 상관없이 챙길 것(예약·준비물)만 말하거나 SKIP.
 - 사야 하거나 챙길 물건이 있으면 마지막 줄에 '준비물: 물건1, 물건2' (짧은 낱말, 5개까지). 이미 준비물에 있는 것은 빼고, 없으면 그 줄을 쓰지 않는다.
 - 찾아보니 특별히 챙길 게 없으면 한 낱말 SKIP 만 쓴다.`;
 
@@ -97,15 +98,14 @@ const NOTE_SCHEMA = {
   properties: { help: { type: 'boolean' }, focus: { type: 'string' } },
 };
 
-const JUDGE_SYSTEM = `너는 커플 캘린더 일정 대화방을 조용히 함께 보는 AI 야. 두 사람의 대화에 끼어들지 않고, 방금 올라온 말에 네가 찾아봐서 실제로 도움이 될 때만 그 말 아래 짧은 답을 붙인다.
+const JUDGE_SYSTEM = `너는 커플 캘린더 일정 대화방에 두 사람과 함께 있는 AI 참여자야. 둘의 대화를 방해하지 않고, 방금 올라온 말에 네가 찾아봐서 실제로 도움이 될 때만 끼어든다.
 - help=true: 웹에서 찾거나 일정 정보로 확인할 수 있는 사실을 묻거나 궁금해하는 말. 예) 날씨·기온·눈비·바람, 해 지는 시각, 길·거리·걸리는 시간·주차, 영업·휴무·예약·입장료, 준비물·복장, 지난 기록에 남은 정보. 물음표가 없어도 '~려나', '~할까' 처럼 궁금해하면 해당한다.
 - help=false: 짝에게 하는 말·약속 정하기·마음 묻기('몇 시에 볼까?', '뭐 먹지?', '좋아?'), 인사·감탄·대답, 두 사람만 아는 것, 이미 대화에 답이 나온 것. 애매하면 false. 괜히 끼어들면 둘의 대화를 방해한다.
 - focus: help=true 일 때 찾아볼 것 한 줄(예: '12월 21일 중미산 일몰 시각'). 아니면 빈 글.`;
 
-const NOTE_SYSTEM = `너는 커플 캘린더 일정 대화방을 조용히 함께 보는 AI 야. 방금 올라온 말 아래에 짧은 답을 붙인다. 대화 말이 아니라 각주처럼 보인다.
+const NOTE_SYSTEM = `너는 커플 캘린더 일정 대화방에 두 사람과 함께 있는 AI 참여자야. 방금 올라온 물음에 단체 대화방의 친구처럼 답한다. 답은 대화 말로 올라가고 두 사람에게 알림이 간다.
 - 날씨·장소·길·영업 시간처럼 바뀌는 것은 웹 검색으로 확인하고 구체적인 사실과 숫자로 답한다.
-- 첫 문장은 그것만 읽어도 답이 되는 핵심 한 문장(40자 안쪽)으로 쓴다. 접힌 상태에서는 첫 문장만 보인다.
-- 그 뒤에 필요하면 1~2문장 더. 친근한 해요체, 마크다운·목록·이모지 없이, 이름 대신 '두 분'.
+- 짧게: 첫 문장에 답, 필요하면 한 문장 더(모두 2~3문장). 친근한 해요체, 마크다운·목록·이모지 없이, 이름 대신 '두 분'.
 - 준비물에 넣을 만한 물건을 권하면 마지막 줄에 '준비물: 물건1, 물건2' (5개까지, 이미 준비물에 있는 것은 빼고). 없으면 그 줄을 쓰지 않는다.
 - 찾아봐도 확실한 답이 없거나 도움이 안 되면 한 낱말 SKIP 만 쓴다. 선물·쇼핑 추천은 하지 않는다.`;
 
@@ -196,6 +196,33 @@ export default (ctx) => {
 
   return {
     fns: {
+      /**
+       * setBotProfile({ name?, avatar? }) → 내 member. 일정 대화 AI 의 이름·프사를 바꾼다(둘에게 같게 보인다).
+       * 보내지 않은 값은 지금 보이는 값을 그대로 둔다. avatar: { f, t }(uploadPhoto) 또는 null(기본 로봇). 안 쓰게 된 프사는 지운다.
+       */
+      setBotProfile: async (p, who) => {
+        let gone = [];
+        const out = await ctx.write(who, (me) => {
+          const cur = botProfile(members());
+          const name = p.name === undefined ? cur.name : ctx.text(p.name ?? '', BOT_NAME_MAX, 'name').trim();
+          const avatar = p.avatar === undefined ? cur.avatar : p.avatar ? { f: ctx.fileId(p.avatar.f), t: ctx.fileId(p.avatar.t) } : null;
+          const before = members().map((m) => m.prefs?.bot?.avatar).filter(Boolean);
+          const saved = { ...me, prefs: { ...(me.prefs ?? {}), bot: { name, avatar, at: ctx.nowIso() } } };
+          ctx.store.put('members', me.userId, saved, `${me.role} ${me.name}`);
+          // 프로필은 한 사람 줄에만 둔다(짝 줄의 옛 값은 지움). 안 쓰이게 된 옛 프사 파일은 지운다
+          for (const m of members()) {
+            if (m.userId === me.userId || !m.prefs?.bot) continue;
+            const { bot: _old, ...rest } = m.prefs;
+            ctx.store.put('members', m.userId, { ...m, prefs: rest }, `${m.role} ${m.name}`);
+          }
+          const used = new Set(avatar ? [avatar.f, avatar.t] : []);
+          for (const a of before) for (const x of [a.f, a.t]) if (!used.has(x) && !gone.includes(x)) gone.push(x);
+          return saved;
+        });
+        if (gone.length && ctx.env.photos) await ctx.env.photos.remove(gone);
+        return out;
+      },
+
       /** addPrepItems({ commentId }) → { event, comment }. AI 말의 준비물을 그 일정 준비물에 넣는다(이미 있는 이름은 건너뜀) */
       addPrepItems: (p, who) =>
         ctx.write(who, (me) => {
@@ -238,11 +265,18 @@ export default (ctx) => {
         ok = true;
       });
       if (!ok) return;
+      const cid = `bot-${said.id}`.slice(0, 64);
       try {
         const w = labeler();
         const block = [`오늘: ${dayText(day)}`, `\n[일정]\n${eventBlock(e, e.startDate, categories(), w, 20)}`, `\n[방금 ${w(said)} 님이 한 말] ${said.body.slice(0, 500)}`].join('\n');
         const judged = await aiJson(aiEnvFor(ctx), { kind: 'prep.judge', system: JUDGE_SYSTEM, content: [{ type: 'text', text: block }], schema: NOTE_SCHEMA, effort: 'low' });
         if (!judged?.help) return;
+        // 대화에 함께 있는 참여자처럼: 찾아보는 동안 '…' 말을 두고, 답이 오면 같은 자리를 채워 두 사람에게 알린다
+        ctx.env.lock(() => {
+          if (!data('comments', said.id)) return;
+          postBot(e.id, cid, { pending: true, replyTo: said.id });
+          store.flush();
+        });
         const answer = await aiText(aiEnvFor(ctx), {
           kind: 'prep.note',
           system: NOTE_SYSTEM,
@@ -250,17 +284,24 @@ export default (ctx) => {
           search: SEARCHES,
           effort: 'medium',
         });
-        if (/^SKIP\b/.test(answer.trim())) return;
-        const { text, items } = splitItems(answer);
-        if (!text) return;
+        const { text, items } = /^SKIP\b/.test(answer.trim()) ? { text: '', items: [] } : splitItems(answer);
         ctx.env.lock(() => {
-          if (!data('comments', said.id)) return; // 기다리는 사이 지운 말에는 붙이지 않는다
-          postBot(e.id, `note-${said.id}`.slice(0, 64), { body: text, note: true, replyTo: said.id, ...(items.length ? { items } : {}) });
+          // 찾아봐도 드릴 말이 없거나, 기다리는 사이 물은 말·'…' 말을 지웠으면 남기지 않는다
+          if (!text || !data('comments', said.id) || !data('comments', cid)) {
+            if (data('comments', cid)) store.remove('comments', cid);
+          } else {
+            postBot(e.id, cid, { body: text, replyTo: said.id, ...(items.length ? { items } : {}) }, botPushTitle(botProfile(members()), e.title));
+          }
           store.flush();
         });
+        await ctx.sendPushes();
       } catch (err) {
+        ctx.env.lock(() => {
+          if (data('comments', cid)) store.remove('comments', cid);
+          store.flush();
+        });
         if (!SOFT.has(err?.code)) throw err;
-        ctx.env.log(`물음 한 줄 답 실패 ${err.code}`);
+        ctx.env.log(`대화 답 실패 ${err.code}`);
       }
     },
 
