@@ -3,7 +3,7 @@ import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, Memo, Ro
 import type { AuthUser, ImportBundle, Repo, Table } from './repo';
 import { addDays, newId, todayKST, weekday } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
-import { BOT_NAME, worthReading } from './bot';
+import { BOT_NAME, BOT_NAME_MAX, botProfile, worthReading } from './bot';
 
 const KEY = 'couple-calendar-demo-v6';
 // 예시 두 사람: 지우(만든 사람, 자리 a)·하늘(들어온 사람, 자리 b)
@@ -171,14 +171,13 @@ export function seed(today = todayKST()): DemoData {
       prepFor: d(5),
     },
   ];
-  // 물음에는 AI 가 조용히 한 줄을 붙인다(대화 말이 아니라 그 말풍선 아래)
+  // 물음에는 AI 가 로봇 참여자로 대화에 답한다
   const asked = c(hike.id, PERSON_B, '몇 시까지 내려와야 안 어두워?', 40);
   comments.push(asked, {
     ...c(hike.id, '', '그날 해는 오후 5시 20분쯤 져요. 산속은 4시 반이면 어둑해지니 2시에 내려오는 계획이면 넉넉해요. 늦어질 때를 생각해 헤드랜턴 하나는 챙기면 좋아요.', 39),
     authorId: null,
     authorName: BOT_NAME,
     bot: true,
-    note: true,
     replyTo: asked.id,
     items: ['헤드랜턴'],
   });
@@ -233,7 +232,7 @@ export function seed(today = todayKST()): DemoData {
     me: PERSON_A,
     members: [
       // 미리보기에서는 '출근'을 가려 둔 상태로 시작 — 카테고리 버튼에서 켜 볼 수 있다
-      { userId: PERSON_A, role: 'a', name: '지우', prefs: { hidden: [CAT.work], seenAt: ago(160) } },
+      { userId: PERSON_A, role: 'a', name: '지우', prefs: { hidden: [CAT.work], seenAt: ago(160), aiConsent: ago(9000) } },
       { userId: PERSON_B, role: 'b', name: '하늘', prefs: {} },
     ],
     categories,
@@ -528,13 +527,17 @@ export const localRepo: Repo = {
     if (e) log(data, eventLog(e, 'comment', (body || `사진 ${photos.length}장`).slice(0, 120)));
     changed('comments');
     changed('activity');
-    // 미리보기: 물음이면 AI 가 조용히 한 줄을 붙이는 모습을 흉내 낸다(실제 서버는 도울 수 있는 물음인지 판단하고 웹에서 찾아본다)
+    // 미리보기: 물음이면 AI 참여자가 '•••' 뒤에 답하는 모습을 흉내 낸다(실제 서버는 도울 수 있는 물음인지 판단하고 웹에서 찾아본다)
     if (worthReading(body) && /[?？]|려나|할까|을까|ㄹ까/.test(body)) {
-      setTimeout(() => {
+      const bid = `bot-${c.id}`;
+      const put = (fields: Partial<Comment>) => {
         const d = load();
-        d.comments.push({ id: newId(), eventId, authorId: null, authorName: BOT_NAME, bot: true, note: true, body: '미리보기라 실제로 찾아보지는 않았어요. 앱에서는 물음을 읽고 도울 수 있을 때만 이렇게 한 줄을 붙여요.', createdAt: stamp(), reactions: [], replyTo: c.id });
+        d.comments = d.comments.filter((x) => x.id !== bid);
+        d.comments.push({ id: bid, eventId, authorId: null, authorName: BOT_NAME, bot: true, body: '', createdAt: stamp(), reactions: [], replyTo: c.id, ...fields });
         changed('comments');
-      }, 1500);
+      };
+      setTimeout(() => put({ pending: true }), 700);
+      setTimeout(() => put({ body: '미리보기라 실제로 찾아보지는 않았어요. 앱에서는 날씨·길처럼 찾아볼 수 있는 물음에 이렇게 답하고 두 분께 알려 드려요.' }), 2200);
     }
     return c;
   },
@@ -591,7 +594,32 @@ export const localRepo: Repo = {
   /** 미리보기: AI 대신 그럴듯한 초안을 만든다 */
   async ai<T>(fn: string, p: Record<string, unknown> = {}): Promise<T> {
     await new Promise((r) => setTimeout(r, 400));
-    if (fn === 'setAiConsent' || fn === 'aiStatus') return { ready: true, consent: true } as T;
+    if (fn === 'setAiConsent') {
+      const data = load();
+      const m = data.members.find((x) => x.userId === data.me);
+      if (m) {
+        const { aiConsent: _old, ...rest } = m.prefs ?? {};
+        m.prefs = p.on === true ? { ...rest, aiConsent: stamp() } : rest;
+        changed('members');
+      }
+      return { ready: true, consent: p.on === true } as T;
+    }
+    if (fn === 'setBotProfile') {
+      const data = load();
+      const cur = botProfile(data.members);
+      const bot = {
+        name: typeof p.name === 'string' ? p.name.trim().slice(0, BOT_NAME_MAX) : cur.name,
+        avatar: 'avatar' in p ? ((p.avatar as { f: string; t: string } | null) ?? null) : cur.avatar,
+        at: stamp(),
+      };
+      for (const m of data.members) {
+        const { bot: _old, ...rest } = m.prefs ?? {};
+        m.prefs = m.userId === data.me ? { ...rest, bot } : rest;
+      }
+      changed('members');
+      return { name: bot.name, avatar: bot.avatar } as T;
+    }
+    if (fn === 'aiStatus') return { ready: true, consent: true } as T;
     if (fn === 'addPrepItems') {
       const data = load();
       const c = data.comments.find((x) => x.id === p.commentId);

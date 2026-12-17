@@ -84,11 +84,11 @@ export interface Comment {
   reactions: Reaction[];
   /** 대화에 올린 사진(준비물 캡처 등). 사진만 보내면 body 는 빈 글 */
   photos?: DiaryPhoto[];
-  /** 물음에 조용히 붙인 AI 답: 대화 말로 보이지 않고 replyTo 말풍선 아래 한 줄로 보인다 */
+  /** 예전(PR 36) 물음 아래 한 줄 답. 지금은 다른 AI 말과 같이 말풍선으로 보인다 */
   note?: boolean;
   /** AI 가 남긴 말: authorId 없이 authorName BOT_NAME (server/features/prep.js, src/lib/bot.ts) */
   bot?: boolean;
-  /** 찾아보는 중(예전 방식의 답 자리. 지금은 쓰지 않는다) */
+  /** AI 가 찾아보는 중(••• 말풍선, 답이 오면 같은 말이 채워진다) */
   pending?: boolean;
   /** AI 가 권한 준비물. '준비물에 넣기'로 일정 준비물에 넣는다 */
   items?: string[];
@@ -157,6 +157,10 @@ export interface MemberPrefs {
   marks?: { name?: string; work?: boolean; dates?: string[]; days?: Record<string, string[]> };
   /** 알림 받을 범위(lib/notify.ts). 없는 묶음은 기본값(할 일 체크만 꺼짐) */
   notify?: Partial<Record<'event' | 'talk' | 'todo' | 'suggest', boolean>>;
+  /** AI 를 켠 때(ISO). 없으면 꺼짐(server/features/ai.js setAiConsent) */
+  aiConsent?: string;
+  /** 일정 대화 AI 의 이름·프사(둘 중 마지막으로 바꾼 사람 값을 둘 다 본다, src/lib/bot.ts botProfile) */
+  bot?: { name?: string; avatar?: { f: string; t: string } | null; at?: string };
 }
 
 export interface Member {

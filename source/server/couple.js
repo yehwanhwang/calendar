@@ -401,7 +401,7 @@ export function createCoupleApp(env) {
         files = photoFiles(c);
         store.remove('comments', c.id);
         // 그 말 아래 붙은 AI 한 줄 답도 같이 지운다(features/prep.js)
-        if (data('comments', `note-${c.id}`.slice(0, 64))) store.remove('comments', `note-${c.id}`.slice(0, 64));
+        for (const k of [`note-${c.id}`, `bot-${c.id}`].map((x) => x.slice(0, 64))) if (data('comments', k)) store.remove('comments', k);
         return { id: c.id };
       });
       if (files.length && env.photos) await env.photos.remove(files);
@@ -729,6 +729,8 @@ export function createCoupleApp(env) {
     for (const r of live('diary')) for (const x of r.data.photos) known.add(x.f).add(x.t);
     for (const r of live('comments')) for (const f of photoFiles(r.data)) known.add(f);
     for (const r of live('members')) if (r.data.avatar) known.add(r.data.avatar.f).add(r.data.avatar.t);
+    // 일정 대화 AI 프사(features/prep.js setBotProfile)
+    for (const r of live('members')) if (r.data.prefs?.bot?.avatar) known.add(r.data.prefs.bot.avatar.f).add(r.data.prefs.bot.avatar.t);
     return known;
   }
 
@@ -884,7 +886,7 @@ export function createCoupleApp(env) {
       .catch((e) => env.log(`뒤 작업 실패 ${e && (e.code || e.stack || e.message)}`));
     if (env.defer) env.defer(run);
   };
-  const ctx = { env, store, live, data, memberOf, requireMember, partnerOf, write, queuePush, sendPushes, newKey, nowIso, fmtDay, nim, fail, text, id, date };
+  const ctx = { env, store, live, data, memberOf, requireMember, partnerOf, write, queuePush, sendPushes, newKey, nowIso, fmtDay, nim, fail, text, id, date, fileId };
   for (const make of FEATURES) {
     const f = make(ctx);
     if (f.onComment) commentHooks.push(f.onComment);

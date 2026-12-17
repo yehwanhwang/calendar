@@ -97,6 +97,8 @@ data class Snapshot(
     fun roleOf(id: String?): String? = members[id]?.role
     /** 프로필 사진 작은 것의 드라이브 id (없으면 null) */
     fun avatarOf(id: String?): String? = members[id]?.avatar?.t
+    /** 일정 대화 AI 의 이름·프사 */
+    val bot: com.vizney.calendar.domain.BotProfile get() = com.vizney.calendar.domain.BotProfile.of(members.values)
     val sortedCategories get() = categories.values.sortedBy { it.sort }
     val todoCategory: Category? get() = categories.values.firstOrNull { it.isTodo }
     /** 할 일은 각자 자기 것만 쓰고 체크한다(날짜 시트에서만) */
