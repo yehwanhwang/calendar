@@ -8,7 +8,7 @@ export default (ctx) => ({
       const me = ctx.requireMember(who);
       const members = ctx.live('members').map((r) => r.data);
       const categories = ctx.live('categories').map((r) => r.data);
-      return parseEventDraft(aiEnvFor(ctx), { member: me, members, categories, now: ctx.env.now() }, p);
+      return parseEventDraft(aiEnvFor(ctx, me), { member: me, members, categories, now: ctx.env.now() }, p);
     },
   },
 });
