@@ -9,7 +9,8 @@ import { APK_URL, appInfo, isNativeApp } from '../lib/native';
 import { isAndroid } from '../lib/device';
 import { Avatar, BackButton, Dot, Icon, Nav, Segmented, Sheet, Switch, TintButton } from './ui';
 import { NOTIFY_ITEMS, wantsNotify } from '../lib/notify';
-import { AI_CONSENT_TEXT } from '../lib/ai';
+import { AI_CONSENT_TEXT, type AiStatus } from '../lib/ai';
+import { AiKeySheet, aiKeyLabel } from './AiKeySheet';
 import { BOT_NAME_MAX, botProfile } from '../lib/bot';
 import { preparePhoto } from '../lib/photos';
 import { BotAvatar } from './BotAvatar';
@@ -35,6 +36,19 @@ export function SettingsView() {
   const [naming, setNaming] = useState(false);
   const [botEditing, setBotEditing] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
+  // 내 AI 키(Claude/ChatGPT): 설정을 열 때 한 번 받아 온다
+  const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
+  const [keyOpen, setKeyOpen] = useState(false);
+  useEffect(() => {
+    let live = true;
+    repo
+      .ai<AiStatus>('aiStatus')
+      .then((st) => live && setAiStatus(st))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [repo]);
   const bot = botProfile([me, partner].filter((m): m is NonNullable<typeof m> => !!m));
   // AI 켜기·끄기: 화면에 바로 보이고, 서버 값을 받아 오면 그 값으로
   const [aiOn, setAiOn] = useState<boolean | null>(null);
@@ -200,6 +214,16 @@ export function SettingsView() {
             </span>
             <Switch label="AI 쓰기" checked={aiShown} onChange={(on) => void setAi(on)} />
           </label>
+          <button type="button" className="row" onClick={() => setKeyOpen(true)}>
+            <span className="k two-line">
+              내 AI 키
+              <span className="sub">내 물음에 답할 AI</span>
+            </span>
+            <span className="v nowrap">{aiKeyLabel(aiStatus)}</span>
+            <span className="chev">
+              <Icon name="right" size={16} />
+            </span>
+          </button>
           <button type="button" className="row" onClick={() => setBotEditing(true)} aria-label="대화 속 AI 이름·프사 바꾸기">
             <BotAvatar photo={bot.avatar} size={30} />
             <span className="k">대화 속 AI</span>
@@ -209,7 +233,7 @@ export function SettingsView() {
             </span>
           </button>
         </div>
-        <p className="group-foot">끄면 내 물음에는 답하지 않아요. 둘 중 한 사람이라도 켜 두면 아침에 미리 챙겨 주는 말은 와요.</p>
+        <p className="group-foot">끄면 내 물음에는 답하지 않아요. 둘 중 한 사람이라도 켜 두면 아침에 미리 챙겨 주는 말은 와요(키를 넣은 사람이 번갈아 내요).</p>
 
         <div className="group">
           <button type="button" className="row" onClick={() => setTrashOpen(true)}>
@@ -330,6 +354,7 @@ export function SettingsView() {
       {naming && me && <NameSheet current={me.name} onClose={() => setNaming(false)} />}
       {botEditing && <BotSheet onClose={() => setBotEditing(false)} />}
       {trashOpen && <TrashSheet onClose={() => setTrashOpen(false)} />}
+      {keyOpen && <AiKeySheet status={aiStatus} onClose={() => setKeyOpen(false)} onSaved={setAiStatus} />}
     </div>
   );
 }

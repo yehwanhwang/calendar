@@ -4821,3 +4821,8 @@ a.row:active,
     display: none;
   }
 }
+
+.row .v.nowrap {
+  white-space: nowrap;
+  flex-shrink: 0;
+}

@@ -128,7 +128,7 @@ export default (ctx) => {
         if (result.missing.length) return { ...base, answer: plainAnswer(result, nm), picks: [], ai: false };
         requireAiConsent(me);
         try {
-          const raw = await aiJson(aiEnvFor(ctx), askPrompt({ q, today: t, result, names: nm, region: me.prefs?.dateRegion ?? null, profile }));
+          const raw = await aiJson(aiEnvFor(ctx, me), askPrompt({ q, today: t, result, names: nm, region: me.prefs?.dateRegion ?? null, profile }));
           return { ...base, ...cleanAiAnswer(raw, result), ai: true };
         } catch (e) {
           if (!(e instanceof AppError) || !SOFT_AI_ERRORS.has(e.code)) throw e;
