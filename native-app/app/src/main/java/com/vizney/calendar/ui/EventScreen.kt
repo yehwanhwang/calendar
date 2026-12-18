@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import com.vizney.calendar.data.ChatUploads
 import com.vizney.calendar.data.Repo
 import com.vizney.calendar.domain.CalEvent
+import com.vizney.calendar.domain.ChatRun
 import com.vizney.calendar.domain.Comment
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.DiaryPhoto
@@ -150,9 +152,11 @@ fun EventScreen(screen: Screen.Event) {
                 Text("이 일정에 대해 이야기하거나 준비물 캡처를 올려 보세요. 날씨·길 상황을 물으면 AI도 대화에 들어와 찾아봐 줘요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
             }
             items(sending.asReversed(), key = { it.key }) { job -> SendingBubble(job) }
-            items(comments.asReversed(), key = { it.id }) { c ->
+            // 짝·AI 말은 같은 모양: 같은 사람이 이어 말하면 첫 말에만 프사·이름(domain/ChatRun.kt)
+            itemsIndexed(comments.asReversed(), key = { _, it -> it.id }) { ri, c ->
+                val older = comments.getOrNull(comments.size - 2 - ri)
                 Bubble(
-                    c, mine = c.authorId == s.userId,
+                    c, mine = c.authorId == s.userId, first = !ChatRun.sameRun(older, c),
                     name = if (c.bot) bot.name else c.authorName ?: s.nameOf(c.authorId),
                     photo = if (c.bot) bot.avatar?.t else s.avatarOf(c.authorId),
                     onLong = { picking = c }, onReact = { Repo.toggleReaction(c.id, it) }, onPhoto = { viewing = c.photos to it },
@@ -311,19 +315,20 @@ private fun DetailRow(icon: androidx.compose.ui.graphics.vector.ImageVector, con
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = null, onLong: () -> Unit, onReact: (String) -> Unit, onPhoto: (Int) -> Unit) {
+private fun Bubble(c: Comment, mine: Boolean, first: Boolean, name: String, photo: String? = null, onLong: () -> Unit, onReact: (String) -> Unit, onPhoto: (Int) -> Unit) {
     val p = LocalPalette.current
     val shape = if (mine) RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp) else RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
     val grouped = c.reactions.groupBy { it.emoji }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = if (first) 9.dp else 3.dp, bottom = 3.dp),
         horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
-        // AI 는 프사를 위에 두고 이름·말풍선·준비물 추가 버튼을 그 옆에 쌓는다
-        verticalAlignment = if (c.bot) Alignment.Top else Alignment.Bottom,
+        // 짝·AI 모두 프사를 위에 두고 이름·말풍선(AI 는 준비물 추가 버튼도)을 그 옆에 쌓는다
+        verticalAlignment = Alignment.Top,
     ) {
         if (!mine) {
-            // AI 는 프사(설정에서 바꾼 사진, 없으면 로봇)를 단 대화 참여자
-            if (c.bot) BotAvatar(photo, 28.dp) else Avatar(name, filled = false, size = 28.dp, photo = photo)
+            // 이어 말하면 프사 자리만 비운다. AI 프사는 설정에서 바꾼 사진, 없으면 로봇
+            if (!first) Spacer(Modifier.width(28.dp))
+            else if (c.bot) BotAvatar(photo, 28.dp) else Avatar(name, filled = false, size = 28.dp, photo = photo)
             Spacer(Modifier.width(8.dp))
         }
         Column(
@@ -331,7 +336,7 @@ private fun Bubble(c: Comment, mine: Boolean, name: String, photo: String? = nul
             if (c.bot) Modifier.width(IntrinsicSize.Max) else Modifier,
             horizontalAlignment = if (mine) Alignment.End else Alignment.Start, verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (c.bot && name.isNotBlank()) Text(name, style = T.sans(12.sp), color = p.muted, modifier = Modifier.padding(horizontal = 4.dp))
+            if (!mine && first && name.isNotBlank()) Text(name, style = T.sans(12.sp), color = p.muted, modifier = Modifier.padding(horizontal = 4.dp))
             if (c.photos.isNotEmpty()) {
                 PhotoGrid(c.photos.size, ratioOf = { c.photos[it].w.toFloat() / c.photos[it].h.coerceAtLeast(1) }) { i, mod ->
                     val ph = c.photos[i]

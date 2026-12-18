@@ -10,7 +10,8 @@ import { WEEKDAYS, formatDay, formatStamp, formatTime, todayKST } from '../lib/d
 import { formatLunar } from '../lib/lunar';
 import { preparePhoto } from '../lib/photos';
 import { botProfile, worthReading } from '../lib/bot';
-import { BotAvatar } from './BotAvatar';
+import { sameRun } from '../lib/chatRun';
+import { BotAvatar, Face } from './BotAvatar';
 import { PhotoImg, Viewer } from './DiaryView';
 import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
 
@@ -18,7 +19,7 @@ import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
 const MAX_PHOTOS = 10;
 
 export function EventRoom({ id, date }: { id: string; date: string | null }) {
-  const { events, repo, user, nameOf, saveEvent, deleteEvent, addComment, showToast, versions, confirm, catOf, canWriteTodo, me, partner } = useStore();
+  const { events, repo, user, nameOf, saveEvent, deleteEvent, addComment, showToast, versions, confirm, catOf, canWriteTodo, me, partner, members } = useStore();
   const bot = botProfile([me, partner].filter((m): m is NonNullable<typeof m> => !!m));
   const event = events.find((e) => e.id === id);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -328,12 +329,14 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
           {comments.map((c, i) => {
             if (c.bot) {
               // AI 는 로봇 프사를 단 대화 참여자(짝의 말처럼 왼쪽 말풍선)
+              // 짝의 말과 같은 모양: 이어 말하면 첫 말에만 프사·이름
               const grouped = groupReactions(c);
+              const first = !sameRun(comments[i - 1], c);
               return (
-                <li key={c.id} className="theirs bot">
-                  <BotAvatar photo={bot.avatar} />
-                  <div className="bot-col">
-                    {bot.name && (!comments[i - 1]?.bot) && <span className="author">{bot.name}</span>}
+                <li key={c.id} className={`theirs side bot ${first ? 'first' : ''}`}>
+                  {first ? <BotAvatar photo={bot.avatar} /> : <span className="side-gap" aria-hidden="true" />}
+                  <div className="side-col">
+                    {first && bot.name && <span className="author">{bot.name}</span>}
                     <button type="button" className="bubble" aria-expanded={picker === c.id} onClick={() => setPicker(picker === c.id ? null : c.id)}>
                       {c.pending ? <span className="typing" aria-label="찾아보는 중">•••</span> : c.body}
                     </button>
@@ -381,12 +384,12 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
             }
             const mine = c.authorId === user?.id;
             const who = c.authorId ? nameOf(c.authorId) : (c.authorName ?? '');
-            const prev = comments[i - 1];
-            const showAuthor = !mine && (!prev || prev.authorId !== c.authorId || prev.authorName !== c.authorName);
+            // 짝의 말은 AI 말과 같이 프사 + 이름(이어 말하면 첫 말에만)
+            const first = !mine && !sameRun(comments[i - 1], c);
             const grouped = groupReactions(c);
-            return (
-              <li key={c.id} className={mine ? 'mine' : 'theirs'}>
-                {showAuthor && <span className="author">{who}</span>}
+            const inner = (
+              <>
+                {first && who && <span className="author">{who}</span>}
                 {c.photos && c.photos.length > 0 && (
                   <div className={`bubble-photos ${c.photos.length === 1 ? 'one' : ''}`}>
                     {c.photos.map((p, k) => (
@@ -436,6 +439,19 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
                   </span>
                 )}
                 <span className="stamp">{formatStamp(c.createdAt)}</span>
+              </>
+            );
+            if (mine)
+              return (
+                <li key={c.id} className="mine">
+                  {inner}
+                </li>
+              );
+            const face = members.find((m) => m.userId === c.authorId);
+            return (
+              <li key={c.id} className={`theirs side ${first ? 'first' : ''}`}>
+                {first ? <Face name={who} photo={face?.avatar ?? null} /> : <span className="side-gap" aria-hidden="true" />}
+                <div className="side-col">{inner}</div>
               </li>
             );
           })}
