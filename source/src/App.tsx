@@ -273,7 +273,7 @@ function WideNav({ active, onNew }: { active: string; onNew: () => void }) {
   const item = (path: string, label: string, icon: IconName, badge = 0): ReactNode => {
     const on = active === path;
     return (
-      <button key={path} type="button" className={`side-item ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} title={label} onClick={() => go(path, true)}>
+      <button key={path} type="button" className={`wnav-item ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} title={label} onClick={() => go(path, true)}>
         <span className="tab-icon">
           <Icon name={icon} size={22} weight={on ? 2 : 1.7} />
           {badge > 0 && (
@@ -282,26 +282,26 @@ function WideNav({ active, onNew }: { active: string; onNew: () => void }) {
             </span>
           )}
         </span>
-        <span className="side-label">{label}</span>
+        <span className="wnav-label">{label}</span>
       </button>
     );
   };
   const names = [me?.name, partner?.name].filter(Boolean).join(' · ');
   return (
-    <nav className="side" aria-label="메뉴">
-      <div className="side-brand">{BRAND_NAME}</div>
-      <button type="button" className="side-new" title="새 일정" onClick={onNew}>
+    <nav className="wnav" aria-label="메뉴">
+      <div className="wnav-brand">{BRAND_NAME}</div>
+      <button type="button" className="wnav-new" title="새 일정" onClick={onNew}>
         <Icon name="plus" size={18} weight={2.2} />
-        <span className="side-label">새 일정</span>
+        <span className="wnav-label">새 일정</span>
       </button>
       {TABS.map((t) => item(t.path, t.label, t.icon, t.id === 'activity' ? unread : 0))}
-      <span className="side-space" />
+      <span className="wnav-space" />
       {SIDE_LINKS.map((l) => item(l.path, l.label, l.icon))}
       {names && (
-        <div className="side-who" title={names}>
+        <div className="wnav-who" title={names}>
           {me && <Avatar mine name={me.name} />}
           {partner && <Avatar mine={false} name={partner.name} />}
-          <span className="side-label">{names}</span>
+          <span className="wnav-label">{names}</span>
         </div>
       )}
     </nav>

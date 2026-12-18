@@ -1152,12 +1152,27 @@ textarea {
   color: #fff;
 }
 
-/* AI 참여자: 로봇 프사 + 짝의 말처럼 왼쪽 말풍선(흑백) */
-.bubbles li.bot {
+/* 왼쪽 말(짝·AI)은 같은 모양: 프사 + 이름 + 말풍선. 이어 말하면 첫 말에만 프사·이름(src/lib/chatRun.ts) */
+.bubbles li.side {
   flex-direction: row;
   align-items: flex-start;
   gap: 8px;
   max-width: 86%;
+}
+
+.bubbles li.side.first {
+  margin-top: 6px;
+}
+
+.side-gap {
+  flex: none;
+  width: 28px;
+}
+
+.bot-ava.face {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--label);
 }
 
 .bot-ava {
@@ -1170,14 +1185,14 @@ textarea {
   box-shadow: inset 0 0 0 1.5px var(--label);
 }
 
-.bot-col {
+.side-col {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   min-width: 0;
 }
 
-.bot-col .bubble {
+.side-col .bubble {
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -1242,7 +1257,7 @@ textarea {
   overflow: hidden;
 }
 
-.bot-col .author {
+.side-col .author {
   font-size: 12px;
   color: var(--label2);
   margin: 0 0 3px 4px;
@@ -4298,7 +4313,7 @@ a.row:active,
 }
 
 /* -- 왼쪽 메뉴 -- */
-.side {
+.wnav {
   position: sticky;
   top: 0;
   height: 100dvh;
@@ -4310,7 +4325,7 @@ a.row:active,
   z-index: 12;
 }
 
-.side-brand {
+.wnav-brand {
   padding: 6px 12px 20px;
   font-size: 19px;
   font-weight: 700;
@@ -4320,7 +4335,7 @@ a.row:active,
   text-overflow: ellipsis;
 }
 
-.side-new {
+.wnav-new {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4334,7 +4349,7 @@ a.row:active,
   font-weight: 600;
 }
 
-.side-item {
+.wnav-item {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -4346,13 +4361,13 @@ a.row:active,
   text-align: left;
 }
 
-.side-item .tab-icon {
+.wnav-item .tab-icon {
   padding: 0;
   border-radius: 0;
   background: none;
 }
 
-.side-item .tab-icon .badge-num {
+.wnav-item .tab-icon .badge-num {
   top: -6px;
   left: calc(100% - 8px);
   min-width: 17px;
@@ -4361,17 +4376,17 @@ a.row:active,
   font-size: 10.5px;
 }
 
-.side-item.on {
+.wnav-item.on {
   background: var(--fill);
   color: var(--label);
   font-weight: 600;
 }
 
-.side-space {
+.wnav-space {
   flex: 1;
 }
 
-.side-who {
+.wnav-who {
   display: flex;
   align-items: center;
   padding: 12px 12px 0;
@@ -4379,22 +4394,22 @@ a.row:active,
   color: var(--label2);
 }
 
-.side-who .avatar {
+.wnav-who .avatar {
   width: 26px;
   height: 26px;
   font-size: 11.5px;
   background: var(--bg);
 }
 
-.side-who .avatar.mine {
+.wnav-who .avatar.mine {
   background: var(--label);
 }
 
-.side-who .avatar + .avatar {
+.wnav-who .avatar + .avatar {
   margin-left: -8px;
 }
 
-.side-who .side-label {
+.wnav-who .wnav-label {
   margin-left: 8px;
   white-space: nowrap;
   overflow: hidden;
@@ -4402,7 +4417,7 @@ a.row:active,
 }
 
 @media (hover: hover) {
-  .side-item:hover:not(.on) {
+  .wnav-item:hover:not(.on) {
     background: color-mix(in srgb, var(--fill) 60%, transparent);
     color: var(--label);
   }
@@ -4413,25 +4428,25 @@ a.row:active,
     --side-w: 76px;
     --panel-w: 340px;
   }
-  .side {
+  .wnav {
     align-items: center;
     padding: 16px 10px;
   }
-  .side-brand,
-  .side-label {
+  .wnav-brand,
+  .wnav-label {
     display: none !important;
   }
-  .side-new,
-  .side-item {
+  .wnav-new,
+  .wnav-item {
     width: 48px;
     height: 48px;
     padding: 0;
     justify-content: center;
   }
-  .side-new {
+  .wnav-new {
     margin: 4px 0 14px;
   }
-  .side-who {
+  .wnav-who {
     padding: 12px 0 0;
   }
 }

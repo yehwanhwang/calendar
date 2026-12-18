@@ -21,6 +21,6 @@ ok((await hash()) === '#/', '다른 날 누르면 그날 목록 ' + await hash()
 await clickText('.ev-row', '팀 회식'); await wait();
 await page.keyboard.press('Escape'); await wait();
 ok((await hash()) === '#/', 'Esc 로 일정 방 닫기 ' + await hash());
-await page.click('.side-item[title="메모"]'); await wait();
+await page.click('.wnav-item[title="메모"]'); await wait();
 ok((await hash()) === '#/memo', '메모 탭');
 console.log('errors', errors); await close();
