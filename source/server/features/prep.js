@@ -8,7 +8,7 @@
 import { addDays, diffDays, parts, weekday, WEEKDAYS } from '../../src/lib/dates.ts';
 import { expandAll } from '../../src/lib/recurrence.ts';
 import { BOT_NAME, BOT_NAME_MAX, botProfile, botPushTitle, worthReading } from '../../src/lib/bot.ts';
-import { aiEnvFor, aiJson, aiText } from '../ai.js';
+import { aiEnvFor, aiJson, aiText, hasAiKey } from '../ai.js';
 
 export { BOT_NAME, worthReading };
 /** 앞으로 며칠 일정까지 볼지 */
@@ -249,9 +249,9 @@ export default (ctx) => {
     onComment: async (said, who) => {
       if (!said || said.bot || !worthReading(said.body)) return;
       const e = data('events', said.eventId);
-      if (!e || !ctx.env.prop('ANTHROPIC_API_KEY')) return;
+      if (!e) return;
       const me = ctx.memberOf(who?.userId) ?? members().find((m) => m.userId === said.authorId);
-      if (!me?.prefs?.aiConsent) return;
+      if (!me?.prefs?.aiConsent || !hasAiKey(ctx, me)) return;
       // 하루에 읽는 수를 묶어 둔다(아침 미리 챙겨요 몫을 남긴다)
       const day = today();
       const quotaKey = `reads:${day}`;
@@ -269,7 +269,7 @@ export default (ctx) => {
       try {
         const w = labeler();
         const block = [`오늘: ${dayText(day)}`, `\n[일정]\n${eventBlock(e, e.startDate, categories(), w, 20)}`, `\n[방금 ${w(said)} 님이 한 말] ${said.body.slice(0, 500)}`].join('\n');
-        const judged = await aiJson(aiEnvFor(ctx), { kind: 'prep.judge', system: JUDGE_SYSTEM, content: [{ type: 'text', text: block }], schema: NOTE_SCHEMA, effort: 'low' });
+        const judged = await aiJson(aiEnvFor(ctx, me), { kind: 'prep.judge', system: JUDGE_SYSTEM, content: [{ type: 'text', text: block }], schema: NOTE_SCHEMA, effort: 'low' });
         if (!judged?.help) return;
         // 대화에 함께 있는 참여자처럼: 찾아보는 동안 '…' 말을 두고, 답이 오면 같은 자리를 채워 두 사람에게 알린다
         ctx.env.lock(() => {
@@ -277,7 +277,7 @@ export default (ctx) => {
           postBot(e.id, cid, { pending: true, replyTo: said.id });
           store.flush();
         });
-        const answer = await aiText(aiEnvFor(ctx), {
+        const answer = await aiText(aiEnvFor(ctx, me, { about: true }), {
           kind: 'prep.note',
           system: NOTE_SYSTEM,
           content: [{ type: 'text', text: `${block}\n\n[찾아볼 것] ${judged.focus || said.body.slice(0, 200)}` }],
@@ -313,7 +313,7 @@ export default (ctx) => {
       prepTips: async (args = {}) => {
         const day = args.today ?? today();
         const ms = members();
-        if (ms.length < 2 || !ms.some((m) => m.prefs?.aiConsent) || !ctx.env.prop('ANTHROPIC_API_KEY')) return { planned: 0, said: 0 };
+        if (ms.length < 2 || !ms.some((m) => m.prefs?.aiConsent) || !hasAiKey(ctx)) return { planned: 0, said: 0 };
         const cats = categories();
         // 기념일(하트 + 매년)은 기념일 알림(2주 전 제안·당일 축하, features/anniversary.js)이 챙기므로 뺀다
         const events = live('events')

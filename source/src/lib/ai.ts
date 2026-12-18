@@ -2,10 +2,12 @@
 import { FULL_EDGE } from './photos';
 
 export const AI_CONSENT_TEXT =
-  'AI를 켜면, 요청한 내용(붙여 넣은 문자·캡처 사진)과 일정 요약·메모·일정 대화가 답을 만들기 위해 Anthropic의 Claude로 보내지고, 날씨·길 상황은 웹에서 찾아봐요. 보낸 내용은 답을 만드는 데만 쓰이고 학습에 쓰이지 않아요. 설정에서 언제든 끌 수 있어요.';
+  'AI를 켜면, 요청한 내용(붙여 넣은 문자·캡처 사진)과 일정 요약·메모·일정 대화가 답을 만들기 위해 키를 넣은 AI(Claude 또는 ChatGPT)로 보내지고, 날씨·길 상황은 웹에서 찾아봐요. API로 보낸 내용은 답을 만드는 데만 쓰이고 학습에 쓰이지 않아요. 설정에서 언제든 끌 수 있어요.';
 
 export const AI_ERRORS: Record<string, string> = {
-  ai_not_configured: 'AI를 아직 쓸 수 없어요. 잠시 뒤에 다시 해 주세요.',
+  ai_not_configured: '설정 → AI → 내 AI 키에 Claude나 ChatGPT 키를 넣어 주세요.',
+  ai_key_invalid: '이 키로는 AI를 부를 수 없어요. 키를 다시 복사해 넣어 주세요.',
+  'bad_input:key': 'Claude 키(sk-ant-…)나 ChatGPT 키(sk-…)를 그대로 붙여 넣어 주세요.',
   ai_consent_required: 'AI를 먼저 켜 주세요.',
   ai_limit: '오늘 AI를 많이 써서 내일 다시 쓸 수 있어요.',
   ai_busy: 'AI가 바빠요. 잠시 뒤에 다시 해 주세요.',
@@ -15,6 +17,28 @@ export const AI_ERRORS: Record<string, string> = {
   'bad_input:text': '글이 너무 길어요. 필요한 부분만 붙여 넣어 주세요.',
   'bad_input:empty': '문자를 붙여 넣거나 캡처 사진을 골라 주세요.',
 };
+
+/** 내 AI 키(server/features/ai.js). 키 전체는 화면에 오지 않고 끝 네 글자만 */
+export type AiProvider = 'anthropic' | 'openai';
+export interface AiStatus {
+  /** 내가 AI 를 부를 키가 있는지(내 키, 없으면 공용 키) */
+  ready: boolean;
+  consent: boolean;
+  key?: { provider: AiProvider; hint: string } | null;
+  /** 나에 대해(나만 보고, 내가 물은 답에만 같이 보낸다) */
+  about?: string;
+  /** 키를 안 넣은 사람도 쓰는 공용 키가 서버에 있는지 */
+  shared?: boolean;
+}
+export const AI_PROVIDER_NAME: Record<AiProvider, string> = { anthropic: 'Claude', openai: 'ChatGPT' };
+/** 키 모양으로 어느 AI 인지(서버 providerOfKey 와 같게) */
+export function providerOfKey(key: string): AiProvider | null {
+  const k = key.trim();
+  if (/^sk-ant-[A-Za-z0-9_-]{20,}$/.test(k)) return 'anthropic';
+  if (/^sk-[A-Za-z0-9_-]{20,}$/.test(k)) return 'openai';
+  return null;
+}
+export const ABOUT_MAX = 4000;
 
 /** parseEventDraft 가 돌려주는 일정 초안 */
 export interface EventDraft {
