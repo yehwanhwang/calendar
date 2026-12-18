@@ -141,7 +141,7 @@ data class Ended(
 sealed interface AuthState {
     data object Loading : AuthState
     data object LoggedOut : AuthState
-    /** 로그인은 했지만 아직 커플 캘린더가 없다: 새로 만들거나 초대 코드로 들어간다 */
+    /** 로그인은 했지만 아직 캘린더가 없다: 새로 만들거나 초대 코드로 들어간다 */
     data class NeedCouple(val name: String, val taken: List<String>) : AuthState
     data object Ready : AuthState
 }

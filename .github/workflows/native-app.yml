@@ -56,17 +56,27 @@ jobs:
           done
           exit 1
 
-      - name: 미리 보기 릴리스에 올리기
+      # main 빌드는 정식 릴리스(Latest)로 올리고 calendar.apk 도 붙인다 → 웹의 '앱 받기'·'앱 새 버전 받기'
+      # (releases/latest/download/calendar.apk)가 이 앱을 받는다. 다른 브랜치는 시험용 미리 보기(prerelease).
+      - name: 릴리스에 올리기
         if: steps.key.outputs.mode == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/release/app-release.apk calendar-native.apk
           cp app/build/outputs/bundle/release/app-release.aab calendar-native.aab
-          gh release create "native-${{ github.run_number }}" calendar-native.apk calendar-native.aab \
-            --target "${{ github.sha }}" --prerelease \
-            --title "새 네이티브 앱 미리 보기 ${{ github.run_number }} (${{ github.ref_name }})" \
-            --notes "새로 만든 네이티브 앱 미리 보기예요. 폰에서 calendar-native.apk 를 받아 설치하면 지금 앱 위에 업데이트돼요."
+          if [ "${{ github.ref_name }}" = "main" ]; then
+            cp calendar-native.apk calendar.apk
+            gh release create "native-${{ github.run_number }}" calendar.apk calendar-native.apk calendar-native.aab \
+              --target "${{ github.sha }}" --latest \
+              --title "캘린더 앱 ${{ github.run_number }}" \
+              --notes "폰에서 calendar.apk 를 받아 설치하면 지금 앱 위에 업데이트돼요."
+          else
+            gh release create "native-${{ github.run_number }}" calendar-native.apk calendar-native.aab \
+              --target "${{ github.sha }}" --prerelease \
+              --title "캘린더 앱 미리 보기 ${{ github.run_number }} (${{ github.ref_name }})" \
+              --notes "시험용 미리 보기예요. 폰에서 calendar-native.apk 를 받아 설치하면 지금 앱 위에 업데이트돼요."
+          fi
 
       # 플레이 스토어 내부 테스트 트랙에 올린다 → 두 폰이 플레이 스토어로 자동 업데이트.
       # 비밀 값 PLAY_SERVICE_ACCOUNT_JSON 이 있고 native-app·main 브랜치일 때만. 첫 번째 AAB 는 플레이 콘솔에 직접 올려야 한다.

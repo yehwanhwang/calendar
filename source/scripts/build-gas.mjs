@@ -12,7 +12,7 @@ const out = await build({
   legalComments: 'none',
   charset: 'utf8',
 });
-const head = `// 부부 캘린더 서버 — 이 파일을 Apps Script 편집기의 Code.gs 에 통째로 붙여 넣는다.
+const head = `// 캘린더 옛 서버 — 이 파일을 Apps Script 편집기의 Code.gs 에 통째로 붙여 넣는다.
 // 직접 고치지 말고 server/ 를 고친 뒤 npm run build:gas 로 다시 만든다.
 `;
 const tail = `

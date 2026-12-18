@@ -16,7 +16,7 @@ function makeTab(ss, name) {
   return sh;
 }
 
-// ---- 사진 일기 사진: 이 스크립트를 만든 구글 계정의 드라이브 '부부 캘린더 사진' 폴더 ----
+// ---- 사진 일기 사진: 이 스크립트를 만든 구글 계정의 드라이브 '캘린더 사진' 폴더 ----
 // 권한은 drive.file(이 스크립트가 만든 파일만)이라 드라이브의 다른 파일에는 손대지 않는다.
 const DRIVE = 'https://www.googleapis.com/drive/v3/files';
 const driveAuth = () => ({ Authorization: `Bearer ${ScriptApp.getOAuthToken()}` });
@@ -29,7 +29,7 @@ function photoFolder() {
     method: 'post',
     contentType: 'application/json',
     headers: driveAuth(),
-    payload: JSON.stringify({ name: '부부 캘린더 사진', mimeType: 'application/vnd.google-apps.folder' }),
+    payload: JSON.stringify({ name: '캘린더 사진', mimeType: 'application/vnd.google-apps.folder' }),
     muteHttpExceptions: true,
   });
   if (r.getResponseCode() !== 200) throw new Error(`드라이브 폴더를 만들지 못했어요 ${r.getResponseCode()} ${r.getContentText().slice(0, 200)}`);
@@ -327,7 +327,7 @@ function missingLabel(t, d) {
 }
 
 export function doGet() {
-  return ContentService.createTextOutput('부부 캘린더 서버가 동작 중이에요.');
+  return ContentService.createTextOutput('캘린더 서버가 동작 중이에요.');
 }
 
 /** 처음 한 번: 탭을 만들고 알림 키를 만든다. 다시 실행해도 안전하다. */
@@ -351,7 +351,7 @@ export function setup() {
 }
 
 export function onOpen() {
-  SpreadsheetApp.getUi().createMenu('부부 캘린더').addItem('점검', 'check').addItem('새 서버로 옮기기', 'migrateToCloudflare').addItem('빠진 것 더 옮기기', 'migrateMissing').addToUi();
+  SpreadsheetApp.getUi().createMenu('캘린더').addItem('점검', 'check').addItem('새 서버로 옮기기', 'migrateToCloudflare').addItem('빠진 것 더 옮기기', 'migrateMissing').addToUi();
 }
 
 function fcmOk(json) {
@@ -377,6 +377,6 @@ export function check() {
     `${mark(!!p.getProperty('PHOTO_FOLDER'))} 사진 일기 드라이브 폴더 (setup 이 만들어요)`,
     `${mark(TABLES.every((t) => SpreadsheetApp.getActiveSpreadsheet().getSheetByName(t)))} 시트 탭 ${TABLES.length}개`,
   ];
-  SpreadsheetApp.getUi().alert('부부 캘린더 점검', lines.join('\n'), SpreadsheetApp.getUi().ButtonSet.OK);
+  SpreadsheetApp.getUi().alert('캘린더 점검', lines.join('\n'), SpreadsheetApp.getUi().ButtonSet.OK);
   return lines.join('\n');
 }

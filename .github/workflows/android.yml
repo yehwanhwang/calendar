@@ -98,7 +98,7 @@ jobs:
           PRE=""
           if grep -q '^KAKAO_NATIVE_APP_KEY=0000' android/gradle.properties; then PRE="--prerelease"; fi
           gh release create "android-${{ github.run_number }}" calendar.apk \
-            --title "부부 캘린더 앱 ${{ github.run_number }}" \
+            --title "캘린더 옛 앱 ${{ github.run_number }}" \
             --notes "폰에서 calendar.apk 를 받아 설치하세요. 이미 깔려 있으면 그 위에 업데이트돼요. (카카오 키 해시: ${{ steps.key.outputs.hash }})" $PRE
 
       - name: 빌드 기록 남기기 (ci-logs 브랜치)
