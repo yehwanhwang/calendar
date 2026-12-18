@@ -1152,12 +1152,27 @@ textarea {
   color: #fff;
 }
 
-/* AI 참여자: 로봇 프사 + 짝의 말처럼 왼쪽 말풍선(흑백) */
-.bubbles li.bot {
+/* 왼쪽 말(짝·AI)은 같은 모양: 프사 + 이름 + 말풍선. 이어 말하면 첫 말에만 프사·이름(src/lib/chatRun.ts) */
+.bubbles li.side {
   flex-direction: row;
   align-items: flex-start;
   gap: 8px;
   max-width: 86%;
+}
+
+.bubbles li.side.first {
+  margin-top: 6px;
+}
+
+.side-gap {
+  flex: none;
+  width: 28px;
+}
+
+.bot-ava.face {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--label);
 }
 
 .bot-ava {
@@ -1170,14 +1185,14 @@ textarea {
   box-shadow: inset 0 0 0 1.5px var(--label);
 }
 
-.bot-col {
+.side-col {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   min-width: 0;
 }
 
-.bot-col .bubble {
+.side-col .bubble {
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -1242,7 +1257,7 @@ textarea {
   overflow: hidden;
 }
 
-.bot-col .author {
+.side-col .author {
   font-size: 12px;
   color: var(--label2);
   margin: 0 0 3px 4px;

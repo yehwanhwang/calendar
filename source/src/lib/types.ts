@@ -168,6 +168,8 @@ export interface Member {
   role: Role;
   name: string;
   prefs: MemberPrefs;
+  /** 프로필 사진(앱에서 고른다, uploadPhoto 의 작은 것 t·큰 것 f) */
+  avatar?: { f: string; t: string } | null;
 }
 
 export const REPEAT_LABEL: Record<Repeat, string> = {

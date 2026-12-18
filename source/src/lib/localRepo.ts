@@ -5,7 +5,7 @@ import { addDays, newId, todayKST, weekday } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
 import { BOT_NAME, BOT_NAME_MAX, botProfile, worthReading } from './bot';
 
-const KEY = 'couple-calendar-demo-v6';
+const KEY = 'couple-calendar-demo-v7';
 // 예시 두 사람: 지우(만든 사람, 자리 a)·하늘(들어온 사람, 자리 b)
 const PERSON_A = 'demo-a';
 const PERSON_B = 'demo-b';
@@ -192,6 +192,7 @@ export function seed(today = todayKST()): DemoData {
     c(walk.id, PERSON_A, '다음엔 한강까지 걸어가요', 3000),
     c(trip.id, PERSON_B, '렌터카는 내가 예약할게요', 600, [{ userId: PERSON_A, emoji: '👍' }]),
     c(hike.id, PERSON_B, '휴양림에서 1박 하고 아침에 올라가요', 900),
+    c(hike.id, PERSON_B, '저녁은 휴양림 앞 식당 예약해 둘게요', 899),
     c(hike.id, PERSON_A, '좋아요 8시 출발!', 880),
     // 미리 챙겨요: 실제 서버는 매일 아침 일정을 읽고 알맞은 날 남긴다
     {
