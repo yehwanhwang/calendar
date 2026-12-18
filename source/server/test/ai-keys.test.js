@@ -1,14 +1,14 @@
 // 사람마다 AI 키(Claude 또는 ChatGPT): 키 고르기, ChatGPT 요청 모양, 동기화에 안 나감, 짝 해제 때 지움
 import { describe, expect, it } from 'vitest';
 import { memoryService } from '../memory-service.js';
-import { aiJson, aiText, providerOfKey, strictOk, stripLinks } from '../ai.js';
+import { aiJson, aiText, providerOfKey, strictOk, stripLinks, withSharedKey } from '../ai.js';
 
 const SITE = 'https://calendar.example/';
 const CLAUDE_KEY = `sk-ant-api03-${'a'.repeat(40)}`;
 const GPT_KEY = `sk-proj-${'b'.repeat(40)}`;
 const BAD_KEY = `sk-proj-${'x'.repeat(40)}`;
 
-function setup(props = {}) {
+function setup(props = {}, extra = {}) {
   const calls = [];
   const draft = {
     note: '',
@@ -89,6 +89,7 @@ function setup(props = {}) {
     fetch,
     now: () => Date.parse('2026-12-12T00:00:00Z'),
     props: { KAKAO_REST_KEY: 'REST', SITE_URL: SITE, ...props },
+    ...extra,
   });
   const call = (fn, token, p = {}) => m.call({ fn, token, p });
   const login = async (n) => (await call('login', undefined, { code: `u${n}`, redirect_uri: SITE })).data.token;
@@ -204,6 +205,31 @@ describe('사람마다 AI 키', () => {
     expect((await s.call('parseEventDraft', b, { text: '내일 저녁' })).error).toBe('ai_not_configured');
     expect((await s.call('parseEventDraft', a, { text: '내일 저녁' })).ok).toBe(true);
     expect(s.calls.at(-1).req.headers.authorization).toBe(`Bearer ${CLAUDE_KEY}`);
+  });
+
+  it('공용 키는 정해 둔 커플만 쓰고, 다른 커플은 자기 키로만', async () => {
+    let first = null;
+    const s = setup({ ANTHROPIC_API_KEY: 'sk-ant-shared' }, { sharedAi: (id) => (first ??= id) === id });
+    const ours = await couple(s);
+    const c = await s.login(3);
+    await s.call('createCouple', c, { name: '남' });
+    await s.call('setAiConsent', c, { on: true });
+
+    expect((await s.call('aiStatus', ours.b)).data).toMatchObject({ ready: true, shared: true });
+    expect((await s.call('parseEventDraft', ours.b, { text: '15일 2시 치과' })).ok).toBe(true);
+    expect(s.calls.at(-1).req.headers.authorization).toBe('Bearer sk-ant-shared');
+
+    expect((await s.call('aiStatus', c)).data).toMatchObject({ ready: false, shared: false });
+    expect((await s.call('parseEventDraft', c, { text: '15일 2시 치과' })).error).toBe('ai_not_configured');
+    await s.call('setAiKey', c, { key: GPT_KEY });
+    expect((await s.call('parseEventDraft', c, { text: '15일 2시 치과' })).ok).toBe(true);
+    expect(s.calls.at(-1).req.headers.Authorization).toBe(`Bearer ${GPT_KEY}`);
+  });
+  it('withSharedKey 는 공용 키만 가린다', () => {
+    const prop = (k) => ({ ANTHROPIC_API_KEY: 'k', SITE_URL: 's' })[k] ?? null;
+    expect(withSharedKey(prop, false)('ANTHROPIC_API_KEY')).toBe(null);
+    expect(withSharedKey(prop, false)('SITE_URL')).toBe('s');
+    expect(withSharedKey(prop, true)('ANTHROPIC_API_KEY')).toBe('k');
   });
 
   it('짝 연결을 끊으면 키를 바로 지운다', async () => {

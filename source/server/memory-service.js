@@ -5,10 +5,11 @@ import { createCoupleApp } from './couple.js';
 import { createService, safeResolve } from './service.js';
 import { memoryStore } from './store-memory.js';
 import { b64url } from './util.js';
+import { withSharedKey } from './ai.js';
 
 /**
  * @param {{ fetch?(req): {code, text} | Promise, props?: Record<string,string>, now?(): number, random?(n): Uint8Array,
- *           fcmAccess?(): Promise, log?(m): void }} o
+ *           fcmAccess?(): Promise, log?(m): void, sharedAi?(coupleId): boolean }} o  sharedAi: 공용 AI 키를 쓸 커플(없으면 모두, 일꾼은 옛 서버에서 옮긴 커플만)
  */
 export function memoryService(o = {}) {
   const props = o.props ?? {};
@@ -62,6 +63,7 @@ export function memoryService(o = {}) {
       const store = memoryStore();
       const app = createCoupleApp({
         ...base,
+        prop: withSharedKey(base.prop, o.sharedAi ? o.sharedAi(id) : true),
         store,
         photos: photosFor(id),
         vapid: () => directory.vapidKeys(),
