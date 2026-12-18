@@ -413,6 +413,16 @@ export function pickAiKey(ctx, who = null) {
   return shared ? { provider: 'anthropic', apiKey: shared, owner: null } : null;
 }
 
+/**
+ * 공용 키(일꾼 비밀 값 ANTHROPIC_API_KEY)는 정해 둔 커플만 쓴다(2026-12-18 사용자: "연결되었으면 공용 키로 묶어서 쓰고
+ * 다른 사람들은 각자의 키를"). 그 밖의 커플에게는 공용 키가 없는 것처럼 prop 을 감싼다.
+ * @param prop    일꾼 설정 읽기 (k) => 값|null
+ * @param allowed 이 커플이 공용 키를 써도 되는지
+ */
+export function withSharedKey(prop, allowed) {
+  return (k) => (k === 'ANTHROPIC_API_KEY' && !allowed ? null : prop(k));
+}
+
 /** AI 를 부를 키가 있는지(who 가 없으면 cron 기준) */
 export const hasAiKey = (ctx, who = null) => !!pickAiKey(ctx, who);
 

@@ -7,6 +7,7 @@ import { createCoupleApp } from '../server/couple.js';
 import { createService, safeResolve } from '../server/service.js';
 import { fcmAccessTokenAsync } from '../server/fcm.js';
 import { b64url } from '../server/util.js';
+import { withSharedKey } from '../server/ai.js';
 import { sqlStore } from './sql-store.js';
 
 const random = (n) => crypto.getRandomValues(new Uint8Array(n));
@@ -142,15 +143,40 @@ export class Directory extends DurableObject {
 
 /** 커플 하나의 데이터. 커플마다 하나씩 따로 있어서 서로 섞일 수 없다. */
 export class Couple extends DurableObject {
-  app(coupleId) {
+  /**
+   * 공용 AI 키를 쓸 수 있는 커플인지: 옛 서버에서 옮겨 온 첫 커플(만든 두 사람)과 일꾼 변수 AI_SHARED_COUPLES(쉼표로 나눈 커플 id)만.
+   * 다른 커플은 설정 → 내 AI 키에 넣은 자기 키로만 AI 를 쓴다. 디렉터리에 한 번 물어 기억한다.
+   */
+  async sharedAi(coupleId) {
+    if (this.shared && this.shared.id === coupleId) return this.shared.ok;
+    const extra = String(this.env.AI_SHARED_COUPLES ?? '')
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean);
+    let ok = extra.includes(coupleId);
+    if (!ok) {
+      try {
+        ok = (await directoryStub(this.env).legacyCoupleId()) === coupleId;
+      } catch (e) {
+        log(`공용 키 확인 실패 ${e && e.message}`);
+        return false; // 다음 요청 때 다시 묻는다
+      }
+    }
+    this.shared = { id: coupleId, ok };
+    return ok;
+  }
+  async app(coupleId) {
     if (this.cached && this.cached.id === coupleId) return this.cached.app;
     const { ctx, env } = this;
+    const shared = await this.sharedAi(coupleId);
+    // 기다리는 사이 다른 요청이 먼저 만들었으면 그것을 쓴다(커플 규칙은 하나만)
+    if (this.cached && this.cached.id === coupleId) return this.cached.app;
     const app = createCoupleApp({
       store: sqlStore(ctx.storage.sql),
       lock: (fn) => ctx.storage.transactionSync(fn),
       now: () => Date.now(),
       random,
-      prop: propsOf(env),
+      prop: withSharedKey(propsOf(env), shared),
       fetch: doFetch,
       fetchAll: (reqs) => Promise.all(reqs.map(doFetch)),
       log,
@@ -166,11 +192,11 @@ export class Couple extends DurableObject {
     this.cached = { id: coupleId, app };
     return app;
   }
-  handle(coupleId, body, who) {
-    return this.app(coupleId).handle(body, who);
+  async handle(coupleId, body, who) {
+    return (await this.app(coupleId)).handle(body, who);
   }
-  internal(coupleId, op, args) {
-    const fn = this.app(coupleId).internal[op];
+  async internal(coupleId, op, args) {
+    const fn = (await this.app(coupleId)).internal[op];
     if (!fn) throw new Error(`unknown internal ${op}`);
     return fn(args);
   }
