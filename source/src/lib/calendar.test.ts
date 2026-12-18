@@ -3,7 +3,7 @@ import type { CalEvent } from './types';
 import { expandEvent, nextOccurrence, onDay, expandAll } from './recurrence';
 import { lunarToSolar, solarToLunar } from './lunar';
 import { loadHolidays } from './holidays';
-import { applyHeart, isHearted, upcomingAnniversaries, upcomingDays, upcomingStarred } from './anniversary';
+import { BAND_DAYS, applyHeart, isHearted, upcomingAnniversaries, upcomingDays, upcomingStarred } from './anniversary';
 import { addDays, diffDays, formatSpan, todayKST, weekday } from './dates';
 import { layoutWeek } from './layout';
 
@@ -133,6 +133,12 @@ describe('anniversary', () => {
     expect(upcomingStarred([trip], '2027-01-27')).toEqual([]);
     // 기념일에 별표를 같이 켜도 한 번만
     expect(upcomingDays([{ ...bday, starred: true }], '2026-12-16')).toHaveLength(1);
+  });
+
+  it('band shows only days within a month (far D-days wait until then)', () => {
+    const trip = ev({ id: 'trip', title: '가족여행 무주', startDate: '2027-01-24', endDate: '2027-01-26', starred: true });
+    expect(upcomingDays([trip], '2026-12-18', BAND_DAYS)).toEqual([]);
+    expect(upcomingDays([trip], '2026-12-25', BAND_DAYS)[0]).toMatchObject({ dday: 30 });
   });
 
   it('one heart: yearly hearted = anniversary (kind from title), others = D-day only', () => {

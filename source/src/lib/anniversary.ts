@@ -168,6 +168,12 @@ export function upcomingStarred(events: CalEvent[], today: string, withinDays = 
   return out;
 }
 
+/**
+ * 달력 위 띠는 이만큼 남은 날부터 보인다(2026-12-18 사용자: 너무 많이 남은 D-day 는 벌써 봐도 의미 없다).
+ * 띠를 눌러 여는 '다가오는 날' 목록은 그대로 1년 넘게 보인다.
+ */
+export const BAND_DAYS = 30;
+
 /** 달력 위 띠·목록: 하트 켠 일정(기념일 + 기다리는 날)을 가까운 순으로 */
 export function upcomingDays(events: CalEvent[], today: string, withinDays = 366): AnniversaryInfo[] {
   return [...upcomingAnniversaries(events, today, withinDays), ...upcomingStarred(events, today, withinDays)].sort(

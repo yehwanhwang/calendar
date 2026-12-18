@@ -187,7 +187,7 @@ fun EditorScreen(screen: Screen.Editor) {
             }
             if (hearted) {
                 val yearly = e.repeat == "yearly" || e.repeat == "lunar_yearly"
-                Text(if (yearly) "달력 위에 D-day 로 보여요. 매년 2주 전과 당일에 알려 드려요." else "달력 위에 D-day 로 보여요.", style = T.small, color = p.muted, modifier = Modifier.padding(bottom = 8.dp))
+                Text(if (yearly) "한 달 앞부터 달력 위에 D-day 로 보여요. 매년 2주 전과 당일에 알려 드려요." else "한 달 앞부터 달력 위에 D-day 로 보여요.", style = T.small, color = p.muted, modifier = Modifier.padding(bottom = 8.dp))
             }
             if (aiNote.isNotEmpty()) Text(aiNote, style = T.small, color = p.muted, modifier = Modifier.padding(bottom = 8.dp))
             if (suggestions.isNotEmpty()) {

@@ -108,6 +108,11 @@ class DomainTest {
         assertEquals(0, Anniversaries.starred(listOf(trip), "2027-01-27").size)
         assertEquals(1, Anniversaries.upcomingDays(listOf(bday.copy(starred = true)), "2026-12-16").size)
     }
+    @Test fun bandOnlyWithinAMonth() {
+        val trip = ev("가족여행 무주", "2027-01-24").copy(endDate = "2027-01-26", starred = true)
+        assertEquals(0, Anniversaries.upcomingDays(listOf(trip), "2026-12-18", Anniversaries.BAND_DAYS).size)
+        assertEquals(30L, Anniversaries.upcomingDays(listOf(trip), "2026-12-25", Anniversaries.BAND_DAYS).single().dday)
+    }
     @Test fun oneHeart() {
         val trip = Anniversaries.applyHeart(ev("가족여행 무주", "2027-01-24"), true)
         assertEquals(listOf(false, true), listOf(trip.isAnniversary, trip.starred))
