@@ -207,11 +207,6 @@ private fun Main() {
 private fun Home() {
     val data by Repo.data.collectAsState()
     val unseen = data?.unseenActivity ?: 0
-    // 혼자 쓰는 동안은 알림 탭을 숨긴다(내가 한 일만 쌓이는 곳이 된다). 예전에 함께 쓰던 사람이 남긴 알림이 있으면 그대로 둔다
-    val full by Repo.full.collectAsState()
-    val snap = data
-    val alone = snap != null && !(full ?: (snap.partner != null))
-    val showActivity = !alone || Nav.tab == Tab.Activity || snap?.shownActivity?.any { it.actorId != snap?.userId } == true
     // 키보드가 올라오면(달력 시트의 할 일 입력) 화면을 키보드 위까지로 줄이고 아래 탭 줄은 숨긴다.
     // enableEdgeToEdge 라 adjustResize 만으로는 줄지 않는다.
     val keyboard = WindowInsets.isImeVisible
@@ -224,20 +219,18 @@ private fun Home() {
                 Tab.Memo -> MemoScreen()
             }
         }
-        if (!keyboard && (Nav.copyFrom == null || Nav.tab != Tab.Calendar)) BottomNav(unseen, showActivity)
+        if (!keyboard && (Nav.copyFrom == null || Nav.tab != Tab.Calendar)) BottomNav(unseen)
     }
 }
 
 @Composable
-private fun BottomNav(unseen: Int, showActivity: Boolean) {
+private fun BottomNav(unseen: Int) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().background(p.bg).navigationBarsPadding()) {
         Divider()
         Row(Modifier.fillMaxWidth().height(68.dp), verticalAlignment = Alignment.CenterVertically) {
             NavItem(Ic.calendar, "일정", Tab.Calendar)
             NavItem(Ic.photo, "일기", Tab.Diary)
-            // 알림 탭이 없을 때(혼자)는 일정·일기·메모를 나란히 두고 + 는 오른쪽 끝에
-            if (!showActivity) NavItem(Ic.memo, "메모", Tab.Memo)
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Box(
                     Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(p.ink)
@@ -251,10 +244,8 @@ private fun BottomNav(unseen: Int, showActivity: Boolean) {
                     contentAlignment = Alignment.Center,
                 ) { Icon(Ic.plus, "새로 만들기", tint = p.onInk, modifier = Modifier.size(24.dp)) }
             }
-            if (showActivity) {
-                NavItem(Ic.bell, "알림", Tab.Activity, badge = unseen)
-                NavItem(Ic.memo, "메모", Tab.Memo)
-            }
+            NavItem(Ic.bell, "알림", Tab.Activity, badge = unseen)
+            NavItem(Ic.memo, "메모", Tab.Memo)
         }
     }
 }

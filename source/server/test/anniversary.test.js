@@ -293,5 +293,10 @@ describe('혼자 쓰는 캘린더의 기념일', () => {
     s.pushes.length = 0;
     expect((await app.internal.annReminders({ today: '2027-05-04' })).queued).toBe(1);
     expect(s.pushes[0].notification.body).not.toMatch(/둘|상대방|함께/);
+    // 알림 탭에도 AI 가 남긴 기록으로 쌓인다(2주 전 + 당일)
+    const rows = (await s.call('sync', a)).data.changes.activity.filter((x) => x.kind === 'ai_ann');
+    expect(rows).toHaveLength(2);
+    expect(rows.every((x) => x.actorId === null && x.eventId)).toBe(true);
+    expect(rows.map((x) => x.title).join(' ')).toContain('2주 남았어요');
   });
 });

@@ -329,3 +329,127 @@ describe('혼자 쓰는 캘린더', () => {
     expect(s.pushes[0].token).toContain('fcm-token-A');
   });
 });
+
+describe('아침 브리핑 · 알림 탭의 AI 기록', () => {
+  async function solo(s) {
+    const a = await s.login(1);
+    const made = await s.call('createCouple', a, { name: '예' });
+    await s.call('savePush', a, { subscription: { fcmToken: `fcm-token-A-${'x'.repeat(30)}` } });
+    const cats = (await s.call('sync', a)).data.changes.categories;
+    return { a, app: s.coupleApp(made.data.couple.id), cat: cats.find((c) => c.kind !== 'todo').id, todo: cats.find((c) => c.kind === 'todo').id };
+  }
+  const activity = async (s, t) => (await s.call('sync', t)).data.changes.activity;
+  const todoList = (categoryId, date, items) => ev({ title: '할 일', categoryId, startDate: date, endDate: date, checklist: items.map(([text, done]) => ({ id: crypto.randomUUID(), text, done, doneBy: null })) });
+
+  it('혼자: 오늘 일정·남은 할 일·내일 일정을 읽고 브리핑을 알림 탭에 남기고 알린다(하루 한 번)', async () => {
+    const s = setup();
+    const { a, app, cat, todo } = await solo(s);
+    await s.call('saveEvent', a, { event: ev({ title: '치과', categoryId: cat, startDate: '2026-12-16', endDate: '2026-12-16', startTime: '15:00', endTime: '16:00', checklist: [{ id: crypto.randomUUID(), text: '보험 서류', done: false, doneBy: null }] }) });
+    await s.call('saveEvent', a, { event: ev({ title: '요가', categoryId: cat, startDate: '2026-12-17', endDate: '2026-12-17', startTime: '07:00' }) });
+    await s.call('saveEvent', a, { event: ev({ title: '제주 여행', categoryId: cat, startDate: '2026-12-20', endDate: '2026-12-22', starred: true }) });
+    await s.call('saveEvent', a, { event: todoList(todo, '2026-12-16', [['세탁소 맡기기', false], ['장보기', true]]) });
+    await s.settle();
+    await s.call('setAiConsent', a, { on: true });
+    s.ai.length = 0;
+    s.pushes.length = 0;
+    s.queue.push(text('오늘은 오후 3시에 치과가 있어요. 보험 서류를 아직 안 챙겼어요. 내일 아침 7시에는 요가가 있어요.'));
+    expect(await app.internal.dailyBrief({ today: '2026-12-16' })).toEqual({ said: 1 });
+    // 읽은 것: 오늘 일정(안 챙긴 준비물), 남은 할 일(혼자면 내용까지), 내일 일정, 며칠 안 남은 기다리는 날. 검색은 쓰지 않는다
+    const asked = s.ai[0].messages[0].content[0].text;
+    expect(asked).toContain('15:00–16:00 치과');
+    expect(asked).toContain('아직 안 챙긴 준비물: 보험 서류');
+    expect(asked).toContain('- 세탁소 맡기기');
+    expect(asked).not.toContain('장보기');
+    expect(asked).toContain('07:00 요가');
+    expect(asked).toContain('4일 뒤');
+    expect(asked).not.toContain('카테고리');
+    expect(s.ai[0].system).toContain('한 사람이 혼자 써요');
+    expect(s.ai[0].tools ?? []).toEqual([]);
+    // 알림 탭: 사람이 아니라 AI 가 남긴 기록
+    const brief = (await activity(s, a)).filter((x) => x.kind === 'ai_brief');
+    expect(brief).toHaveLength(1);
+    expect(brief[0]).toMatchObject({ actorId: null, title: '오늘 브리핑', eventDate: '2026-12-16' });
+    expect(brief[0].detail).toContain('치과');
+    expect(s.pushes).toHaveLength(1);
+    expect(s.pushes[0].token).toContain('fcm-token-A');
+    expect(JSON.stringify(s.pushes[0])).toContain('오늘 브리핑');
+    expect(JSON.stringify(s.pushes[0])).toContain('#/activity');
+    // 같은 날 다시 돌아도 한 번뿐
+    expect(await app.internal.dailyBrief({ today: '2026-12-16' })).toEqual({ said: 0 });
+    expect(s.ai).toHaveLength(1);
+  });
+
+  it('오늘도 내일도 아무것도 없으면 AI 를 부르지 않고, AI 가 SKIP 하면 남기지 않는다', async () => {
+    const s = setup();
+    const { a, app, cat } = await solo(s);
+    await s.call('saveEvent', a, { event: ev({ title: '먼 일정', categoryId: cat, startDate: '2026-12-25', endDate: '2026-12-25' }) });
+    await s.settle();
+    await s.call('setAiConsent', a, { on: true });
+    s.ai.length = 0;
+    expect(await app.internal.dailyBrief({ today: '2026-12-16' })).toEqual({ said: 0 });
+    expect(s.ai).toHaveLength(0);
+    // 다음 날: 내일(12-18) 일정이 생겼지만 AI 가 알릴 게 없다고 하면 남기지 않는다
+    await s.call('saveEvent', a, { event: ev({ title: '산책', categoryId: cat, startDate: '2026-12-18', endDate: '2026-12-18' }) });
+    await s.settle();
+    s.ai.length = 0;
+    s.pushes.length = 0;
+    expect(await app.internal.dailyBrief({ today: '2026-12-17' })).toEqual({ said: 0 });
+    expect(s.ai).toHaveLength(1);
+    expect((await activity(s, a)).filter((x) => x.kind === 'ai_brief')).toHaveLength(0);
+    expect(s.pushes).toHaveLength(0);
+  });
+
+  it('AI 를 켜지 않았으면 브리핑을 만들지 않는다', async () => {
+    const s = setup();
+    const { a, app, cat } = await solo(s);
+    await s.call('saveEvent', a, { event: ev({ title: '치과', categoryId: cat, startDate: '2026-12-16', endDate: '2026-12-16' }) });
+    await s.settle();
+    s.ai.length = 0;
+    expect(await app.internal.dailyBrief({ today: '2026-12-16' })).toEqual({ said: 0 });
+    expect(s.ai).toHaveLength(0);
+  });
+
+  it('둘이 쓰면: 두 사람에게 알리고, 할 일은 수만 말하고, 묶음을 끈 사람에게는 보내지 않는다', async () => {
+    const s = setup();
+    const { a, b, app, cat } = await couple(s);
+    const cats = (await s.call('sync', a)).data.changes.categories;
+    const todo = cats.find((c) => c.kind === 'todo').id;
+    await s.call('saveEvent', a, { event: ev({ title: '저녁 약속', categoryId: cat, startDate: '2026-12-16', endDate: '2026-12-16', startTime: '19:00' }) });
+    await s.call('saveEvent', a, { event: todoList(todo, '2026-12-16', [['비밀 선물 사기', false]]) });
+    await s.settle();
+    await s.call('setAiConsent', a, { on: true });
+    await s.call('savePrefs', b, { prefs: { notify: { suggest: false } } });
+    s.ai.length = 0;
+    s.pushes.length = 0;
+    s.queue.push(text('오늘 저녁 7시에 저녁 약속이 있어요.'));
+    expect(await app.internal.dailyBrief({ today: '2026-12-16' })).toEqual({ said: 1 });
+    const asked = s.ai[0].messages[0].content[0].text;
+    expect(asked).toContain('19:00 저녁 약속');
+    expect(asked).toContain('1개(각자 목록)');
+    expect(asked).not.toContain('비밀 선물');
+    expect(s.ai[0].system).not.toContain('한 사람이 혼자 써요');
+    expect(s.pushes).toHaveLength(1);
+    expect(s.pushes[0].token).toContain('fcm-token-A');
+    expect((await activity(s, b)).filter((x) => x.kind === 'ai_brief')).toHaveLength(1);
+  });
+
+  it('AI 가 일정 대화에 남긴 말(미리 챙겨요·물음 답)도 알림 탭에 남는다', async () => {
+    const s = setup();
+    const { a, app, cat } = await solo(s);
+    const hike = ev({ title: '중미산 등산', categoryId: cat });
+    await s.call('saveEvent', a, { event: hike });
+    await s.settle();
+    await s.call('setAiConsent', a, { on: true });
+    s.queue.push(text(JSON.stringify({ checks: [{ key: `${hike.id}:${hike.startDate}`, worth: true, notifyOn: '2026-12-16', focus: '정상 기온', lesson: '' }] })));
+    s.queue.push(text('정상은 영하 7도예요.\n준비물: 아이젠'));
+    await app.internal.prepTips({ today: '2026-12-16' });
+    s.queue.push(text(JSON.stringify({ help: true, focus: '중미산 일몰 시각' })));
+    s.queue.push(text('그날 해는 오후 5시 20분쯤 져요.'));
+    await s.call('addComment', a, { id: crypto.randomUUID(), eventId: hike.id, body: '몇 시까지 내려와야 안 어두워?' });
+    await s.settle();
+    const rows = (await activity(s, a)).filter((x) => x.kind.startsWith('ai_'));
+    expect(rows.map((x) => x.kind).sort()).toEqual(['ai_answer', 'ai_prep']);
+    expect(rows.find((x) => x.kind === 'ai_prep')).toMatchObject({ actorId: null, eventId: hike.id, title: '중미산 등산', detail: '정상은 영하 7도예요.', eventDate: hike.startDate });
+    expect(rows.find((x) => x.kind === 'ai_answer').detail).toBe('그날 해는 오후 5시 20분쯤 져요.');
+  });
+});

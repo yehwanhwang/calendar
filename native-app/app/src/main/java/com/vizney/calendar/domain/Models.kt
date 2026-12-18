@@ -230,6 +230,10 @@ object Labels {
         "diary_created" to "사진 일기를 올렸어요",
         "diary_like" to "일기에 하트를 남겼어요",
         "diary_comment" to "일기에 댓글을 남겼어요",
+        // AI 가 남긴 것(actorId 없음). 기념일 알림(ai_ann)은 기록의 제목을 그대로 쓴다
+        "ai_prep" to "미리 챙겨 봤어요",
+        "ai_answer" to "물음에 답했어요",
+        "ai_brief" to "오늘 브리핑",
     )
 }
 

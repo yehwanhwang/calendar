@@ -109,6 +109,15 @@ const NOTE_SYSTEM = `너는 혼자 쓰거나 두 사람이 함께 쓰는 캘린�
 - 준비물에 넣을 만한 물건을 권하면 마지막 줄에 '준비물: 물건1, 물건2' (5개까지, 이미 준비물에 있는 것은 빼고). 없으면 그 줄을 쓰지 않는다.
 - 찾아봐도 확실한 답이 없거나 도움이 안 되면 한 낱말 SKIP 만 쓴다. 선물·쇼핑 추천은 하지 않는다.`;
 
+const BRIEF_SYSTEM = `너는 혼자 쓰거나 두 사람이 함께 쓰는 캘린더의 AI 야. 매일 아침 오늘 하루를 한눈에 알려 주는 브리핑을 쓴다.
+- 오늘 일정을 시간 순으로 먼저 말하고, 남은 할 일, 내일 일정을 한 마디씩 잇는다. 없는 것은 말하지 않는다.
+- 받은 정보에서 미리 알아 두면 좋은 것이 보이면 한 가지만 짚는다: 시간이 겹치거나 빠듯한 일정, 아직 안 챙긴 준비물, 며칠 안 남은 기다리는 날·기념일.
+- 받은 정보에 없는 것(날씨·교통·장소 사정)은 지어내지 않는다. 일반론(화이팅, 좋은 하루)이나 인사말로 채우지 않는다.
+- 2~4문장, 친근한 해요체. 이모지·목록·마크다운 없이 이어 쓴 글. 일정 제목은 받은 그대로. 사람 이름 대신 '두 분'.
+- 알려 줄 만한 것이 없으면 한 낱말 SKIP 만 쓴다.`;
+/** 브리핑이 내다보는 날 수(다가오는 기다리는 날·기념일) */
+const BRIEF_AHEAD = 7;
+
 /** 혼자 쓰는 캘린더일 때 안내문 끝에 붙이는 말 */
 const SOLO_TONE = `\n- 이 캘린더는 한 사람이 혼자 써요. '두 분'·'둘' 대신 그 한 사람에게 말한다(부를 말이 필요하면 생략).`;
 const SOLO_JUDGE = `\n- 이 캘린더는 한 사람이 혼자 써요. 대화방에는 이 사람과 너뿐이라, 올라온 말은 혼자 적어 두는 메모이거나 너에게 묻는 말이야. 찾아보거나 일정 정보로 답할 수 있는 물음·궁금증이면 help=true, 혼자 적어 두는 메모·기록·다짐이면 false.`;
@@ -118,6 +127,8 @@ export default (ctx) => {
   const today = () => kstToday(ctx.env.now());
   const members = () => live('members').map((r) => r.data);
   const solo = () => members().length < 2;
+  /** 일정 카테고리가 하나뿐이면 카테고리를 말하지 않는다 */
+  const oneCat = (cats) => Object.values(cats).filter((c) => c.kind !== 'todo').length <= 1;
   /** 혼자 쓰는 캘린더면 안내문에 한 줄을 덧붙인다 */
   const sys = (prompt, extra = SOLO_TONE) => (solo() ? prompt + extra : prompt);
   const categories = () => Object.fromEntries(live('categories').map((r) => [r.id, r.data]));
@@ -176,6 +187,8 @@ export default (ctx) => {
     const c = { id: cid, eventId, authorId: null, authorName: BOT_NAME, bot: true, body: '', createdAt: prev?.createdAt ?? ctx.nowIso(), reactions: prev?.reactions ?? [], ...fields };
     store.put('comments', cid, c, `${e.title}: ${BOT_NAME} ${c.body.slice(0, 30)}`);
     if (pushTitle && c.body) {
+      // 알림 탭에도 남긴다(미리 챙겨 준 말 / 물음에 한 답)
+      ctx.logAi({ kind: fields.replyTo ? 'ai_answer' : 'ai_prep', eventId, title: e.title, detail: c.body.slice(0, 300), eventDate: fields.prepFor ?? e.startDate });
       for (const m of members()) {
         ctx.pushTo(m, { title: pushTitle, body: c.body.slice(0, 200), url: `./#/event/${eventId}`, tag: `comments-${eventId}` }, 'talk');
       }
@@ -313,6 +326,77 @@ export default (ctx) => {
     },
 
     internal: {
+      /**
+       * 매일 아침 cron: 오늘 일정·남은 할 일·내일 일정을 AI 가 읽고 짧은 브리핑을 써서 알림 탭에 남기고 폰으로 알린다
+       * (2026-12-18 사용자: 알림 탭에 '내가 일정을 추가했어요' 말고 AI 브리핑 같은 알림을). 하루 한 번, 검색 없이.
+       * 오늘도 내일도 아무것도 없으면 쓰지 않는다. 한 사람이라도 AI 를 켜고 키가 있어야 돈다.
+       */
+      dailyBrief: async (args = {}) => {
+        const day = args.today ?? today();
+        const ms = members();
+        if (!ms.length || !ms.some((m) => m.prefs?.aiConsent) || !hasAiKey(ctx)) return { said: 0 };
+        const key = `brief:${day}`;
+        if (data('prep', key)) return { said: 0 };
+        const cats = categories();
+        const all = live('events').map((r) => r.data);
+        const tomorrow = addDays(day, 1);
+        const occs = expandAll(all.filter((e) => cats[e.categoryId]?.kind !== 'todo'), day, addDays(day, BRIEF_AHEAD));
+        const todays = occs.filter((o) => o.date <= day && o.endDate >= day);
+        const nexts = occs.filter((o) => o.date === tomorrow);
+        const soon = occs.filter((o) => o.date > tomorrow && (o.event.starred === true || o.event.isAnniversary));
+        const todos = all.filter((e) => cats[e.categoryId]?.kind === 'todo' && e.startDate === day).flatMap((e) => e.checklist.filter((c) => !c.done).map((c) => c.text));
+        const done = (sent) =>
+          ctx.env.lock(() => {
+            store.put('prep', key, { id: key, date: day, at: ctx.nowIso(), sent }, 'brief');
+            store.flush();
+          });
+        if (!todays.length && !todos.length && !nexts.length) {
+          done(false);
+          return { said: 0 };
+        }
+        const line = (o) => {
+          const e = o.event;
+          const bits = [`${e.startTime ? `${e.startTime}${e.endTime ? `–${e.endTime}` : ''}` : o.date !== o.endDate ? `${dayText(o.date)}~${dayText(o.endDate)}` : '종일'} ${e.title}`];
+          if (!oneCat(cats) && cats[e.categoryId]) bits.push(`카테고리 ${cats[e.categoryId].name}`);
+          const left = (e.checklist ?? []).filter((c) => !c.done).map((c) => c.text);
+          if (left.length) bits.push(`아직 안 챙긴 준비물: ${left.join(', ').slice(0, 200)}`);
+          if (e.memo?.trim()) bits.push(`메모: ${e.memo.trim().slice(0, 200)}`);
+          return `- ${bits.join(' · ')}`;
+        };
+        const text = [
+          `오늘: ${dayText(day)}`,
+          `\n[오늘 일정]\n${todays.length ? todays.map(line).join('\n') : '없음'}`,
+          // 할 일은 각자 적는 것이라, 함께 쓰는 캘린더에서는 누구 것인지 드러나지 않게 수만 알린다
+          `\n[오늘 남은 할 일]\n${!todos.length ? '없음' : solo() ? todos.map((t) => `- ${t}`).join('\n').slice(0, 600) : `${todos.length}개(각자 목록)`}`,
+          `\n[내일(${dayText(tomorrow)}) 일정]\n${nexts.length ? nexts.map(line).join('\n') : '없음'}`,
+          soon.length ? `\n[며칠 안 남은 기다리는 날·기념일]\n${soon.slice(0, 5).map((o) => `- ${diffDays(o.date, day)}일 뒤 ${dayText(o.date)} ${o.event.title}`).join('\n')}` : '',
+          '\n오늘 아침 브리핑을 써 줘.',
+        ].join('\n');
+        let answer;
+        try {
+          answer = await aiText(aiEnvFor(ctx), { kind: 'prep.brief', system: sys(BRIEF_SYSTEM), content: [{ type: 'text', text }], effort: 'low' });
+        } catch (err) {
+          if (!SOFT.has(err?.code)) throw err;
+          ctx.env.log(`아침 브리핑 실패 ${err.code}`);
+          return { said: 0 };
+        }
+        const body = /^SKIP\b/.test(answer.trim()) ? '' : answer.trim().slice(0, 600);
+        if (!body) {
+          done(false);
+          return { said: 0 };
+        }
+        ctx.env.lock(() => {
+          if (data('prep', key)) return;
+          store.put('prep', key, { id: key, date: day, at: ctx.nowIso(), sent: true }, 'brief');
+          ctx.logAi({ kind: 'ai_brief', title: '오늘 브리핑', detail: body, eventDate: day });
+          const title = botPushTitle(botProfile(members()), '오늘 브리핑');
+          for (const m of members()) ctx.pushTo(m, { title, body: body.slice(0, 200), url: './#/activity', tag: `brief-${day}` }, 'suggest');
+          store.flush();
+        });
+        await ctx.sendPushes();
+        return { said: 1 };
+      },
+
       /**
        * 매일 아침 cron: 앞으로 열흘 일정 중 새로 생기거나 바뀐 것을 AI 가 읽고 '알려 줄 날'을 정한다(prep 표).
        * 알려 줄 날이 된 일정은 웹 검색으로 찾아보고 그 일정 대화에 한 마디를 남긴다. 한 회차에 한 번만.

@@ -2708,6 +2708,19 @@ textarea {
   -webkit-box-orient: vertical;
 }
 
+/* AI 가 남긴 말은 조금 더 길게, 아침 브리핑은 전부 보인다 */
+.act-quote.more {
+  -webkit-line-clamp: 3;
+}
+.act-quote.full {
+  display: block;
+  line-height: 1.45;
+}
+.act-quote.more,
+.act-quote.full {
+  word-break: keep-all;
+}
+
 .act-target {
   font-size: 13px;
   color: var(--label2);

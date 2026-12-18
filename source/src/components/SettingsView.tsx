@@ -207,7 +207,7 @@ export function SettingsView() {
             </label>
           ))}
         </div>
-        <p className="group-foot">{alone ? '끈 것은 폰 알림이 오지 않아요.' : '끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.'}</p>
+        <p className="group-foot">{alone ? '끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요.' : '끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.'}</p>
 
         <p className="group-label">AI</p>
         <div className="group">

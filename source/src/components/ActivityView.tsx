@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { go, useStore, withNim } from '../store';
 import type { Activity } from '../lib/types';
-import { ACTIVITY_LABEL } from '../lib/types';
+import { ACTIVITY_LABEL, isAiActivity } from '../lib/types';
+import { botProfile } from '../lib/bot';
 import { addDays, formatDay, nowTimeKST, todayKST } from '../lib/dates';
 import { isDemo } from '../lib/config';
 import { enablePush, pushState, type PushResult } from '../lib/push';
+import { BotAvatar } from './BotAvatar';
 import { Avatar, Icon, Nav, SettingsButton } from './ui';
 
 const PUSH_TEXT: Partial<Record<PushResult, string>> = {
@@ -26,9 +28,11 @@ function when(a: Activity, today: string): string {
   return nowTimeKST(t);
 }
 
-/** 알림: 두 사람이 바꾼 것들을 최신순으로 */
+/** 알림: AI 가 남긴 것(아침 브리핑·챙겨 준 말·기념일)과 함께 쓰는 사람이 바꾼 것들을 최신순으로 */
 export function ActivityView() {
-  const { activity, me, partner, members, events, memos, diary, markActivitySeen, repo } = useStore();
+  const { activity, me, partner, alone, members, events, memos, diary, markActivitySeen, repo } = useStore();
+  const bot = useMemo(() => botProfile(members), [members]);
+  const aiOn = !!me?.prefs?.aiConsent;
   const [push, setPush] = useState(() => (isDemo ? 'on' : pushState()));
   const [pushNote, setPushNote] = useState('');
   const today = todayKST();
@@ -67,7 +71,10 @@ export function ActivityView() {
   };
 
   const open = (a: Activity) => {
-    if (a.eventId && eventIds.has(a.eventId)) go(`/event/${a.eventId}${a.eventDate ? `?d=${a.eventDate}` : ''}`);
+    // 브리핑은 그 날 달력으로, 기념일 알림은 기념일 제안 화면으로
+    if (a.kind === 'ai_brief') go(a.eventDate ? `/?d=${a.eventDate}` : '/');
+    else if (a.kind === 'ai_ann' && a.eventId && eventIds.has(a.eventId)) go(`/anniversary?e=${a.eventId}${a.eventDate ? `&d=${a.eventDate}` : ''}`);
+    else if (a.eventId && eventIds.has(a.eventId)) go(`/event/${a.eventId}${a.eventDate ? `?d=${a.eventDate}` : ''}`);
     else if (a.memoId && memoIds.has(a.memoId)) go(`/memo?open=${a.memoId}`);
     else if (a.diaryId && diaryIds.has(a.diaryId)) go(`/diary?open=${a.diaryId}`);
   };
@@ -92,14 +99,16 @@ export function ActivityView() {
 
       {activity.length === 0 && (
         <p className="empty">
-          {partner
+          {!alone && partner
             ? `아직 알림이 없어요. ${partner.name}님이 일정을 추가하거나 댓글을 남기면 여기에 최신순으로 쌓여요.`
-            : '아직 알림이 없어요. 한 사람을 초대해 같이 쓰면, 그 사람이 바꾼 일정과 댓글이 여기에 쌓여요.'}
-          {!partner && !isDemo && repo.coupleInfo().multi && (
+            : aiOn
+              ? '아직 알림이 없어요. 일정이 있는 날 아침에 AI 가 오늘 브리핑을 남겨요. 미리 챙겨 주는 말과 기념일도 여기에 모여요.'
+              : 'AI 를 켜면 일정이 있는 날 아침마다 오늘 브리핑이 여기에 쌓여요. 미리 챙겨 주는 말과 기념일도 모여요.'}
+          {(alone || !partner) && !aiOn && (
             <>
               <br />
-              <button type="button" className="tint-btn bold" onClick={() => go('/invite')}>
-                함께 쓸 사람 초대하기
+              <button type="button" className="tint-btn bold" onClick={() => go('/settings')}>
+                설정에서 AI 켜기
               </button>
             </>
           )}
@@ -111,6 +120,31 @@ export function ActivityView() {
           <h2>{g.label}</h2>
           <ul className="act-list">
             {g.list.map((a) => {
+              if (isAiActivity(a)) {
+                const isNew = a.createdAt > seenBefore.current;
+                const linked = a.kind === 'ai_brief' || Boolean(a.eventId && eventIds.has(a.eventId));
+                const day = a.eventDate ? formatDay(a.eventDate) : '';
+                return (
+                  <li key={a.id}>
+                    <button type="button" className={`act-row ai ${isNew ? 'unread' : ''}`} disabled={!linked} onClick={() => open(a)}>
+                      {isNew && <span className="new-dot" aria-label="새 알림" />}
+                      <BotAvatar photo={bot.avatar} size={36} />
+                      <span className="act-main">
+                        <span className="act-line">
+                          {/* 기념일 알림은 AI 를 꺼도 오는 것이라 이름 없이 제목만 */}
+                          {a.kind === 'ai_ann' ? <b>{a.title}</b> : <><b>{bot.name || 'AI'}</b> {ACTIVITY_LABEL[a.kind]}</>}
+                        </span>
+                        {a.detail && <span className={`act-quote ${a.kind === 'ai_brief' ? 'full' : 'more'}`}>{a.detail}</span>}
+                        <span className="act-target">
+                          {a.kind === 'ai_brief' || a.kind === 'ai_ann' ? day : `${a.title}${day ? ` · ${day}` : ''}`}
+                          {!linked && ' · 지금은 없어요'}
+                        </span>
+                      </span>
+                      <span className="act-time">{when(a, today)}</span>
+                    </button>
+                  </li>
+                );
+              }
               const actor = members.find((m) => m.userId === a.actorId);
               const isMe = a.actorId === me?.userId;
               const who = isMe ? '내가' : `${withNim(actor?.name ?? '상대')}이`;
@@ -147,7 +181,7 @@ export function ActivityView() {
         </section>
       ))}
 
-      {activity.length > 0 && <p className="group-foot">알림을 끈 카테고리와 설정 → 알림 받기에서 끈 것은 여기에 보이지 않아요.</p>}
+      {activity.length > 0 && <p className="group-foot">{alone ? '설정 → 알림 받기에서 끈 것은 여기에 보이지 않아요.' : '알림을 끈 카테고리와 설정 → 알림 받기에서 끈 것은 여기에 보이지 않아요.'}</p>}
     </div>
   );
 }

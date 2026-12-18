@@ -173,11 +173,8 @@ const TABS: Array<{ id: Tab; path: string; label: string; icon: IconName }> = [
   { id: 'activity', path: '/activity', label: '알림', icon: 'bell' },
   { id: 'memo', path: '/memo', label: '메모', icon: 'note' },
 ];
-/** 혼자 쓰는 동안은 알림 탭을 숨긴다(내가 한 일만 쌓이는 곳이 된다). 예전에 함께 쓰던 사람이 남긴 알림이 있으면 그대로 보인다 */
-const useTabs = () => {
-  const { alone, activity, me } = useStore();
-  return alone && !activity.some((a) => a.actorId !== me?.userId) ? TABS.filter((t) => t.id !== 'activity') : TABS;
-};
+/** 알림 탭은 혼자 쓸 때도 있다(2026-12-18 사용자: AI 브리핑·AI 가 남긴 말이 쌓이는 곳) */
+const useTabs = () => TABS;
 
 function Routes({ route, cursor, setCursor, wide }: { route: ReturnType<typeof useRoute>; cursor: CalCursor; setCursor: (c: CalCursor) => void; wide: boolean }) {
   const { unread } = useStore();

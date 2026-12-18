@@ -39,9 +39,11 @@ let inviteCode = 'ABCDEF';
 async function enter(p, role) {
   if (role === FIRST) {
     await clickText(p, '.choice', '새 캘린더 만들기');
-    // 만들면 바로 달력(혼자 바로 쓴다). 혼자일 때는 알림 탭이 없다.
+    // 만들면 바로 달력(혼자 바로 쓴다). 알림 탭은 혼자일 때도 있고, 내가 한 일 대신 AI 브리핑이 쌓이는 곳이다.
     await p.waitForSelector('.tabbar', { timeout: 15000 });
-    check('혼자: 만들면 바로 달력, 알림 탭 숨김', !(await p.$$eval('.tabbar button', (b) => b.map((x) => x.textContent))).some((t) => t.includes('알림')));
+    check('혼자: 만들면 바로 달력, 알림 탭 있음', (await p.$$eval('.tabbar button', (b) => b.map((x) => x.textContent))).some((t) => t.includes('알림')));
+    await p.goto(base + '#/activity', { waitUntil: 'networkidle0' });
+    check('혼자: 알림 탭은 AI 브리핑 안내', (await text(p)).includes('오늘 브리핑') && !(await text(p)).includes('초대'), (await text(p)).slice(0, 120));
     // 여러 커플 서버: 설정 → 함께 쓸 사람 초대하기 화면에서 코드를 읽는다. 예전 서버는 코드 없이 남은 자리로.
     if (!process.env.LEGACY) {
       // 혼자일 때 카테고리는 '일정' 하나(내 이름 카테고리 없음, 할 일은 카테고리로 보이지 않음)

@@ -336,11 +336,17 @@ export default (ctx) => {
           planOf.set(a.key, c?.ideas?.plans?.[0] ?? null);
         }
         let queued = 0;
+        const logged = new Set();
         ctx.env.lock(() => {
           for (const { m, a, sid } of due) {
             if (data('annsent', sid)) continue;
             store.put('annsent', sid, { id: sid, at: ctx.nowIso() }, a.label);
             const { title, body } = reminderText(a, planOf.get(a.key), solo, a.event.annFor === m.userId);
+            // 알림 탭에도 한 번 남긴다(두 사람에게 같은 기록)
+            if (!logged.has(a.key)) {
+              logged.add(a.key);
+              ctx.logAi({ kind: 'ai_ann', eventId: a.event.id, title, detail: body, eventDate: a.date });
+            }
             ctx.pushTo(m, { title, body, url: `./#/anniversary?e=${a.event.id}&d=${a.date}`, tag: `ann-${a.key}` }, 'suggest');
             queued++;
           }

@@ -179,7 +179,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // 되돌린 캘린더에는 아직 돌아오지 않은 상대 줄이 남아 있어 서버의 full 을 먼저 본다(full 이 바뀌면 members 를 다시 알린다)
   const alone = useMemo(() => !(repo.coupleInfo().full ?? !!partner), [repo, partner, members]);
   // 알림 범위에서 끈 묶음(기본: 할 일 체크)은 알림 탭에도 보이지 않는다
-  const activity = useMemo(() => allActivity.filter((a) => wantsNotify(me?.prefs, notifyGroupOf(a.kind))), [allActivity, me]);
+  // 혼자 쓰는 동안은 내가 한 일('내가 일정을 추가했어요')을 빼고 AI 가 남긴 것(브리핑·챙겨 준 말·기념일)만 보인다.
+  // 예전에 함께 쓰던 사람이 남긴 알림은 그대로 보인다
+  const activity = useMemo(
+    () => allActivity.filter((a) => wantsNotify(me?.prefs, notifyGroupOf(a.kind)) && !(alone && a.actorId != null && a.actorId === me?.userId)),
+    [allActivity, me, alone],
+  );
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const todoCategory = useMemo(() => categories.find((c) => c.kind === 'todo') ?? null, [categories]);
   // 할 일은 카테고리로 보이지 않아 가릴 수도 없다(예전에 가려 둔 값은 무시한다)

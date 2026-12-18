@@ -210,6 +210,20 @@ export function createCoupleApp(env) {
     );
   }
 
+  /**
+   * 사람이 한 일이 아닌 기록(AI 가 남긴 말·아침 브리핑·기념일 알림): actorId 없이 남아 알림 탭에 로봇 프사로 보인다.
+   * kind: ai_prep | ai_answer | ai_brief | ai_ann (알림 묶음은 src/lib/notify.ts 의 notifyGroupOf)
+   */
+  function logAi(entry) {
+    const aid = newKey(12);
+    store.put(
+      'activity',
+      aid,
+      { id: aid, actorId: null, eventId: null, memoId: null, diaryId: null, detail: '', eventDate: null, ...entry, createdAt: nowIso() },
+      `${entry.kind} ${entry.title}`,
+    );
+  }
+
   const nim = (n) => (n.endsWith('님') ? n : `${n}님`);
   /** actor 의 짝에게 보낸다. group(event|talk|todo|suggest)을 받는 사람이 꺼 두었으면 보내지 않는다(없으면 늘 보냄). */
   function queuePush(actor, message, group) {
@@ -929,7 +943,7 @@ export function createCoupleApp(env) {
       .catch((e) => env.log(`뒤 작업 실패 ${e && (e.code || e.stack || e.message)}`));
     if (env.defer) env.defer(run);
   };
-  const ctx = { env, store, live, data, memberOf, requireMember, partnerOf, write, queuePush, pushTo, sendPushes, newKey, nowIso, fmtDay, nim, fail, text, id, date, fileId, log, eventLog, notifies, trashFiles };
+  const ctx = { env, store, live, data, memberOf, requireMember, partnerOf, write, queuePush, pushTo, sendPushes, newKey, nowIso, fmtDay, nim, fail, text, id, date, fileId, log, logAi, eventLog, notifies, trashFiles };
   for (const make of FEATURES) {
     const f = make(ctx);
     if (f.onComment) commentHooks.push(f.onComment);

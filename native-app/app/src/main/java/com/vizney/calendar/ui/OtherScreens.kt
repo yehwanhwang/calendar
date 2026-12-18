@@ -97,46 +97,90 @@ fun ActivityScreen() {
     val p = LocalPalette.current
     val snap by Repo.data.collectAsState()
     val s = snap ?: return
-    val multi by Repo.multi.collectAsState()
     val seen = remember { s.me?.prefs?.seenAt ?: "" }
-    val list = remember(s.activity, s.me?.prefs?.notify) { s.shownActivity.sortedByDescending { it.createdAt }.take(200) }
+    // 혼자 쓰는 동안은 내가 한 일('내가 일정을 추가했어요')을 빼고 AI 가 남긴 것(아침 브리핑·챙겨 준 말·기념일)만 보인다.
+    // 예전에 함께 쓰던 사람이 남긴 알림은 그대로 보인다
+    val alone = rememberAlone(s)
+    val aiOn = s.me?.prefs?.aiConsent != null
+    val list = remember(s.activity, s.me?.prefs?.notify, alone) {
+        s.shownActivity.filter { !(alone && it.actorId != null && it.actorId == s.userId) }.sortedByDescending { it.createdAt }.take(200)
+    }
     LaunchedEffect(list.firstOrNull()?.id) { Repo.markActivitySeen() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item { TabHeader("알림") }
         if (list.isEmpty()) item {
-            if (s.partner == null) Column(Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("한 사람을 초대해 같이 쓰면, 그 사람이 바꾼 일정과 댓글이 여기에 쌓여요.", style = T.body, color = p.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                if (multi) {
+            if (alone || s.partner == null) Column(Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    if (aiOn) "일정이 있는 날 아침에 AI 가 오늘 브리핑을 남겨요. 미리 챙겨 주는 말과 기념일도 여기에 모여요."
+                    else "AI 를 켜면 일정이 있는 날 아침마다 오늘 브리핑이 여기에 쌓여요. 미리 챙겨 주는 말과 기념일도 모여요.",
+                    style = T.body, color = p.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                if (!aiOn) {
                     Spacer(Modifier.height(16.dp))
-                    Pill("함께 쓸 사람 초대하기", filled = true) { Nav.push(Screen.Invite) }
+                    Pill("설정에서 AI 켜기", filled = true) { Nav.push(Screen.Settings) }
                 }
             } else Empty("${s.partnerCall}이 일정을 바꾸거나 댓글을 달면 여기에 쌓여요.")
         }
         items(list, key = { it.id }) { a ->
-            val mine = a.actorId == s.userId
-            val name = if (mine) "내가" else "${s.nameOf(a.actorId)}님이"
-            val fresh = !mine && a.createdAt > seen
-            Row(
-                Modifier.fillMaxWidth().clickable {
-                    when {
-                        a.eventId != null && s.events.containsKey(a.eventId) -> Nav.push(Screen.Event(a.eventId, a.eventDate))
-                        a.memoId != null && s.memos.containsKey(a.memoId) -> Nav.push(Screen.MemoEdit(a.memoId))
-                        a.diaryId != null && s.diary.containsKey(a.diaryId) -> Nav.push(Screen.DiaryPost(a.diaryId))
-                        else -> Repo.emitError("지워졌거나 찾을 수 없어요.")
+            if (a.kind.startsWith("ai_")) AiActivityRow(a, s, seen)
+            else {
+                val mine = a.actorId == s.userId
+                val name = if (mine) "내가" else "${s.nameOf(a.actorId)}님이"
+                val fresh = !mine && a.createdAt > seen
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        when {
+                            a.eventId != null && s.events.containsKey(a.eventId) -> Nav.push(Screen.Event(a.eventId, a.eventDate))
+                            a.memoId != null && s.memos.containsKey(a.memoId) -> Nav.push(Screen.MemoEdit(a.memoId))
+                            a.diaryId != null && s.diary.containsKey(a.diaryId) -> Nav.push(Screen.DiaryPost(a.diaryId))
+                            else -> Repo.emitError("지워졌거나 찾을 수 없어요.")
+                        }
+                    }.padding(horizontal = 20.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top,
+                ) {
+                    Avatar(s.nameOf(a.actorId), filled = mine, size = 36.dp, photo = s.avatarOf(a.actorId))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("$name ${Labels.ACTIVITY[a.kind] ?: ""}", style = T.sans(14.sp, FontWeight.Medium), color = p.muted)
+                        if (a.title.isNotBlank()) Text(a.title, style = T.bodyBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (a.detail.isNotBlank()) Text(a.detail, style = T.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(Dates.ago(a.createdAt) + (a.eventDate?.let { " · " + Dates.formatDay(it) } ?: ""), style = T.small, color = p.muted)
                     }
-                }.padding(horizontal = 20.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top,
-            ) {
-                Avatar(s.nameOf(a.actorId), filled = mine, size = 36.dp, photo = s.avatarOf(a.actorId))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("$name ${Labels.ACTIVITY[a.kind] ?: ""}", style = T.sans(14.sp, FontWeight.Medium), color = p.muted)
-                    if (a.title.isNotBlank()) Text(a.title, style = T.bodyBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (a.detail.isNotBlank()) Text(a.detail, style = T.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(Dates.ago(a.createdAt) + (a.eventDate?.let { " · " + Dates.formatDay(it) } ?: ""), style = T.small, color = p.muted)
+                    if (fresh) Box(Modifier.padding(top = 8.dp).size(8.dp).clip(CircleShape).background(p.red))
                 }
-                if (fresh) Box(Modifier.padding(top = 8.dp).size(8.dp).clip(CircleShape).background(p.red))
             }
         }
+    }
+}
+
+/** 알림 탭의 AI 줄(아침 브리핑·챙겨 준 말·물음 답·기념일): 로봇 프사 + 이름(없으면 AI). 브리핑은 글 전부, 그 밖은 세 줄까지 */
+@Composable
+private fun AiActivityRow(a: com.vizney.calendar.domain.Activity, s: com.vizney.calendar.data.Snapshot, seen: String) {
+    val p = LocalPalette.current
+    val bot = s.bot
+    val brief = a.kind == "ai_brief"
+    val ann = a.kind == "ai_ann"
+    val day = a.eventDate?.let { Dates.formatDay(it) }
+    Row(
+        Modifier.fillMaxWidth().clickable {
+            when {
+                brief -> Nav.goHome(a.eventDate)
+                ann && a.eventId != null && a.eventDate != null && s.events.containsKey(a.eventId) -> Nav.push(Screen.AnniversaryDetail(a.eventId, a.eventDate))
+                a.eventId != null && s.events.containsKey(a.eventId) -> Nav.push(Screen.Event(a.eventId, a.eventDate))
+                else -> Repo.emitError("지워졌거나 찾을 수 없어요.")
+            }
+        }.padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top,
+    ) {
+        BotAvatar(bot.avatar?.t, 36.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            // 기념일 알림은 AI 를 꺼도 오는 것이라 이름 없이 제목만
+            if (ann) Text(a.title, style = T.bodyBold)
+            else Text("${bot.name.ifBlank { "AI" }} ${Labels.ACTIVITY[a.kind] ?: ""}", style = T.sans(14.sp, FontWeight.Medium), color = p.muted)
+            if (!brief && !ann && a.title.isNotBlank()) Text(a.title, style = T.bodyBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (a.detail.isNotBlank()) Text(a.detail, style = T.body, maxLines = if (brief) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
+            Text(Dates.ago(a.createdAt) + (day?.let { " · $it" } ?: ""), style = T.small, color = p.muted)
+        }
+        if (a.createdAt > seen) Box(Modifier.padding(top = 8.dp).size(8.dp).clip(CircleShape).background(p.red))
     }
 }
 
@@ -166,7 +210,7 @@ fun NotifyScreen() {
                 SettingRow(null, item.label, item.sub, trailing = { BwSwitch(on) { Repo.setNotify(item.key, it) } }) { Repo.setNotify(item.key, !on) }
             }
             Text(
-                if (alone) "끈 것은 폰 알림이 오지 않아요." else "끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.",
+                if (alone) "끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요." else "끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.",
                 style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
             )
         }

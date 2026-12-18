@@ -232,7 +232,12 @@ export type ActivityKind =
   | 'memo_deleted'
   | 'diary_created'
   | 'diary_like'
-  | 'diary_comment';
+  | 'diary_comment'
+  // AI 가 남긴 것(actorId 없음): 미리 챙겨 준 말, 물음에 한 답, 아침 브리핑, 기념일 알림
+  | 'ai_prep'
+  | 'ai_answer'
+  | 'ai_brief'
+  | 'ai_ann';
 
 export interface Activity {
   id: string;
@@ -287,4 +292,11 @@ export const ACTIVITY_LABEL: Record<ActivityKind, string> = {
   diary_created: '사진 일기를 올렸어요',
   diary_like: '일기에 하트를 남겼어요',
   diary_comment: '일기에 댓글을 남겼어요',
+  ai_prep: '미리 챙겨 봤어요',
+  ai_answer: '물음에 답했어요',
+  ai_brief: '오늘 브리핑',
+  ai_ann: '',
 };
+
+/** AI 가 남긴 알림인지(알림 탭에 로봇 프사로 보인다) */
+export const isAiActivity = (a: Pick<Activity, 'kind'>): boolean => a.kind.startsWith('ai_');
