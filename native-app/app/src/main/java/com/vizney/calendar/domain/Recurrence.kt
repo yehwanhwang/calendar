@@ -204,6 +204,9 @@ object Anniversaries {
             }
         }
 
+    /** 달력 위 띠는 이만큼 남은 날부터 보인다(너무 많이 남은 D-day 는 빼기, 웹 BAND_DAYS 와 같다). 목록은 그대로 1년 넘게 */
+    const val BAND_DAYS = 30L
+
     /** 달력 위 띠·목록: 하트 켠 일정(기념일 + 기다리는 날)을 가까운 순으로 */
     fun upcomingDays(events: Collection<CalEvent>, today: String, withinDays: Long = 366): List<Anniversary> =
         (upcoming(events, today, withinDays) + starred(events, today, withinDays)).sortedWith(compareBy<Anniversary> { it.dday }.thenBy { it.label })

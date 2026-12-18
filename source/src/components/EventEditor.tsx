@@ -408,7 +408,7 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
                 <Icon name="heart" size={26} filled={hearted} />
               </button>
             </div>
-            {hearted && <p className="ed-auto-note">{yearly ? '달력 위에 D-day 로 보여요. 매년 2주 전과 당일에 알려 드려요.' : '달력 위에 D-day 로 보여요.'}</p>}
+            {hearted && <p className="ed-auto-note">{yearly ? '한 달 앞부터 달력 위에 D-day 로 보여요. 매년 2주 전과 당일에 알려 드려요.' : '한 달 앞부터 달력 위에 D-day 로 보여요.'}</p>}
             {aiNote && <p className="ed-auto-note">{aiNote}</p>}
             {titleFocus && suggestions.length > 0 && (
               <div className="suggest" role="listbox" aria-label="지난 일정 제목">

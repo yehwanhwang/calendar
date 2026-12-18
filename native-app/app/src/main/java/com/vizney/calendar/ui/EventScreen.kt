@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -53,6 +55,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -65,6 +68,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.vizney.calendar.data.ChatUploads
 import com.vizney.calendar.data.Repo
+import com.vizney.calendar.domain.Anniversaries
 import com.vizney.calendar.domain.CalEvent
 import com.vizney.calendar.domain.ChatRun
 import com.vizney.calendar.domain.Comment
@@ -145,7 +149,7 @@ fun EventScreen(screen: Screen.Event) {
             Spacer(Modifier.width(6.dp))
         }
         // 일정 요약은 위에 고정하고, 아래 대화만 넘긴다. 누르면 메모·준비물이 펼쳐진다.
-        EventSummary(e, occ, cat?.name, categoryColor(cat?.color, p.dark), expanded = detailOpen, onToggle = { detailOpen = !detailOpen }, nameOf = { s.nameOf(it) })
+        EventSummary(e, occ, cat?.name, categoryColor(cat?.color, p.dark), canHeart = cat?.isTodo != true, expanded = detailOpen, onToggle = { detailOpen = !detailOpen }, nameOf = { s.nameOf(it) })
         val bot = s.bot
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true, contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp)) {
             if (comments.isEmpty() && sending.isEmpty()) item {
@@ -226,7 +230,7 @@ fun EventScreen(screen: Screen.Event) {
  */
 @Composable
 private fun EventSummary(
-    e: CalEvent, occ: Occurrence, catName: String?, catColor: Color,
+    e: CalEvent, occ: Occurrence, catName: String?, catColor: Color, canHeart: Boolean,
     expanded: Boolean, onToggle: () -> Unit, nameOf: (String?) -> String,
 ) {
     val p = LocalPalette.current
@@ -248,13 +252,23 @@ private fun EventSummary(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ColorBar(catColor, 16.dp, 4.dp)
             Text(catName ?: "카테고리 없음", style = T.label)
-            if (e.isAnniversary || e.starred) Icon(Ic.heart, "D-day 로 보는 일정", tint = p.ink, modifier = Modifier.size(12.dp))
         }
-        Text(
-            e.title, style = T.sans(22.sp, FontWeight.ExtraBold, (-0.02).em).copy(lineHeight = 28.sp),
-            maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp),
-        )
+        // 제목 옆 하트: 편집에 들어가지 않고 바로 켜고 끈다(2026-12-18 사용자). 규칙은 편집 화면과 같은 Anniversaries.applyHeart
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Top) {
+            Text(
+                e.title, style = T.sans(22.sp, FontWeight.ExtraBold, (-0.02).em).copy(lineHeight = 28.sp),
+                maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (canHeart) {
+                val hearted = Anniversaries.isHearted(e)
+                Box(
+                    Modifier.padding(start = 8.dp).offset(y = (-7).dp).size(42.dp).clip(CircleShape)
+                        .toggleable(hearted, role = Role.Switch) { Repo.saveEvent(Anniversaries.applyHeart(e, it)) },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(if (hearted) Ic.heart else Ic.heartLine, "달력 위에 D-day 로 보기", tint = if (hearted) p.ink else p.muted, modifier = Modifier.size(26.dp)) }
+            }
+        }
         Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(whenText, style = T.sans(13.sp, FontWeight.Bold))
             if (dur.isNotBlank()) Text("  $dur", style = T.small, color = p.muted)

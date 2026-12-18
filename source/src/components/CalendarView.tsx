@@ -3,7 +3,7 @@ import { useBackClose } from '../lib/backstack';
 import { go, useStore } from '../store';
 import { expandAll, onDay } from '../lib/recurrence';
 import { layoutWeek } from '../lib/layout';
-import { ddayLabel, isHearted, upcomingDays, yearsAt, type AnniversaryInfo } from '../lib/anniversary';
+import { BAND_DAYS, ddayLabel, isHearted, upcomingDays, yearsAt, type AnniversaryInfo } from '../lib/anniversary';
 import { WEEKDAYS, addDays, addMonths, daysInMonth, formatDay, formatTime, parts, todayKST, weekday, ymd } from '../lib/dates';
 import type { CalEvent, Occurrence } from '../lib/types';
 import { REPEAT_LABEL } from '../lib/types';
@@ -130,7 +130,7 @@ export function CalendarView({
     [occs, weeks, gridStart, lanes, first, last, mine, theirs],
   );
   const dayOccs = useMemo(() => onDay(expandAll(calEvents, cursor.selected, cursor.selected), cursor.selected), [calEvents, cursor.selected]);
-  const anniversaries = useMemo(() => upcomingDays(visible, today, 366).slice(0, 5), [visible, today]);
+  const anniversaries = useMemo(() => upcomingDays(visible, today, BAND_DAYS).slice(0, 5), [visible, today]);
 
   const select = (date: string) => {
     // 넓은 화면: 누르면 고르기만 하고 오른쪽에 그날 목록 (빈 날도). 일정 방이 열려 있었으면 그날 목록으로
