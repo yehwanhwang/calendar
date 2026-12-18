@@ -206,10 +206,10 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 
 ## 내 AI 키: 사람마다 Claude 또는 ChatGPT (2026-12-18)
 
-- 사용자 말 "AI는 각자의 API 키 넣어서 쓰는 방식으로. 클로드든 챗지피티든 키 입력 받아서." 단, API 키로는 Claude·ChatGPT 앱의 메모리를 읽을 수 없다(앱 안 기능). 그래서 키와 함께 **나에 대해**(그 AI 에게 '내 메모리 전부 보여 줘'라고 물어 나온 걸 붙여 넣는 칸)를 둔다.
+- 사용자 말 "AI는 각자의 API 키 넣어서 쓰는 방식으로. 클로드든 챗지피티든 키 입력 받아서." API 키로는 Claude·ChatGPT 앱의 메모리를 읽을 수 없다(앱 안 기능)고 알렸고, 메모리를 붙여 넣는 '나에 대해' 칸 안 대신 사용자가 **각자 키만**을 골랐다(맞춤은 지금처럼 일정·대화를 읽어서).
 - 화면: 웹 설정 AI 묶음 '내 AI 키'(`components/AiKeySheet.tsx`), 앱 설정 '내 AI 키'(`ui/AiKeyDialog.kt`). 키를 붙여 넣으면 모양으로 가른다(`sk-ant-…` = Claude, 그 밖의 `sk-…` = ChatGPT, `providerOfKey` 세 곳 같게). 넣을 때 모델 목록을 한 번 불러 맞는 키인지 본다(틀리면 `ai_key_invalid`).
-- 서버 `server/features/ai.js`: `setAiKey({key})`(빈 값 = 지우기), `setAiAbout({text})`(4000자), `aiStatus()` → `{ ready, consent, key: {provider, hint}|null, about, shared }`. 키는 커플 저장소 `aikeys` 표(id = userId)에만 두고 동기화·내보내기·짝 화면에 내보내지 않는다(끝 네 글자만). 짝 해제·계정 삭제(`end`) 때 바로 지운다.
-- 키 고르기 `server/ai.js` 의 `pickAiKey`/`aiEnvFor(ctx, who, {about})`: 요청한 사람 키 → 없으면 일꾼 비밀 값 `ANTHROPIC_API_KEY`(공용, 지우면 키 넣은 사람만 씀). cron(미리 챙겨요·기념일·쉬는 날 프로필)은 AI 를 켜고 키를 넣은 사람이 하루씩 번갈아 낸다. 나에 대해는 답을 그 사람이 받는 곳(쉬는 날 물음 `askFreeTime`, 대화 물음 답 `prep.note`)에만 붙인다.
+- 서버 `server/features/ai.js`: `setAiKey({key})`(빈 값 = 지우기), `aiStatus()` → `{ ready, consent, key: {provider, hint}|null, shared }`. 키는 커플 저장소 `aikeys` 표(id = userId)에만 두고 동기화·내보내기·짝 화면에 내보내지 않는다(끝 네 글자만). 짝 해제·계정 삭제(`end`) 때 바로 지운다.
+- 키 고르기 `server/ai.js` 의 `pickAiKey`/`aiEnvFor(ctx, who)`: 요청한 사람 키 → 없으면 일꾼 비밀 값 `ANTHROPIC_API_KEY`(공용, 지우면 키 넣은 사람만 씀). cron(미리 챙겨요·기념일·쉬는 날 프로필)은 AI 를 켜고 키를 넣은 사람이 하루씩 번갈아 낸다.
 - ChatGPT 는 OpenAI Responses API 를 `env.fetch` 로 직접 부른다(`OPENAI_MODEL`, JSON 은 `text.format` json_schema, 스키마가 strict 조건에 맞으면 strict, 웹 검색은 `web_search` 도구 + `max_tool_calls`, 인용 링크는 `stripLinks` 로 뗀다). 오류 코드는 Claude 와 같다. 테스트 `server/test/ai-keys.test.js`.
 
 ## 휴지통 (2026-12-18)

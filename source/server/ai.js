@@ -9,7 +9,6 @@
 //   provider?: 'anthropic' | 'openai', // 기본 anthropic
 //   apiKey?,                       // 그 요청에 쓸 키
 //   ANTHROPIC_API_KEY?,            // 예전 이름(apiKey 가 없을 때 anthropic 키로 쓴다)
-//   about?,                        // 요청한 사람이 직접 붙여 넣은 '나에 대해'(그 AI 의 메모리 등). 있으면 system 끝에 붙인다
 //   kv?: { get(key), put(key, value) },   // 커플 Durable Object 의 storage (비동기 get/put). 하루 횟수·캐시
 //   now?: () => ms,                // 기본 Date.now
 //   log?: (msg) => void,
@@ -26,8 +25,7 @@ export const AI_MODEL = 'claude-opus-5-5';
 export const OPENAI_MODEL = 'gpt-6.3-astra';
 const OPENAI_URL = 'https://api.openai.com/v1/responses';
 export const PROVIDERS = ['anthropic', 'openai'];
-/** '나에 대해' 최대 글자 수 */
-export const ABOUT_MAX = 4000;
+
 /** 커플당 하루 AI 호출 수(세 기능 공유, 사람이 누르지 않은 자동 호출 포함) */
 export const AI_DAILY_LIMIT = 60;
 /** 같은 cacheKey 결과를 다시 쓰는 기간 */
@@ -92,17 +90,6 @@ export function providerOfKey(key) {
   return null;
 }
 
-/** '나에 대해'를 system 끝에 붙인다(참고만, 그대로 옮기거나 다른 사람에게 드러내지 않게) */
-function withAbout(system, aiEnv) {
-  const about = String(aiEnv.about ?? '').trim();
-  if (!about) return system;
-  return `${system ?? ''}
-
-[참고: 이 요청을 한 사람이 직접 적어 둔 자기 정보(다른 AI 의 메모리를 옮긴 것일 수 있다)]
-${about.slice(0, ABOUT_MAX)}
-- 위 정보는 이 사람의 취향·상황을 짐작하는 데만 쓰고, 답에 그대로 옮기거나 그 출처를 말하지 마. 일정·기록과 다르면 일정·기록을 따라.`;
-}
-
 function clientFor(aiEnv) {
   if (aiEnv.client) return aiEnv.client;
   if (!keyOf(aiEnv)) fail('ai_not_configured');
@@ -137,7 +124,7 @@ export async function aiJson(aiEnv, opts) {
     await takeAiQuota(aiEnv, kind);
     const txt = await openAiCall(aiEnv, {
       kind,
-      instructions: withAbout(system, aiEnv),
+      instructions: system,
       content,
       effort,
       maxTokens,
@@ -163,7 +150,7 @@ export async function aiJson(aiEnv, opts) {
       max_tokens: maxTokens,
       betas: [FALLBACK_BETA],
       fallbacks: 'default',
-      system: withAbout(system, aiEnv),
+      system: system,
       output_config: { effort, format: { type: 'json_schema', schema } },
       messages: [{ role: 'user', content }],
     });
@@ -219,7 +206,7 @@ export async function aiText(aiEnv, opts) {
     if (!keyOf(aiEnv)) fail('ai_not_configured');
     await takeAiQuota(aiEnv, kind);
     const search_ = search > 0 ? { tools: [{ type: 'web_search', user_location: { type: 'approximate', country: 'KR', timezone: 'Asia/Seoul' } }], max_tool_calls: search } : {};
-    const txt = stripLinks(await openAiCall(aiEnv, { kind, instructions: withAbout(system, aiEnv), content, effort, maxTokens, ...search_ }));
+    const txt = stripLinks(await openAiCall(aiEnv, { kind, instructions: system, content, effort, maxTokens, ...search_ }));
     if (!txt) fail('ai_failed');
     return txt;
   }
@@ -236,7 +223,7 @@ export async function aiText(aiEnv, opts) {
         max_tokens: maxTokens,
         betas: [FALLBACK_BETA],
         fallbacks: 'default',
-        system: withAbout(system, aiEnv),
+        system: system,
         output_config: { effort },
         ...(tools ? { tools } : {}),
         ...(container ? { container } : {}),
@@ -400,7 +387,7 @@ export function imageBlocks(list, max = 4) {
   });
 }
 
-/** 내 키 줄(aikeys 표): { id: userId, provider, key, about, at } | null */
+/** 내 키 줄(aikeys 표): { id: userId, provider, key, at } | null */
 export const aiKeyRow = (ctx, userId) => (userId ? ctx.data('aikeys', userId) : null);
 
 /** 키 하나를 고른다. who(member)가 있으면 그 사람 키, 없으면(cron) 키를 넣고 AI 를 켠 사람 중 하루씩 돌아가며. 그것도 없으면 일꾼 비밀 값 */
@@ -431,17 +418,14 @@ export const hasAiKey = (ctx, who = null) => !!pickAiKey(ctx, who);
 
 /**
  * 커플 저장소 기능(server/features/)의 ctx 로 aiEnv 를 만든다. 하루 횟수·캐시는 커플 저장소의 'ai' 표(동기화 안 함)에 둔다.
- * who = 요청한 사람(member). 그 사람 키를 쓴다. opts.about 이 true 면 그 사람의 '나에 대해'를 함께 보낸다
- * (답을 그 사람만 보거나, 그 사람이 물은 말에 답할 때만 켠다).
+ * who = 요청한 사람(member). 그 사람 키를 쓴다(없으면 공용 키). who 가 없으면(cron) pickAiKey 가 고른다.
  */
-export function aiEnvFor(ctx, who = null, opts = {}) {
+export function aiEnvFor(ctx, who = null) {
   const { env, store } = ctx;
   const k = pickAiKey(ctx, who);
-  const about = opts.about && who ? aiKeyRow(ctx, who.userId)?.about ?? '' : '';
   return {
     provider: k?.provider ?? 'anthropic',
     apiKey: k?.apiKey ?? null,
-    about,
     fetch: env.fetch,
     client: k?.provider === 'openai' ? undefined : env.aiClient,
     now: env.now,

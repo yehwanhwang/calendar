@@ -1,9 +1,9 @@
-// AI 공통: 켜기·끄기(동의), 내 AI 키, 나에 대해. 문구는 화면 한 곳(src/lib/ai.ts)에서 보여 준다.
+// AI 공통: 켜기·끄기(동의), 내 AI 키. 문구는 화면 한 곳(src/lib/ai.ts)에서 보여 준다.
 // 기능별 AI 함수는 각자 파일(event-draft.js 등)에 두고 server/ai.js 의 aiJson·aiText 만 쓴다.
 //
 // 키는 사람마다(2026-12-18 사용자): Claude(sk-ant-…) 또는 ChatGPT(sk-…) 키를 붙여 넣으면 모양으로 어느 AI 인지 안다.
 // 'aikeys' 표(id = userId)는 동기화·내보내기에 넣지 않고(SYNCED·export 밖), 짝에게도 화면에도 키 전체를 돌려주지 않는다.
-import { ABOUT_MAX, aiKeyRow, checkAiKey, hasAiKey, providerOfKey } from '../ai.js';
+import { aiKeyRow, checkAiKey, hasAiKey, providerOfKey } from '../ai.js';
 
 const hint = (key) => `…${String(key).slice(-4)}`;
 
@@ -14,15 +14,14 @@ export default (ctx) => {
       ready: hasAiKey(ctx, me),
       consent: !!me.prefs?.aiConsent,
       key: row?.key ? { provider: row.provider, hint: hint(row.key) } : null,
-      about: row?.about ?? '',
       shared: !!ctx.env.prop('ANTHROPIC_API_KEY'),
     };
   };
   const saveRow = (me, patch) => {
-    const prev = aiKeyRow(ctx, me.userId) ?? { id: me.userId, provider: null, key: null, about: '' };
+    const prev = aiKeyRow(ctx, me.userId) ?? { id: me.userId, provider: null, key: null };
     const next = { ...prev, ...patch, id: me.userId, at: ctx.nowIso() };
     ctx.env.lock(() => {
-      if (!next.key && !next.about) ctx.store.remove('aikeys', me.userId);
+      if (!next.key) ctx.store.remove('aikeys', me.userId);
       // 요약 칸에는 키를 적지 않는다
       else ctx.store.put('aikeys', me.userId, next, `${me.role} ${next.provider ?? '-'}`);
       ctx.store.flush();
@@ -41,7 +40,7 @@ export default (ctx) => {
           return saved;
         }),
 
-      /** aiStatus() → { ready: 내가 AI 를 부를 키가 있는지, consent, key: {provider, hint}|null, about, shared: 일꾼 공용 키가 있는지 } */
+      /** aiStatus() → { ready: 내가 AI 를 부를 키가 있는지, consent, key: {provider, hint}|null, shared: 일꾼 공용 키가 있는지 } */
       aiStatus: async (p, who) => status(ctx.requireMember(who)),
 
       /**
@@ -59,14 +58,6 @@ export default (ctx) => {
         if (!provider || key.length > 300) ctx.fail('bad_input:key');
         if ((await checkAiKey(ctx.env.fetch, provider, key)) === false) ctx.fail('ai_key_invalid');
         saveRow(me, { provider, key });
-        return status(ctx.memberOf(me.userId));
-      },
-
-      /** setAiAbout({ text }) → aiStatus. 나에 대해(다른 AI 의 메모리를 옮겨 붙여도 된다). 나만 보고, 내가 부른 AI 에만 같이 보낸다 */
-      setAiAbout: async (p, who) => {
-        const me = ctx.requireMember(who);
-        const text = typeof p.text === 'string' ? p.text.trim().slice(0, ABOUT_MAX) : '';
-        saveRow(me, { about: text });
         return status(ctx.memberOf(me.userId));
       },
     },

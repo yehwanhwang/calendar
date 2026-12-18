@@ -25,8 +25,6 @@ export interface AiStatus {
   ready: boolean;
   consent: boolean;
   key?: { provider: AiProvider; hint: string } | null;
-  /** 나에 대해(나만 보고, 내가 물은 답에만 같이 보낸다) */
-  about?: string;
   /** 키를 안 넣은 사람도 쓰는 공용 키가 서버에 있는지 */
   shared?: boolean;
 }
@@ -38,7 +36,6 @@ export function providerOfKey(key: string): AiProvider | null {
   if (/^sk-[A-Za-z0-9_-]{20,}$/.test(k)) return 'openai';
   return null;
 }
-export const ABOUT_MAX = 4000;
 
 /** parseEventDraft 가 돌려주는 일정 초안 */
 export interface EventDraft {

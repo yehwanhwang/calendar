@@ -277,7 +277,7 @@ export default (ctx) => {
           postBot(e.id, cid, { pending: true, replyTo: said.id });
           store.flush();
         });
-        const answer = await aiText(aiEnvFor(ctx, me, { about: true }), {
+        const answer = await aiText(aiEnvFor(ctx, me), {
           kind: 'prep.note',
           system: NOTE_SYSTEM,
           content: [{ type: 'text', text: `${block}\n\n[찾아볼 것] ${judged.focus || said.body.slice(0, 200)}` }],

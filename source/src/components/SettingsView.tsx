@@ -217,7 +217,7 @@ export function SettingsView() {
           <button type="button" className="row" onClick={() => setKeyOpen(true)}>
             <span className="k two-line">
               내 AI 키
-              <span className="sub">Claude·ChatGPT 중 내 AI로 답해요</span>
+              <span className="sub">내 물음에 답할 AI</span>
             </span>
             <span className="v nowrap">{aiKeyLabel(aiStatus)}</span>
             <span className="chev">
