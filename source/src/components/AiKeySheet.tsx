@@ -86,7 +86,7 @@ export function AiKeySheet({ status, onClose, onSaved }: { status: AiStatus | nu
           </label>
         </div>
         <p className="group-foot">
-          Claude는 console.anthropic.com, ChatGPT는 platform.openai.com 의 API Keys에서 만들어 붙여 넣어요. 요금은 키 주인 계정에서 나가고, 키는 짝에게도 보이지 않아요.
+          Claude는 console.anthropic.com, ChatGPT는 platform.openai.com 의 API Keys에서 만들어 붙여 넣어요. 요금은 키 주인 계정에서 나가고, 키는 다른 사람에게 보이지 않아요.
         </p>
       </div>
     </Sheet>

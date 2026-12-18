@@ -709,7 +709,9 @@ textarea {
   height: calc(var(--tabbar) + var(--safe-b));
   padding-bottom: var(--safe-b);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  /* 탭 수만큼 고르게(혼자 쓸 때는 알림 탭이 없어 셋) */
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   background: var(--chrome);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
@@ -4153,6 +4155,8 @@ a.row:active,
   cursor: pointer;
 }
 .room-sum-head:disabled {
+  /* 펼칠 것이 없는 일정도 제목은 또렷하게(button:disabled 의 옅은 색을 되돌린다) */
+  opacity: 1;
   cursor: default;
 }
 .room-cat {

@@ -17,6 +17,7 @@ const MAX_REFRESH = 3;
 /** 제안 날짜를 찾는 범위: 기념일 앞뒤 며칠 */
 const NEAR = 10;
 const EMPTY_MESSAGE = '아직 둘이 함께한 일정이 적어서 제안을 만들지 않았어요. 일정이 쌓이면 두 분에게 맞는 걸 골라 드릴게요.';
+const EMPTY_MESSAGE_SOLO = '아직 일정이 적어서 제안을 만들지 않았어요. 일정이 쌓이면 평소 하는 일에 맞는 걸 골라 드릴게요.';
 /** 패턴을 읽는 기간 */
 const LOOKBACK = 365;
 
@@ -190,16 +191,19 @@ const likeLine = (l) => {
   return `- ${l.what}: ${l.count ? `${l.count}번` : '자주'}, ${l.who}${when ? `, ${when}` : ''}${ex}`;
 };
 
-export function ideasPrompt({ item, viewerIsFor, offDays, region, pattern, avoid, names = [] }) {
+export function ideasPrompt({ item, viewerIsFor, offDays, region, pattern, avoid, names = [], solo = false }) {
   // 한국 이름 세 글자면 성을 뺀 이름도 지운다(제목엔 '예환이네'처럼 이름만 쓰는 일이 많다)
   const ns = [...new Set(names.filter((n) => n && n.length >= 2).flatMap((n) => (/^[가-힣]{3}$/.test(n) ? [n, n.slice(1)] : [n])))];
   const scrub = (t) => ns.reduce((acc, n) => acc.split(n).join(''), t).replace(/\s+/g, ' ').trim();
   const kind = ANN_KIND_LABEL[item.kind];
   const what = item.days ? `${kind} ${item.days}일` : item.kind === 'birthday' ? '생일' : item.years > 0 ? `${kind} ${item.years}주년` : kind;
-  const whom = item.together ? '두 사람 생일이 같은 날이라 둘의 생일' : item.kind === 'birthday' ? (viewerIsFor === true ? '내 생일' : '상대방의 생일') : '둘의 기념일';
+  const whom = solo
+    ? item.kind === 'birthday' ? (viewerIsFor === true ? '내 생일' : '내가 챙기는 사람의 생일') : '내가 챙기는 기념일'
+    : item.together ? '두 사람 생일이 같은 날이라 둘의 생일' : item.kind === 'birthday' ? (viewerIsFor === true ? '내 생일' : '상대방의 생일') : '둘의 기념일';
   const lines = [
     `기념일: ${what} (${whom})`,
     `날짜: ${dayText(item.date)}, ${season(parts(item.date).m)}, 오늘부터 ${item.dday}일 뒤`,
+    ...(solo ? ['이 캘린더는 한 사람이 혼자 써요. 아래의 "둘"·"둘 다 쉬는 날"은 이 한 사람(쉬는 날)으로 읽고, 혼자 하거나 가족·친구와 하기 좋은 일정으로 제안해. message 도 한 사람에게 건네.'] : []),
     `둘 다 쉬는 날(가까운 순): ${offDays.length ? offDays.map(dayText).join(', ') : '알 수 없음'}`,
     `사는 곳: ${region || '알 수 없음'}`,
     '지난 1년 자주 한 일(많은 순):',
@@ -253,12 +257,14 @@ export default (ctx) => {
     const pattern = { ...read, likes: mergeLikes(read, profile), ideas: (profile?.ideas ?? []).slice(0, 3) };
     const offDays = nearOffDays(inferPatterns(members, evs, cats, t, read, profile), item.date, { events: evs, categories: cats, names: seatNames(members) });
     // 둘의 기록이 없으면 흔한 제안을 지어내지 않는다
-    if (!pattern.likes.length) return { id: cacheId(item), offDays, basis: [], ideas: { plans: [], message: EMPTY_MESSAGE }, refreshes: prev?.refreshes ?? 0, createdAt: ctx.nowIso(), empty: true };
+    if (!pattern.likes.length) return { id: cacheId(item), offDays, basis: [], ideas: { plans: [], message: members.length < 2 ? EMPTY_MESSAGE_SOLO : EMPTY_MESSAGE }, refreshes: prev?.refreshes ?? 0, createdAt: ctx.nowIso(), empty: true };
     const region = members.map((m) => m.prefs?.dateRegion).find((v) => v) ?? '';
     const prompt = ideasPrompt({
       item,
       names: members.map((m) => m.name),
-      viewerIsFor: item.event.annFor && viewer ? item.event.annFor === viewer.userId : null,
+      // 혼자 쓰는 캘린더면 생일 주인이 나인지 아닌지만 가른다
+      viewerIsFor: members.length < 2 ? item.event.annFor === members[0]?.userId : item.event.annFor && viewer ? item.event.annFor === viewer.userId : null,
+      solo: members.length < 2,
       offDays,
       region,
       pattern,
@@ -305,7 +311,8 @@ export default (ctx) => {
       annReminders: async (args = {}) => {
         const day = args.today ?? today();
         const members = live('members').map((r) => r.data);
-        if (members.length < 2) return { queued: 0, sent: 0 };
+        if (!members.length) return { queued: 0, sent: 0 };
+        const solo = members.length < 2;
         const due = [];
         for (const a of dueReminders(allEvents(), day)) {
           for (const m of members) {
@@ -333,9 +340,8 @@ export default (ctx) => {
           for (const { m, a, sid } of due) {
             if (data('annsent', sid)) continue;
             store.put('annsent', sid, { id: sid, at: ctx.nowIso() }, a.label);
-            const { title, body } = reminderText(a, planOf.get(a.key));
-            // queuePush 는 '상대에게' 보낸다: m 에게 보내려면 m 의 짝을 보낸 사람으로 넘긴다
-            ctx.queuePush(ctx.partnerOf(m), { title, body, url: `./#/anniversary?e=${a.event.id}&d=${a.date}`, tag: `ann-${a.key}` }, 'suggest');
+            const { title, body } = reminderText(a, planOf.get(a.key), solo, a.event.annFor === m.userId);
+            ctx.pushTo(m, { title, body, url: `./#/anniversary?e=${a.event.id}&d=${a.date}`, tag: `ann-${a.key}` }, 'suggest');
             queued++;
           }
           for (const r of live('annsent')) if (Date.parse(r.data.at) < ctx.env.now() - 60 * 86400000) store.remove('annsent', r.id);

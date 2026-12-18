@@ -173,10 +173,10 @@ const TABS: Array<{ id: Tab; path: string; label: string; icon: IconName }> = [
   { id: 'activity', path: '/activity', label: '알림', icon: 'bell' },
   { id: 'memo', path: '/memo', label: '메모', icon: 'note' },
 ];
-/** 혼자 쓰는 동안(그리고 쌓인 알림도 없으면) 알림 탭은 숨긴다. 알림 탭은 상대가 한 일을 모아 보여 주는 곳이라서 */
+/** 혼자 쓰는 동안은 알림 탭을 숨긴다(내가 한 일만 쌓이는 곳이 된다). 예전에 함께 쓰던 사람이 남긴 알림이 있으면 그대로 보인다 */
 const useTabs = () => {
-  const { alone, activity } = useStore();
-  return alone && activity.length === 0 ? TABS.filter((t) => t.id !== 'activity') : TABS;
+  const { alone, activity, me } = useStore();
+  return alone && !activity.some((a) => a.actorId !== me?.userId) ? TABS.filter((t) => t.id !== 'activity') : TABS;
 };
 
 function Routes({ route, cursor, setCursor, wide }: { route: ReturnType<typeof useRoute>; cursor: CalCursor; setCursor: (c: CalCursor) => void; wide: boolean }) {

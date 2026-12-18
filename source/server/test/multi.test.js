@@ -79,13 +79,16 @@ describe('여러 커플 서버', () => {
     expect(Date.parse(made.couple.inviteExpiresAt) - Date.parse('2026-12-12T00:00:00Z')).toBe(7 * DAY);
     expect((await s.call('createCouple', a)).error).toBe('already_in_couple');
 
-    // 혼자 바로 쓰게: 처음에는 내 이름 카테고리와 할 일만, '함께'는 두 번째 사람이 들어올 때
-    expect((await s.call('sync', a)).data.changes.categories.map((c) => [c.name, c.owner, c.kind]).sort()).toEqual(
+    // 혼자 바로 쓰게: 처음에는 '일정' 하나와 할 일만(혼자 쓰는데 내 이름 카테고리는 필요 없다).
+    // 두 번째 사람이 들어오면 '일정'이 첫 사람 이름으로 바뀌고 '함께'와 그 사람 카테고리가 생긴다(일정은 그 카테고리 그대로)
+    const soloCats = (await s.call('sync', a)).data.changes.categories;
+    expect(soloCats.map((c) => [c.name, c.owner, c.kind]).sort()).toEqual(
       [
-        ['사용자1', 'a', 'event'],
+        ['일정', 'a', 'event'],
         ['할 일', 'both', 'todo'],
       ].sort(),
     );
+    const soloCat = soloCats.find((c) => c.name === '일정');
 
     const b = await s.login(2);
     const joined = (await s.call('joinCouple', b, { code: made.couple.inviteCode.toLowerCase(), name: '지수' })).data;
@@ -103,6 +106,7 @@ describe('여러 커플 서버', () => {
       ].sort(),
     );
     expect(sync.changes.members).toHaveLength(2);
+    expect(sync.changes.categories.find((c) => c.name === '사용자1').id).toBe(soloCat.id);
 
     const c = await s.login(3);
     expect((await s.call('joinCouple', c, { code: made.couple.inviteCode })).error).toBe('invite_invalid');

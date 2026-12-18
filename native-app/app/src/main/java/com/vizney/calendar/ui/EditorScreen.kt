@@ -196,9 +196,10 @@ fun EditorScreen(screen: Screen.Editor) {
                     for (t in suggestions) Chip(t, false) { e = e.copy(title = t) }
                 }
             }
-            // 카테고리
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (c in s.sortedCategories.filter { !it.isTodo || it.id == e.categoryId }) {
+            // 카테고리. 고를 게 하나뿐이면(혼자 쓰기 시작한 기본 상태) 줄을 보이지 않는다
+            val pickable = s.sortedCategories.filter { !it.isTodo || it.id == e.categoryId }
+            if (pickable.size > 1 || pickable.none { it.id == e.categoryId }) Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (c in pickable) {
                     val on = e.categoryId == c.id
                     Row(
                         Modifier.height(36.dp).clip(RoundedCornerShape(999.dp))

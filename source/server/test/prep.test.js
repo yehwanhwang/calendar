@@ -282,3 +282,50 @@ describe('대화 물음에 AI 참여자가 답하기', () => {
     expect((await comments(s, a, hike.id)).some((c) => c.replyTo === asked.data.id)).toBe(false);
   });
 });
+
+describe('혼자 쓰는 캘린더', () => {
+  async function solo(s) {
+    const a = await s.login(1);
+    const made = await s.call('createCouple', a, { name: '예' });
+    await s.call('savePush', a, { subscription: { fcmToken: `fcm-token-A-${'x'.repeat(30)}` } });
+    const cats = (await s.call('sync', a)).data.changes.categories;
+    return { a, app: s.coupleApp(made.data.couple.id), cat: cats.find((c) => c.kind !== 'todo').id };
+  }
+
+  it('아침 미리 챙겨요가 혼자여도 돌고, 그 한 사람에게 알린다', async () => {
+    const s = setup();
+    const { a, app, cat } = await solo(s);
+    const hike = ev({ title: '중미산 등산', categoryId: cat });
+    await s.call('saveEvent', a, { event: hike });
+    await s.settle();
+    await s.call('setAiConsent', a, { on: true });
+    s.queue.push(text(JSON.stringify({ checks: [{ key: `${hike.id}:${hike.startDate}`, worth: true, notifyOn: '2026-12-16', focus: '정상 기온', lesson: '' }] })));
+    s.queue.push(text('정상은 영하 7도예요.\n준비물: 아이젠'));
+    s.pushes.length = 0;
+    expect(await app.internal.prepTips({ today: '2026-12-16' })).toEqual({ planned: 1, said: 1 });
+    // 안내문에 혼자 쓴다는 말이 붙고, '두 분에게' 라고 하지 않는다
+    expect(s.ai[0].system).toContain('한 사람이 혼자 써요');
+    expect(s.ai[1].messages[0].content[0].text).not.toContain('두 분');
+    expect(s.pushes).toHaveLength(1);
+    expect(s.pushes[0].token).toContain('fcm-token-A');
+    expect((await comments(s, a, hike.id)).filter((c) => c.bot)).toHaveLength(1);
+  });
+
+  it('혼자 남긴 물음에도 AI 가 답하고 알린다', async () => {
+    const s = setup();
+    const { a, cat } = await solo(s);
+    const hike = ev({ title: '중미산 등산', categoryId: cat });
+    await s.call('saveEvent', a, { event: hike });
+    await s.call('setAiConsent', a, { on: true });
+    s.queue.push(text(JSON.stringify({ help: true, focus: '중미산 일몰 시각' })));
+    s.queue.push(text('그날 해는 오후 5시 20분쯤 져요.'));
+    s.pushes.length = 0;
+    await s.call('addComment', a, { id: crypto.randomUUID(), eventId: hike.id, body: '몇 시까지 내려와야 안 어두워?' });
+    await s.settle();
+    expect(s.ai[0].system).toContain('너에게 묻는 말');
+    const bot = (await comments(s, a, hike.id)).find((c) => c.bot);
+    expect(bot.body).toBe('그날 해는 오후 5시 20분쯤 져요.');
+    expect(s.pushes).toHaveLength(1);
+    expect(s.pushes[0].token).toContain('fcm-token-A');
+  });
+});

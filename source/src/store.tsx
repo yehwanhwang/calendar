@@ -50,6 +50,7 @@ interface StoreValue {
   /** 내가 할 일 목록을 쓰는 사람인지 (할 일 카테고리의 주인) */
   todoCategory: Category | null;
   canWriteTodo: boolean;
+  oneCategory: boolean;
   saveEvent(e: CalEvent, isNew: boolean): Promise<CalEvent>;
   deleteEvent(e: CalEvent): Promise<void>;
   addComment(e: CalEvent, body: string, photos?: DiaryPhoto[]): Promise<Comment>;
@@ -180,9 +181,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // 알림 범위에서 끈 묶음(기본: 할 일 체크)은 알림 탭에도 보이지 않는다
   const activity = useMemo(() => allActivity.filter((a) => wantsNotify(me?.prefs, notifyGroupOf(a.kind))), [allActivity, me]);
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
-  const hidden = useMemo(() => new Set(me?.prefs.hidden ?? []), [me]);
   const todoCategory = useMemo(() => categories.find((c) => c.kind === 'todo') ?? null, [categories]);
-  const canWriteTodo = Boolean(todoCategory && me && (todoCategory.owner === 'both' || todoCategory.owner === me.role));
+  // 할 일은 카테고리로 보이지 않아 가릴 수도 없다(예전에 가려 둔 값은 무시한다)
+  const hidden = useMemo(() => new Set((me?.prefs.hidden ?? []).filter((id) => id !== todoCategory?.id)), [me, todoCategory]);
+  // 할 일 카테고리가 없으면 처음 적을 때 숨은 카테고리를 만든다(addTodo)
+  const canWriteTodo = Boolean(me && (!todoCategory || todoCategory.owner === 'both' || todoCategory.owner === me.role));
+  /** 일정 카테고리가 하나뿐이면 일정마다 카테고리 이름을 적지 않는다 */
+  const oneCategory = useMemo(() => categories.filter((c) => c.kind !== 'todo').length <= 1, [categories]);
   const unread = useMemo(() => {
     if (!me) return 0;
     const seen = me.prefs.seenAt ?? '';
@@ -278,9 +283,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   /** 그날의 할 일 목록에 한 줄 더한다 (없으면 만든다) */
   const addTodo = useCallback(
     async (date: string, text: string) => {
-      if (!todoCategory) return;
+      let cat = todoCategory;
+      if (!cat) {
+        // 화면에는 카테고리로 보이지 않는 숨은 카테고리(앱 Repo.addTodo 와 같은 값)
+        cat = await repo.saveCategory({ id: newId(), name: '할 일', color: 'gray', owner: 'both', kind: 'todo', notify: false, sort: categories.reduce((n, c) => Math.max(n, c.sort), 0) + 1 });
+        await reload('categories');
+      }
       const item = { id: newId(), text, done: false, doneBy: null };
-      const existing = events.find((e) => e.categoryId === todoCategory.id && e.startDate === date);
+      const existing = events.find((e) => e.categoryId === cat.id && e.startDate === date);
       if (existing) {
         await saveEvent({ ...existing, checklist: [...existing.checklist, item] }, false);
         return;
@@ -290,7 +300,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         {
           id: newId(),
           title: '할 일',
-          categoryId: todoCategory.id,
+          categoryId: cat.id,
           startDate: date,
           endDate: date,
           startTime: null,
@@ -312,7 +322,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         true,
       );
     },
-    [events, saveEvent, todoCategory],
+    [events, saveEvent, todoCategory, categories, repo, reload],
   );
 
   const value: StoreValue = {
@@ -345,6 +355,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     toggleHidden,
     setNotify,
     todoCategory,
+    oneCategory,
     canWriteTodo,
     saveEvent,
     deleteEvent,

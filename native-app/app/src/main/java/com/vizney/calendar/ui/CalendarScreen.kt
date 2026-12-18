@@ -151,6 +151,7 @@ fun CalendarScreen() {
     val todoLists = remember(s) { s.visibleTodoLists }
     val anniversaries = remember(s.events, today) { bandItems(Anniversaries.upcomingDays(s.events.values, today, Anniversaries.BAND_DAYS)) }
     var showFilter by remember { mutableStateOf(false) }
+    val alone = rememberAlone(s)
     // 달력 표시: 밑줄 친 날(출근 등)은 날짜 숫자 밑줄, 스티커(이모지)는 칸 맨 아래
     val myMarks = s.me?.prefs?.marks
     val partnerMarks = s.partner?.prefs?.marks
@@ -161,7 +162,8 @@ fun CalendarScreen() {
         theirs = partnerMarks?.days.orEmpty(),
         myName = myMarks?.name ?: "출근",
         theirName = partnerMarks?.name ?: "출근",
-        me = s.myName,
+        // 혼자 쓸 때는 이름 없이 '출근'만
+        me = if (alone) "" else s.myName,
         partner = s.partnerName,
     )
 
@@ -245,7 +247,8 @@ fun CalendarScreen() {
                 Spacer(Modifier.weight(1f))
                 if (month != YearMonth.from(LocalDate.parse(today))) Pill("오늘") { goToday() }
                 IconBtn(Ic.search, "검색") { Nav.push(Screen.Search) }
-                IconBtn(Ic.layers, "카테고리 보기") { showFilter = true }
+                // 혼자 쓰고 일정 카테고리가 하나뿐이면 가릴 것이 없어 단추를 두지 않는다(가려 둔 게 남아 있으면 풀 수 있게 둔다)
+                if (!(alone && s.oneCategory) || s.hidden.any { !it.startsWith("~") }) IconBtn(Ic.layers, "카테고리 보기") { showFilter = true }
                 SettingsBtn()
             }
             AnniversaryBand(anniversaries) { Nav.push(Screen.Anniversaries) }
@@ -859,9 +862,11 @@ private fun OccRow(o: Occurrence, date: String, s: Snapshot, comments: Int) {
         o.date < date -> "이어서"
         else -> e.startTime
     }
+    // 혼자면 누구 일정인지, 카테고리가 하나뿐이면 카테고리 이름도 적지 않는다
+    val alone = rememberAlone(s)
     val sub = listOfNotNull(
-        cat?.name,
-        cat?.owner?.takeIf { it != "both" }?.let { s.ownerLabel(it) }?.takeIf { it != cat.name },
+        cat?.name?.takeIf { !s.oneCategory },
+        cat?.owner?.takeIf { it != "both" && !alone }?.let { s.ownerLabel(it) }?.takeIf { it != cat.name },
         if (o.multiDay) "${Dates.formatDay(o.date).substringBefore(" (")} – ${Dates.formatDay(o.endDate).substringBefore(" (")}" else null,
         if (comments > 0) "대화 $comments" else null,
     ).joinToString(" · ")
@@ -936,7 +941,7 @@ private class MarkInput(
 ) {
     /** 그날 밑줄 한 마디: '지우 출근 · 하늘 학원' (나·짝이 아니라 각자 이름) */
     fun workLabel(date: String): String? = listOfNotNull(
-        if (date in mineWork) "$me $myName" else null,
+        if (date in mineWork) "$me $myName".trim() else null,
         if (date in theirWork) "$partner $theirName" else null,
     ).joinToString(" · ").ifEmpty { null }
 

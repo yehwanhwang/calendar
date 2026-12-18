@@ -8,7 +8,7 @@ import { resetDemo, switchDemoUser } from '../lib/localRepo';
 import { APK_URL, appInfo, isNativeApp } from '../lib/native';
 import { isAndroid } from '../lib/device';
 import { Avatar, BackButton, Dot, Icon, Nav, Segmented, Sheet, Switch, TintButton } from './ui';
-import { NOTIFY_ITEMS, wantsNotify } from '../lib/notify';
+import { NOTIFY_ITEMS, NOTIFY_ITEMS_SOLO, wantsNotify } from '../lib/notify';
 import { AI_CONSENT_TEXT, type AiStatus } from '../lib/ai';
 import { AiKeySheet, aiKeyLabel } from './AiKeySheet';
 import { BOT_NAME_MAX, botProfile } from '../lib/bot';
@@ -130,7 +130,7 @@ export function SettingsView() {
           <button type="button" className="row" disabled={!me} onClick={() => setNaming(true)} aria-label="부르는 이름 바꾸기">
             <Avatar mine name={me?.name ?? user?.name ?? '나'} />
             <span className="k">{me?.name ?? user?.name ?? '나'}</span>
-            <span className="v">나 · 이름 바꾸기</span>
+            <span className="v">{alone ? '이름 바꾸기' : '나 · 이름 바꾸기'}</span>
             <span className="chev">
               <Icon name="right" size={16} />
             </span>
@@ -157,13 +157,14 @@ export function SettingsView() {
 
         <p className="group-label">카테고리</p>
         <div className="group">
-          {categories.map((c) => (
+          {/* 할 일은 날짜마다 적는 것이라 카테고리로 보이지 않는다(앱과 같게) */}
+          {categories.filter((c) => c.kind !== 'todo').map((c) => (
             <button key={c.id} type="button" className="row" onClick={() => setEditing(c)}>
               <Dot color={c.color} />
               <span className="k">{c.name}</span>
               <span className="v">
                 {/* 누구 일정이 카테고리 이름과 같으면('지우' 카테고리 · 지우) 빼고 개수만 */}
-                {[c.kind === 'todo' ? '할 일 목록' : alone ? '' : ownerLabel(c.owner, me, partner), !alone && !c.notify && '알림 끔', String(countOf(c))]
+                {[alone ? '' : ownerLabel(c.owner, me, partner), !alone && !c.notify && '알림 끔', String(countOf(c))]
                   .filter((x, i) => x && !(i === 0 && x === c.name.trim()))
                   .join(' · ')}
               </span>
@@ -172,7 +173,7 @@ export function SettingsView() {
               </span>
             </button>
           ))}
-          <button type="button" className="row blue" onClick={() => setEditing(blankCategory(categories.length))}>
+          <button type="button" className="row blue" onClick={() => setEditing(blankCategory(categories.length, alone && me ? me.role : 'both'))}>
             <Icon name="plus" size={18} weight={2.2} /> 카테고리 추가
           </button>
         </div>
@@ -193,12 +194,10 @@ export function SettingsView() {
                 : `${partnerCall(partner?.name)}이 무언가 하면 아래에서 고른 것만 알려 줘요.`)}
         </p>
 
-        {/* 혼자일 때는 상대가 한 일을 알릴 일이 없어 고를 것도 없다(AI·기념일 알림은 기본으로 켜져 있다) */}
-        {!alone && (
-          <>
+        {/* 혼자일 때 오는 알림은 AI 말과 기념일뿐이라 그 둘만 고른다 */}
         <p className="group-label">알림 받기</p>
         <div className="group">
-          {NOTIFY_ITEMS.map((x) => (
+          {(alone ? NOTIFY_ITEMS_SOLO : NOTIFY_ITEMS).map((x) => (
             <label key={x.key} className="row">
               <span className="k two-line">
                 {x.label}
@@ -208,9 +207,7 @@ export function SettingsView() {
             </label>
           ))}
         </div>
-        <p className="group-foot">끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.</p>
-          </>
-        )}
+        <p className="group-foot">{alone ? '끈 것은 폰 알림이 오지 않아요.' : '끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.'}</p>
 
         <p className="group-label">AI</p>
         <div className="group">
@@ -240,7 +237,7 @@ export function SettingsView() {
             </span>
           </button>
         </div>
-        <p className="group-foot">끄면 내 물음에는 답하지 않아요. 둘 중 한 사람이라도 켜 두면 아침에 미리 챙겨 주는 말은 와요(키를 넣은 사람이 번갈아 내요).</p>
+        <p className="group-foot">{alone ? '끄면 일정 대화의 물음에 답하지 않고, 아침에 미리 챙겨 주는 말도 오지 않아요.' : '끄면 내 물음에는 답하지 않아요. 둘 중 한 사람이라도 켜 두면 아침에 미리 챙겨 주는 말은 와요(키를 넣은 사람이 번갈아 내요).'}</p>
 
         <div className="group">
           <button type="button" className="row" onClick={() => setTrashOpen(true)}>
@@ -411,7 +408,7 @@ function NameSheet({ current, onClose }: { current: string; onClose: () => void 
 
 /** 대화 속 AI 의 이름·프사 바꾸기(둘에게 같게 보인다, 서버 setBotProfile) */
 function BotSheet({ onClose }: { onClose: () => void }) {
-  const { repo, reload, showToast, me, partner } = useStore();
+  const { repo, reload, showToast, me, partner, alone } = useStore();
   const cur = botProfile([me, partner].filter((m): m is NonNullable<typeof m> => !!m));
   const [name, setName] = useState(cur.name);
   const [avatar, setAvatar] = useState(cur.avatar);
@@ -469,7 +466,7 @@ function BotSheet({ onClose }: { onClose: () => void }) {
             <input value={name} maxLength={BOT_NAME_MAX} placeholder="이름 없음" aria-label="AI 이름" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
           </label>
         </div>
-        <p className="group-foot">일정 대화와 알림에서 이 이름·프사로 보여요. 둘 중 누가 바꿔도 둘에게 같게 보여요.</p>
+        <p className="group-foot">일정 대화와 알림에서 이 이름·프사로 보여요.{alone ? '' : ' 둘 중 누가 바꿔도 둘에게 같게 보여요.'}</p>
       </div>
     </Sheet>
   );

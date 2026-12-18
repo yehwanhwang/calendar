@@ -110,7 +110,7 @@ export async function parseEventDraft(aiEnv, ctx, p) {
   const info = [
     `오늘: ${today} (${WEEK[seoul.getUTCDay()]}요일), 지금 ${seoul.toISOString().slice(11, 16)}`,
     `보내는 사람: ${ctx.member?.name ?? ''} (role ${ctx.member?.role ?? ''})`,
-    `함께 쓰는 두 사람: ${who}`,
+    (ctx.members ?? []).length < 2 ? `쓰는 사람: ${who} (혼자 써요)` : `함께 쓰는 두 사람: ${who}`,
     `카테고리 목록(JSON): ${JSON.stringify(cats.map((c) => ({ id: c.id, name: c.name, owner: c.owner })))}`,
   ].join('\n');
 

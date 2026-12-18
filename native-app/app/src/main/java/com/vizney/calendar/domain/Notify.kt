@@ -16,6 +16,12 @@ object Notify {
         Item("suggest", "기념일·쉬는 날 제안", "기념일 2주 전·당일, 둘 다 쉬는 날"),
     )
 
+    /** 혼자 쓸 때 오는 알림은 AI 말과 기념일뿐이라 그 둘만 고른다(같은 묶음 키) */
+    val SOLO_ITEMS = listOf(
+        Item("talk", "AI가 남긴 말", "미리 챙겨 주는 말, 내 물음에 찾아본 답"),
+        Item("suggest", "기념일", "2주 전 일정 제안, 당일 축하"),
+    )
+
     /** 알림 탭 기록 종류 → 묶음(없으면 null = 늘 보임) */
     fun groupOf(kind: String): String? = when {
         kind == "checklist" -> "todo"

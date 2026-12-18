@@ -158,13 +158,15 @@ fun NotifyScreen() {
                 if (Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS) else { Push.register(); Repo.emitError("알림을 켰어요.") }
             }
             Divider()
-            SectionLabel("${s.partnerCall}이 이럴 때 알려 줘요", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
-            for (item in Notify.ITEMS) {
+            // 혼자 쓸 때 오는 알림은 AI 말과 기념일뿐이다
+            val alone = rememberAlone(s)
+            SectionLabel(if (alone) "이럴 때 알려 줘요" else "${s.partnerCall}이 이럴 때 알려 줘요", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
+            for (item in if (alone) Notify.SOLO_ITEMS else Notify.ITEMS) {
                 val on = Notify.wants(s.me?.prefs, item.key)
                 SettingRow(null, item.label, item.sub, trailing = { BwSwitch(on) { Repo.setNotify(item.key, it) } }) { Repo.setNotify(item.key, !on) }
             }
             Text(
-                "끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.",
+                if (alone) "끈 것은 폰 알림이 오지 않아요." else "끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.",
                 style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
             )
         }
@@ -183,6 +185,7 @@ fun MemoScreen() {
     val used = remember(s.memos, s.categories) { s.sortedCategories.filter { c -> !c.isTodo && s.memos.values.any { it.categoryId == c.id } } }
     val filter = Nav.memoFilter?.takeIf { f -> used.any { it.id == f } }
     val list = if (filter == null) all else all.filter { it.categoryId == filter }
+    val alone = rememberAlone(s)
     // 거르던 카테고리의 메모가 다 없어지면 전체로 (새 메모 기본값도 함께 풀린다)
     LaunchedEffect(filter) { if (filter == null) Nav.memoFilter = null }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -193,7 +196,7 @@ fun MemoScreen() {
                 for (c in used) CategoryChip(c, filter == c.id) { Nav.memoFilter = if (filter == c.id) null else c.id }
             }
         }
-        if (all.isEmpty()) item { Empty(if (rememberAlone(s)) "장 볼 것, 가고 싶은 곳, 떠오른 생각… 오른쪽 위 +로 써 보세요." else "장 볼 것, 가고 싶은 곳, 선물 아이디어… 두 사람이 같이 보는 메모예요. 오른쪽 위 +로 써 보세요.") }
+        if (all.isEmpty()) item { Empty(if (alone) "장 볼 것, 가고 싶은 곳, 떠오른 생각… 오른쪽 위 +로 써 보세요." else "장 볼 것, 가고 싶은 곳, 선물 아이디어… 두 사람이 같이 보는 메모예요. 오른쪽 위 +로 써 보세요.") }
         items(list, key = { it.id }) { m ->
             val cat = m.categoryId?.let { s.categories[it] }?.takeIf { !it.isTodo }
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clickable { Nav.push(Screen.MemoEdit(m.id)) }.padding(start = 10.dp, end = 20.dp, top = 14.dp, bottom = 14.dp)) {
@@ -203,7 +206,8 @@ fun MemoScreen() {
                 Column(Modifier.weight(1f)) {
                     Text(m.title.ifBlank { m.body.lineSequence().firstOrNull().orEmpty().ifBlank { "제목 없음" } }, style = T.bodyBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (m.body.isNotBlank()) Text(m.body, style = T.body, color = p.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("${s.nameOf(m.createdBy)} · ${Dates.ago(m.updatedAt)}", style = T.small, color = p.muted, modifier = Modifier.padding(top = 4.dp))
+                    // 혼자 쓸 때는 쓴 사람 이름을 적지 않는다
+                    Text(if (alone) Dates.ago(m.updatedAt) else "${s.nameOf(m.createdBy)} · ${Dates.ago(m.updatedAt)}", style = T.small, color = p.muted, modifier = Modifier.padding(top = 4.dp))
                 }
             }
             Divider(Modifier.padding(horizontal = 20.dp))
@@ -409,11 +413,12 @@ fun SettingsScreen() {
                         Text(me?.name ?: "", style = T.sans(20.sp, FontWeight.ExtraBold))
                         Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(16.dp))
                     }
-                    Text(if (together) "${s.partnerCall}과 함께 써요" else "혼자 쓰고 있어요", style = T.small, color = p.muted)
+                    Text(if (together) "${s.partnerCall}과 함께 써요" else "이름과 사진을 눌러 바꿀 수 있어요", style = T.small, color = p.muted)
                 }
             }
             Divider()
-            SectionLabel("함께 쓰는 사람", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
+            // 혼자 쓰는 동안은 제목 없이 초대 줄 하나만
+            if (s.partner != null) SectionLabel("함께 쓰는 사람", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
             if (s.partner != null) {
                 SettingRow(null, s.partnerName, if (together) "함께 쓰는 사람" else "아직 돌아오지 않았어요", lead = { Avatar(s.partnerName, filled = false, size = 28.dp, photo = s.avatarOf(s.partner?.userId)) })
             }
@@ -444,8 +449,8 @@ fun SettingsScreen() {
             }
             SettingRow(Ic.heartLine, "기념일", if (alone) "2주 전에 일정 제안, 당일엔 축하" else "2주 전에 둘에게 맞는 일정 제안, 당일엔 축하") { Nav.push(Screen.Anniversaries) }
             Divider()
-            val offs = Notify.ITEMS.filter { !Notify.wants(me?.prefs, it.key) }.map { it.label }
-            SettingRow(Ic.bell, "알림", if (offs.isEmpty()) "모두 받아요" else "${offs.joinToString(", ")} 꺼짐") { Nav.push(Screen.Notify) }
+            val offs = (if (alone) Notify.SOLO_ITEMS else Notify.ITEMS).filter { !Notify.wants(me?.prefs, it.key) }.map { it.label }
+            SettingRow(Ic.bell, "알림", if (offs.isEmpty()) (if (alone) "AI가 미리 챙겨 줄 때와 기념일에 알려 줘요" else "모두 받아요") else "${offs.joinToString(", ")} 꺼짐") { Nav.push(Screen.Notify) }
             SettingRow(
                 Ic.sparkle, "AI",
                 if (aiOn) "일정 대화 물음에 찾아봐 답하고, 미리 챙겨 주고, 자동 입력을 써요" else "꺼져 있어요 · 켜면 날씨·길을 찾아봐 미리 챙겨 줘요",
@@ -510,6 +515,7 @@ fun SettingsScreen() {
         val bot = s.bot
         BotDialog(
             bot,
+            alone,
             onDismiss = { botEditing = false },
             onPhoto = { botEditing = false; choosePhoto(forBot = true) },
             onReset = {
@@ -573,7 +579,9 @@ fun CategoryEditScreen(screen: Screen.CategoryEdit) {
     val snap by Repo.data.collectAsState()
     val s = snap ?: return
     val original = screen.id?.let { s.categories[it] }
-    var c by remember { mutableStateOf(original ?: Category(id = Dates.newId().replace("-", "").take(16), name = "", color = "blue", owner = "both", sort = (s.categories.values.maxOfOrNull { it.sort } ?: 0) + 1)) }
+    // 혼자 쓸 때는 누구 일정인지 나누거나 상대에게 알릴 일이 없다. 새 카테고리는 내 것으로 만든다(나중에 한 사람이 들어와도 내 일정으로 남는다)
+    val alone = rememberAlone(s)
+    var c by remember { mutableStateOf(original ?: Category(id = Dates.newId().replace("-", "").take(16), name = "", color = "blue", owner = if (alone) s.myRole ?: "both" else "both", sort = (s.categories.values.maxOfOrNull { it.sort } ?: 0) + 1)) }
     var confirmDelete by remember { mutableStateOf(false) }
     val others = s.sortedCategories.filter { it.id != c.id && !it.isTodo }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
@@ -600,20 +608,11 @@ fun CategoryEditScreen(screen: Screen.CategoryEdit) {
                     )
                 }
             }
-            // 혼자 쓸 때는 누구 일정인지 나누거나 상대에게 알릴 일이 없다
-            val alone = rememberAlone(s)
             if (!alone) {
                 SectionLabel("누구 일정")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     // 서버의 자리 값(both / 내 자리 / 상대 자리)을 이름으로 보여 준다
                     for (k in listOfNotNull("both", s.myRole, s.partnerRole)) Chip(s.ownerLabel(k) ?: "", c.owner == k) { c = c.copy(owner = k) }
-                }
-            }
-            if (original == null) {
-                SectionLabel("종류")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip("일정", !c.isTodo) { c = c.copy(kind = "event") }
-                    if (c.isTodo) Chip("할 일 목록", true) {}
                 }
             }
             if (!alone) Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -722,7 +721,7 @@ private suspend fun setBotProfile(name: String? = null, avatar: com.vizney.calen
 
 /** 대화 속 AI: 프사(바꾸기·기본 로봇으로)와 이름 */
 @Composable
-private fun BotDialog(bot: com.vizney.calendar.domain.BotProfile, onDismiss: () -> Unit, onPhoto: () -> Unit, onReset: () -> Unit, onSave: (String) -> Unit) {
+private fun BotDialog(bot: com.vizney.calendar.domain.BotProfile, alone: Boolean, onDismiss: () -> Unit, onPhoto: () -> Unit, onReset: () -> Unit, onSave: (String) -> Unit) {
     val p = LocalPalette.current
     var text by remember { mutableStateOf(bot.name) }
     val max = com.vizney.calendar.domain.BotProfile.NAME_MAX
@@ -744,7 +743,7 @@ private fun BotDialog(bot: com.vizney.calendar.domain.BotProfile, onDismiss: () 
                     decorationBox = { inner -> Box { if (text.isEmpty()) Text("이름 없음", style = T.sans(18.sp), color = p.faint); inner() } },
                     modifier = Modifier.fillMaxWidth().border(1.dp, p.line, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
                 )
-                Text("일정 대화와 알림에서 이 이름·프사로 보여요. 둘 중 누가 바꿔도 둘에게 같게 보여요.", style = T.small, color = p.muted)
+                Text(if (alone) "일정 대화와 알림에서 이 이름·프사로 보여요." else "일정 대화와 알림에서 이 이름·프사로 보여요. 둘 중 누가 바꿔도 둘에게 같게 보여요.", style = T.small, color = p.muted)
             }
         },
         confirmButton = { TextButton({ onSave(text.trim()) }) { Text("완료", style = T.label, color = p.ink) } },

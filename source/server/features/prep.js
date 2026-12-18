@@ -109,10 +109,17 @@ const NOTE_SYSTEM = `너는 혼자 쓰거나 두 사람이 함께 쓰는 캘린�
 - 준비물에 넣을 만한 물건을 권하면 마지막 줄에 '준비물: 물건1, 물건2' (5개까지, 이미 준비물에 있는 것은 빼고). 없으면 그 줄을 쓰지 않는다.
 - 찾아봐도 확실한 답이 없거나 도움이 안 되면 한 낱말 SKIP 만 쓴다. 선물·쇼핑 추천은 하지 않는다.`;
 
+/** 혼자 쓰는 캘린더일 때 안내문 끝에 붙이는 말 */
+const SOLO_TONE = `\n- 이 캘린더는 한 사람이 혼자 써요. '두 분'·'둘' 대신 그 한 사람에게 말한다(부를 말이 필요하면 생략).`;
+const SOLO_JUDGE = `\n- 이 캘린더는 한 사람이 혼자 써요. 대화방에는 이 사람과 너뿐이라, 올라온 말은 혼자 적어 두는 메모이거나 너에게 묻는 말이야. 찾아보거나 일정 정보로 답할 수 있는 물음·궁금증이면 help=true, 혼자 적어 두는 메모·기록·다짐이면 false.`;
+
 export default (ctx) => {
   const { store, live, data } = ctx;
   const today = () => kstToday(ctx.env.now());
   const members = () => live('members').map((r) => r.data);
+  const solo = () => members().length < 2;
+  /** 혼자 쓰는 캘린더면 안내문에 한 줄을 덧붙인다 */
+  const sys = (prompt, extra = SOLO_TONE) => (solo() ? prompt + extra : prompt);
   const categories = () => Object.fromEntries(live('categories').map((r) => [r.id, r.data]));
   /** 말한 사람 이름표: 사람 이름 대신 A·B(AI 에 이름을 보내지 않는다) */
   const labeler = () => {
@@ -133,7 +140,7 @@ export default (ctx) => {
       `날짜: ${dayText(date)}${end !== date ? ` ~ ${dayText(end)}` : ''}${e.startTime ? ` ${e.startTime}${e.endTime ? `–${e.endTime}` : ''}` : ' 종일'}`,
       `카테고리: ${cat?.name ?? '없음'}`,
     ];
-    if (e.starred) lines.push('하트: 둘이 기다리는 일정');
+    if (e.starred) lines.push(solo() ? '하트: 기다리는 일정' : '하트: 둘이 기다리는 일정');
     if (e.memo?.trim()) lines.push(`메모: ${e.memo.trim().slice(0, 600)}`);
     if (e.checklist?.length) lines.push(`준비물(이미 있음): ${e.checklist.map((c) => c.text).join(', ').slice(0, 400)}`);
     const chat = commentsOf(e.id).slice(-chatN);
@@ -161,7 +168,7 @@ export default (ctx) => {
     return out;
   }
 
-  /** AI 말을 남기고 두 사람에게 알린다(대화·사진 일기 알림 묶음) */
+  /** AI 말을 남기고 쓰는 사람 모두에게(혼자면 그 한 사람에게) 알린다(대화·사진 일기 알림 묶음) */
   function postBot(eventId, cid, fields, pushTitle) {
     const e = data('events', eventId);
     if (!e) return null;
@@ -170,7 +177,7 @@ export default (ctx) => {
     store.put('comments', cid, c, `${e.title}: ${BOT_NAME} ${c.body.slice(0, 30)}`);
     if (pushTitle && c.body) {
       for (const m of members()) {
-        ctx.queuePush(ctx.partnerOf(m), { title: pushTitle, body: c.body.slice(0, 200), url: `./#/event/${eventId}`, tag: `comments-${eventId}` }, 'talk');
+        ctx.pushTo(m, { title: pushTitle, body: c.body.slice(0, 200), url: `./#/event/${eventId}`, tag: `comments-${eventId}` }, 'talk');
       }
     }
     return c;
@@ -187,11 +194,11 @@ export default (ctx) => {
           `\n[일정]\n${eventBlock(e, date, cats, who, 15)}`,
           `\n[찾아볼 것] ${plan.focus || '이 일정에 맞춰 미리 챙길 것'}`,
           plan.lesson ? `\n[지난 기록] ${plan.lesson}` : '',
-          '\n두 분에게 남길 한 마디를 써 줘.',
+          solo() ? '\n이 사람에게 남길 한 마디를 써 줘.' : '\n두 분에게 남길 한 마디를 써 줘.',
         ].join('\n'),
       },
     ];
-    return aiText(aiEnvFor(ctx), { kind: 'prep.say', system: SAY_SYSTEM, content, search: SEARCHES, effort: 'medium' });
+    return aiText(aiEnvFor(ctx), { kind: 'prep.say', system: sys(SAY_SYSTEM), content, search: SEARCHES, effort: 'medium' });
   }
 
   return {
@@ -269,7 +276,7 @@ export default (ctx) => {
       try {
         const w = labeler();
         const block = [`오늘: ${dayText(day)}`, `\n[일정]\n${eventBlock(e, e.startDate, categories(), w, 20)}`, `\n[방금 ${w(said)} 님이 한 말] ${said.body.slice(0, 500)}`].join('\n');
-        const judged = await aiJson(aiEnvFor(ctx, me), { kind: 'prep.judge', system: JUDGE_SYSTEM, content: [{ type: 'text', text: block }], schema: NOTE_SCHEMA, effort: 'low' });
+        const judged = await aiJson(aiEnvFor(ctx, me), { kind: 'prep.judge', system: sys(JUDGE_SYSTEM, SOLO_JUDGE), content: [{ type: 'text', text: block }], schema: NOTE_SCHEMA, effort: 'low' });
         if (!judged?.help) return;
         // 대화에 함께 있는 참여자처럼: 찾아보는 동안 '…' 말을 두고, 답이 오면 같은 자리를 채워 두 사람에게 알린다
         ctx.env.lock(() => {
@@ -279,7 +286,7 @@ export default (ctx) => {
         });
         const answer = await aiText(aiEnvFor(ctx, me), {
           kind: 'prep.note',
-          system: NOTE_SYSTEM,
+          system: sys(NOTE_SYSTEM),
           content: [{ type: 'text', text: `${block}\n\n[찾아볼 것] ${judged.focus || said.body.slice(0, 200)}` }],
           search: SEARCHES,
           effort: 'medium',
@@ -313,7 +320,7 @@ export default (ctx) => {
       prepTips: async (args = {}) => {
         const day = args.today ?? today();
         const ms = members();
-        if (ms.length < 2 || !ms.some((m) => m.prefs?.aiConsent) || !hasAiKey(ctx)) return { planned: 0, said: 0 };
+        if (!ms.length || !ms.some((m) => m.prefs?.aiConsent) || !hasAiKey(ctx)) return { planned: 0, said: 0 };
         const cats = categories();
         // 기념일(하트 + 매년)은 기념일 알림(2주 전 제안·당일 축하, features/anniversary.js)이 챙기므로 뺀다
         const events = live('events')
@@ -340,7 +347,7 @@ export default (ctx) => {
           ];
           let checks = [];
           try {
-            checks = (await aiJson(aiEnvFor(ctx), { kind: 'prep.plan', system: PLAN_SYSTEM, content, schema: PLAN_SCHEMA, effort: 'low' })).checks ?? [];
+            checks = (await aiJson(aiEnvFor(ctx), { kind: 'prep.plan', system: sys(PLAN_SYSTEM), content, schema: PLAN_SCHEMA, effort: 'low' })).checks ?? [];
           } catch (err) {
             if (!SOFT.has(err?.code)) throw err;
             ctx.env.log(`미리 챙겨요 판단 실패 ${err.code}`);

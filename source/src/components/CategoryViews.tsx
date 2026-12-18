@@ -23,7 +23,7 @@ const COLOR_LABEL: Record<ColorName, string> = {
 
 function catSub(c: Category, me: Member | null, partner: Member | null, alone = false): string {
   // 혼자일 때는 누구 일정·상대에게 알림이 뜻이 없어 보이지 않는다
-  const parts = [c.kind === 'todo' ? '할 일 목록' : alone ? '' : ownerLabel(c.owner, me, partner)];
+  const parts = [alone ? '' : ownerLabel(c.owner, me, partner)];
   if (!c.notify && !alone) parts.push('알림 끔');
   return parts.filter(Boolean).join(' · ');
 }
@@ -35,7 +35,8 @@ export function CategoryFilterSheet({ onClose }: { onClose: () => void }) {
     <Sheet title="카테고리" onClose={onClose} left={<span />} right={<TintButton bold onClick={onClose}>완료</TintButton>}>
       <div className="group-wrap">
         <div className="group">
-          {categories.map((c) => {
+          {/* 할 일은 날짜마다 적는 것이라 카테고리로 보이지 않는다 */}
+          {categories.filter((c) => c.kind !== 'todo').map((c) => {
             const on = !hidden.has(c.id);
             return (
               <button key={c.id} type="button" className={`row c-${c.color}`} role="checkbox" aria-checked={on} onClick={() => void toggleHidden(c.id)}>
@@ -68,8 +69,8 @@ export function CategoryFilterSheet({ onClose }: { onClose: () => void }) {
 
 /** 일정 편집에서 카테고리 고르기 */
 export function CategoryPickerSheet({ value, onPick, onClose }: { value: string | null; onPick: (c: Category) => void; onClose: () => void }) {
-  const { categories, canWriteTodo, me, partner, alone } = useStore();
-  const list = categories.filter((c) => c.kind !== 'todo' || canWriteTodo);
+  const { categories, me, partner, alone } = useStore();
+  const list = categories.filter((c) => c.kind !== 'todo');
   return (
     <Sheet title="카테고리" onClose={onClose}>
       <div className="group-wrap">
@@ -83,14 +84,14 @@ export function CategoryPickerSheet({ value, onPick, onClose }: { value: string 
             </button>
           ))}
         </div>
-        <p className="group-foot">'할 일 목록' 카테고리를 고르면 그날의 체크리스트로 적혀요.</p>
       </div>
     </Sheet>
   );
 }
 
-export function blankCategory(sort: number): Category {
-  return { id: newId(), name: '', color: 'blue', owner: 'both', kind: 'event', notify: true, sort };
+/** 새 카테고리. 혼자 쓸 때는 내 것으로 만든다(나중에 한 사람이 들어와도 내 일정으로 남는다) */
+export function blankCategory(sort: number, owner: Who = 'both'): Category {
+  return { id: newId(), name: '', color: 'blue', owner, kind: 'event', notify: true, sort };
 }
 
 /** 카테고리 이름·색·누구·알림 고치기 */
@@ -100,7 +101,6 @@ export function CategoryEditorSheet({ category, onClose }: { category: Category;
   const isNew = !categories.some((c) => c.id === category.id);
   const [c, setC] = useState<Category>(category);
   const [busy, setBusy] = useState(false);
-  const otherTodo = categories.find((x) => x.kind === 'todo' && x.id !== c.id);
   const others = categories.filter((x) => x.id !== c.id && x.kind === 'event');
   const set = (p: Partial<Category>) => setC((x) => ({ ...x, ...p }));
 
@@ -193,32 +193,11 @@ export function CategoryEditorSheet({ category, onClose }: { category: Category;
             />
           </div>
         </div>
-        <p className="group-foot">누구의 일정인지 나눠요. 할 일 목록은 여기서 고른 사람만 적고 체크해요.</p>
+        <p className="group-foot">누구의 일정인지 나눠요.</p>
           </>
         )}
 
-        <p className="group-label">모양</p>
-        <div className="group">
-          <div className="row-block">
-            <Segmented
-              label="모양"
-              value={c.kind}
-              onChange={(kind) => set(kind === 'todo' ? { kind, notify: false } : { kind })}
-              options={[
-                { value: 'event', label: '일정' },
-                { value: 'todo', label: '할 일 목록', disabled: Boolean(otherTodo) },
-              ]}
-            />
-          </div>
-        </div>
-        <p className="group-foot">
-          {otherTodo
-            ? `할 일 목록은 '${otherTodo.name}' 하나만 쓸 수 있어요.`
-            : '할 일 목록은 날짜마다 체크리스트로 적고, 달력에는 막대 대신 작은 체크 표시로 보여요.'}
-        </p>
-
-        {/* 할 일 목록은 설정 → 알림 받기의 '할 일 체크'로 고른다 */}
-        {c.kind !== 'todo' && !alone && (
+        {!alone && (
           <>
             <div className="group">
               <label className="row">

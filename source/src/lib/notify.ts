@@ -13,6 +13,12 @@ export const NOTIFY_ITEMS: Array<{ key: NotifyGroup; label: string; sub: string 
   { key: 'suggest', label: '기념일·쉬는 날 제안', sub: '기념일 2주 전·당일, 둘 다 쉬는 날' },
 ];
 
+/** 혼자 쓸 때 오는 알림은 AI 말과 기념일뿐이라 그 둘만 고른다(같은 묶음 키. 앱 Notify.SOLO_ITEMS 와 같게) */
+export const NOTIFY_ITEMS_SOLO: Array<{ key: NotifyGroup; label: string; sub: string }> = [
+  { key: 'talk', label: 'AI가 남긴 말', sub: '미리 챙겨 주는 말, 내 물음에 찾아본 답' },
+  { key: 'suggest', label: '기념일', sub: '2주 전 일정 제안, 당일 축하' },
+];
+
 /** 알림 탭 기록 종류 → 묶음 */
 export function notifyGroupOf(kind: string): NotifyGroup | null {
   if (kind === 'checklist') return 'todo';

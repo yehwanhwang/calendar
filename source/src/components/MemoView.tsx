@@ -103,7 +103,7 @@ export function MemoView({ openId }: { openId: string | null }) {
                   <strong>{m.title}</strong>
                   <span className="meta">
                     <b>{formatStamp(m.updatedAt)}</b>
-                    {m.body.replace(/\n/g, ' ') || nameOf(m.createdBy)}
+                    {m.body.replace(/\n/g, ' ') || (alone ? '' : nameOf(m.createdBy))}
                   </span>
                 </button>
               );

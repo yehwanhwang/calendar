@@ -100,6 +100,8 @@ data class Snapshot(
     /** 일정 대화 AI 의 이름·프사 */
     val bot: com.vizney.calendar.domain.BotProfile get() = com.vizney.calendar.domain.BotProfile.of(members.values)
     val sortedCategories get() = categories.values.sortedBy { it.sort }
+    /** 일정 카테고리가 하나뿐이면(혼자 쓰기 시작한 기본 상태) 일정마다 카테고리 이름을 적지 않는다 */
+    val oneCategory: Boolean get() = categories.values.count { !it.isTodo } <= 1
     val todoCategory: Category? get() = categories.values.firstOrNull { it.isTodo }
     /** 할 일은 각자 자기 것만 쓰고 체크한다(날짜 시트에서만) */
     val canWriteTodo: Boolean get() = me != null
