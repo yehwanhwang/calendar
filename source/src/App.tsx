@@ -173,9 +173,12 @@ const TABS: Array<{ id: Tab; path: string; label: string; icon: IconName }> = [
   { id: 'activity', path: '/activity', label: '알림', icon: 'bell' },
   { id: 'memo', path: '/memo', label: '메모', icon: 'note' },
 ];
+/** 알림 탭은 혼자 쓸 때도 있다(2026-12-18 사용자: AI 브리핑·AI 가 남긴 말이 쌓이는 곳) */
+const useTabs = () => TABS;
 
 function Routes({ route, cursor, setCursor, wide }: { route: ReturnType<typeof useRoute>; cursor: CalCursor; setCursor: (c: CalCursor) => void; wide: boolean }) {
   const { unread } = useStore();
+  const tabs = useTabs();
   const [first, second] = route.parts;
 
   // 일정을 열거나 새로 만든 뒤 돌아오면 달력도 그 날짜로 맞춰 둔다
@@ -213,7 +216,7 @@ function Routes({ route, cursor, setCursor, wide }: { route: ReturnType<typeof u
       {tab === 'activity' && <ActivityView />}
       {tab === 'memo' && <MemoView openId={route.query.get('open')} />}
       <nav className="tabbar" aria-label="탭">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button key={t.id} type="button" className={tab === t.id ? 'on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => go(t.path, true)}>
             <span className="tab-icon">
               <Icon name={t.icon} size={25} weight={tab === t.id ? 2 : 1.7} />
@@ -270,6 +273,7 @@ const SIDE_LINKS: Array<{ path: string; label: string; icon: IconName }> = [
 /** 넓은 화면 왼쪽 메뉴: 서비스 이름 · 새 일정 · 탭 네 개 · 아래에 검색·설정·두 사람 */
 function WideNav({ active, onNew }: { active: string; onNew: () => void }) {
   const { unread, me, partner } = useStore();
+  const tabs = useTabs();
   const item = (path: string, label: string, icon: IconName, badge = 0): ReactNode => {
     const on = active === path;
     return (
@@ -294,7 +298,7 @@ function WideNav({ active, onNew }: { active: string; onNew: () => void }) {
         <Icon name="plus" size={18} weight={2.2} />
         <span className="wnav-label">새 일정</span>
       </button>
-      {TABS.map((t) => item(t.path, t.label, t.icon, t.id === 'activity' ? unread : 0))}
+      {tabs.map((t) => item(t.path, t.label, t.icon, t.id === 'activity' ? unread : 0))}
       <span className="wnav-space" />
       {SIDE_LINKS.map((l) => item(l.path, l.label, l.icon))}
       {names && (

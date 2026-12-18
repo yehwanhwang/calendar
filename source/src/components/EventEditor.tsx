@@ -95,7 +95,7 @@ function copyEvent(src: CalEvent, date: string): CalEvent {
 }
 
 export function EventEditor({ id, query }: { id?: string; query: URLSearchParams }) {
-  const { events, saveEvent, deleteEvent, showToast, confirm, catOf, defaultCategoryId, categories, canWriteTodo } = useStore();
+  const { events, saveEvent, deleteEvent, showToast, confirm, catOf, defaultCategoryId, categories } = useStore();
   const existing = id ? events.find((e) => e.id === id) : undefined;
   const isNew = !existing;
   const copyId = isNew ? query.get('copy') : null;
@@ -172,7 +172,10 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
     setTitleFocus(false);
   };
 
-  const pickableCats = categories.filter((c) => c.kind !== 'todo' || canWriteTodo || c.id === draft.categoryId);
+  // 할 일은 날짜마다 적는 것이라 카테고리로 고르지 않는다(이미 할 일 목록인 일정을 고칠 때만 보인다)
+  const pickableCats = categories.filter((c) => c.kind !== 'todo' || c.id === draft.categoryId);
+  // 고를 게 하나뿐이면(혼자 쓰기 시작한 기본 상태) 카테고리 줄을 보이지 않는다
+  const showCats = pickableCats.length > 1 || !pickableCats.some((c) => c.id === draft.categoryId);
 
   const pickCategory = (c: Category) => {
     if (c.id === draft.categoryId) return;
@@ -424,6 +427,7 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
         )}
 
         {/* 카테고리: 한 번 눌러 바로 고른다 */}
+        {showCats && (
         <div className="ed-row ed-cats">
           <span className="ed-ic" aria-hidden="true">
             <Icon name="layers" size={22} />
@@ -437,6 +441,7 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
             ))}
           </div>
         </div>
+        )}
 
         {isTodo ? (
           <div className="ed-row ed-line">

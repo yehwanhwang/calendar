@@ -45,7 +45,7 @@ export default (ctx) => {
 
   const members = () => live('members').map((r) => r.data);
   const byRole = () => Object.fromEntries(members().map((m) => [m.role, m]));
-  const names = (r) => ({ a: r.a?.name ?? '나', b: r.b?.name ?? '짝' });
+  const names = (r) => ({ a: r.a?.name ?? '나', b: r.b?.name ?? '상대방' });
   const today = () => todayKST(env.now());
   const events = () => live('events').map((x) => x.data);
   const categories = () => live('categories').map((x) => x.data);

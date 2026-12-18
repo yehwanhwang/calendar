@@ -5,7 +5,7 @@ import { formatStamp, newId } from '../lib/dates';
 import { Dot, IconBtn, Nav, SettingsButton, Sheet, TintButton } from './ui';
 
 export function MemoView({ openId }: { openId: string | null }) {
-  const { memos, repo, reload, showToast, nameOf, confirm, categories } = useStore();
+  const { memos, repo, reload, showToast, nameOf, confirm, categories, alone } = useStore();
   const [editing, setEditing] = useState<Memo | null>(null);
   // 카테고리로 거르기: null = 전체
   const [filter, setFilter] = useState<string | null>(null);
@@ -103,7 +103,7 @@ export function MemoView({ openId }: { openId: string | null }) {
                   <strong>{m.title}</strong>
                   <span className="meta">
                     <b>{formatStamp(m.updatedAt)}</b>
-                    {m.body.replace(/\n/g, ' ') || nameOf(m.createdBy)}
+                    {m.body.replace(/\n/g, ' ') || (alone ? '' : nameOf(m.createdBy))}
                   </span>
                 </button>
               );
@@ -111,7 +111,7 @@ export function MemoView({ openId }: { openId: string | null }) {
           </div>
         )}
         <p className="group-foot">
-          {activeFilter ? `${usedCats.find((c) => c.id === activeFilter)?.name} 메모 ${shown.length}개` : `메모 ${memos.length}개`} · 두 사람이 같이 봐요
+          {activeFilter ? `${usedCats.find((c) => c.id === activeFilter)?.name} 메모 ${shown.length}개` : `메모 ${memos.length}개`}{alone ? '' : ' · 두 사람이 같이 봐요'}
         </p>
       </div>
       {editing && (

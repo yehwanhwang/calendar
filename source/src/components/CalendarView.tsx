@@ -50,7 +50,7 @@ export function CalendarView({
   wide?: boolean;
   panel?: ReactNode;
 }) {
-  const { events, holidays, ensureHolidays, catOf, hidden, todoCategory, canWriteTodo, me, partner } = useStore();
+  const { events, holidays, ensureHolidays, catOf, hidden, todoCategory, canWriteTodo, me, partner, alone, oneCategory } = useStore();
   const [showCats, setShowCats] = useState(false);
   const [showAnns, setShowAnns] = useState(false);
   const [open, setOpenState] = useState(sheetWasOpen);
@@ -73,7 +73,7 @@ export function CalendarView({
   const mine = useMemo(() => stickersOf(myMarks), [myMarks]);
   const theirs = useMemo(() => stickersOf(theirMarks), [theirMarks]);
   const workLabel = (date: string) =>
-    [mineWork.has(date) ? `${me?.name?.trim() || '나'} ${myMarks?.name || '출근'}` : '', theirWork.has(date) ? `${partner?.name || '짝'} ${theirMarks?.name || '출근'}` : ''].filter(Boolean).join(' · ');
+    [mineWork.has(date) ? (alone ? myMarks?.name || '출근' : `${me?.name?.trim() || '나'} ${myMarks?.name || '출근'}`) : '', theirWork.has(date) ? `${partner?.name || '상대방'} ${theirMarks?.name || '출근'}` : ''].filter(Boolean).join(' · ');
   const markLabel = (date: string) => [workLabel(date), dayStickers(mine, theirs, date).join(' ')].filter(Boolean).join(' ');
 
   const first = ymd(cursor.y, cursor.m, 1);
@@ -187,7 +187,7 @@ export function CalendarView({
   };
 
   const selectedTodos = todoByDate.get(cursor.selected) ?? [];
-  const showTodoCard = Boolean(todoCategory && !hidden.has(todoCategory.id) && (selectedTodos.length > 0 || canWriteTodo));
+  const showTodoCard = selectedTodos.length > 0 || canWriteTodo;
   const isThisYear = cursor.y === parts(today).y;
 
   return (
@@ -211,7 +211,8 @@ export function CalendarView({
               <span>{parts(today).d}</span>
             </button>
           )}
-          <IconBtn icon="layers" label="카테고리" onClick={() => setShowCats(true)} />
+          {/* 일정 카테고리가 하나뿐이면 가릴 것이 없어 단추를 두지 않는다(가려 둔 게 남아 있으면 풀 수 있게 둔다) */}
+          {(!oneCategory || [...hidden].some((id) => !id.startsWith('~'))) && <IconBtn icon="layers" label="카테고리" onClick={() => setShowCats(true)} />}
           {!wide && <IconBtn icon="search" label="검색" onClick={() => go('/search')} />}
           {!wide && <SettingsButton />}
         </div>
@@ -657,7 +658,7 @@ function AnniversaryListSheet({ events, today, onClose }: { events: CalEvent[]; 
 }
 
 function EventRow({ o, day }: { o: Occurrence; day: string }) {
-  const { catOf } = useStore();
+  const { catOf, oneCategory } = useStore();
   const e = o.event;
   const cat = catOf(e);
   const multi = o.date !== o.endDate;
@@ -683,7 +684,7 @@ function EventRow({ o, day }: { o: Occurrence; day: string }) {
         ? REPEAT_LABEL[e.repeat]
         : '';
   const checks = e.checklist.length ? `준비물 ${e.checklist.filter((c) => c.done).length}/${e.checklist.length}` : '';
-  const sub = [years > 0 ? `${years}주년` : '', cat.name, repeat, checks].filter(Boolean).join(' · ');
+  const sub = [years > 0 ? `${years}주년` : '', oneCategory ? '' : cat.name, repeat, checks].filter(Boolean).join(' · ');
   return (
     <li>
       <button type="button" className={`ev-row c-${cat.color}`} onClick={() => go(`/event/${e.id}?d=${o.date}`)}>
@@ -713,7 +714,6 @@ function TodoCard({ date, lists }: { date: string; lists: CalEvent[] }) {
   const { todoCategory, canWriteTodo, saveEvent, addTodo, showToast, user, partner } = useStore();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  if (!todoCategory) return null;
   const items = lists.flatMap((e) => e.checklist.map((c) => ({ e, c })));
   const done = items.filter((x) => x.c.done).length;
 
@@ -750,11 +750,11 @@ function TodoCard({ date, lists }: { date: string; lists: CalEvent[] }) {
   };
 
   return (
-    <div className={`todo-card c-${todoCategory.color}`}>
+    <div className={`todo-card c-${todoCategory?.color ?? 'gray'}`}>
       <button type="button" className="todo-head" disabled={!lists[0]} onClick={() => lists[0] && go(`/event/${lists[0].id}?d=${date}`)}>
         <span>
           <Icon name="checklist" size={16} weight={2.2} />
-          {todoCategory.name}
+          {todoCategory?.name ?? '할 일'}
           {!canWriteTodo && partner && <small className="owner">· {partner.name}</small>}
         </span>
         {items.length > 0 && (

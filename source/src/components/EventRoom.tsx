@@ -19,7 +19,7 @@ import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
 const MAX_PHOTOS = 10;
 
 export function EventRoom({ id, date }: { id: string; date: string | null }) {
-  const { events, repo, user, nameOf, saveEvent, deleteEvent, addComment, showToast, versions, confirm, catOf, canWriteTodo, me, partner, members } = useStore();
+  const { events, repo, user, nameOf, saveEvent, deleteEvent, addComment, showToast, versions, confirm, catOf, canWriteTodo, me, partner, members, alone, oneCategory } = useStore();
   const bot = botProfile([me, partner].filter((m): m is NonNullable<typeof m> => !!m));
   const event = events.find((e) => e.id === id);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -95,6 +95,9 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   }, [text]);
 
   const occ = useMemo(() => (event ? occurrenceAt(event, date) : null), [event, date]);
+  // 하트를 누른 직후 값(서버 답 전). 훅은 아래 '찾을 수 없는 일정' 돌려주기보다 앞에 둔다:
+  // 알림을 눌러 열면 일정을 받아 오기 전에 한 번 그려져, 뒤에 두면 훅 수가 달라져 화면이 하얗게 죽는다
+  const [heartNow, setHeartNow] = useState<boolean | null>(null);
 
   if (!event || !occ) {
     return (
@@ -108,6 +111,14 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   const cat = catOf(event);
   const isTodo = cat.kind === 'todo';
   const canCheck = !isTodo || canWriteTodo;
+  // 혼자 쓸 때 이 칸은 대화가 아니라 메모와 AI 에게 묻는 자리다
+  const aiOn = !!me?.prefs?.aiConsent;
+  const emptyHint = !alone
+    ? '첫 마디를 남기거나 준비물 캡처를 올려 보세요. 날씨·길 상황을 물으면 AI도 대화에 들어와 찾아봐 줘요.'
+    : aiOn
+      ? '날씨·길 상황처럼 궁금한 걸 적으면 AI 가 찾아봐 답해 줘요. 메모나 준비물 캡처를 남겨 둬도 좋아요.'
+      : '메모나 준비물 캡처를 남겨 보세요. 설정에서 AI 를 켜면 날씨·길 상황도 물어볼 수 있어요.';
+  const composerHint = !alone ? '메시지' : aiOn ? 'AI 에게 묻거나 메모 남기기' : '메모 남기기';
   const years = event.isAnniversary ? yearsAt(event, occ.date) : 0;
   const multi = occ.date !== occ.endDate;
   const withYear = occ.date.slice(0, 4) !== todayKST().slice(0, 4);
@@ -131,7 +142,6 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   };
 
   // 하트: 편집에 들어가지 않고 여기서 바로 켜고 끈다(2026-12-18 사용자). 서버 답을 기다리지 않고 먼저 바꿔 보인다
-  const [heartNow, setHeartNow] = useState<boolean | null>(null);
   const hearted = heartNow ?? isHearted(event);
   const toggleHeart = async () => {
     const on = !hearted;
@@ -278,10 +288,13 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
       {/* 일정 요약은 위에 고정하고 아래 대화만 넘긴다. 누르면 메모·준비물이 펼쳐진다. */}
       <section className={`room-sum ${detailOpen ? 'open' : ''} ${isTodo ? '' : 'has-heart'}`}>
         <button type="button" className="room-sum-head" disabled={!hasDetail} aria-expanded={hasDetail ? detailOpen : undefined} onClick={() => setDetailOpen((v) => !v)}>
-          <span className="room-cat">
-            <Dot color={cat.color} small />
-            {cat.name}
-          </span>
+          {/* 일정 카테고리가 하나뿐이면 이름을 적지 않는다 */}
+          {(isTodo || !oneCategory) && (
+            <span className="room-cat">
+              <Dot color={cat.color} small />
+              {cat.name}
+            </span>
+          )}
           <span className="room-title">
             {isTodo ? `${formatDay(occ.date)} ${cat.name}` : event.title}
             {years > 0 && <span className="anniv-chip">{years}주년</span>}
@@ -311,7 +324,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
             <Icon name="heart" size={26} filled={hearted} />
           </button>
         )}
-        {detailOpen && (
+        {detailOpen && hasDetail && (
           <div className="room-more">
             {repeatText && <div className="d-memo">{repeatText}</div>}
             {event.memo && <div className="d-memo">{event.memo}</div>}
@@ -351,7 +364,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
             </div>
           </>
         )}
-        {comments.length === 0 && !uploading && <p className="hint pad-x">첫 마디를 남기거나 준비물 캡처를 올려 보세요. 날씨·길 상황을 물으면 AI도 대화에 들어와 찾아봐 줘요.</p>}
+        {comments.length === 0 && !uploading && <p className="hint pad-x">{emptyHint}</p>}
         <ul className="bubbles">
           {comments.map((c, i) => {
             if (c.bot) {
@@ -520,8 +533,8 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
           <textarea
             ref={inputRef}
             rows={1}
-            placeholder="메시지"
-            aria-label="메시지"
+            placeholder={composerHint}
+            aria-label={composerHint}
             enterKeyHint="send"
             value={text}
             onChange={(e) => setText(e.target.value)}

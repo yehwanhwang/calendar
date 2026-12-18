@@ -5,7 +5,7 @@ import { addDays, newId, todayKST, weekday } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
 import { BOT_NAME, BOT_NAME_MAX, botProfile, worthReading } from './bot';
 
-const KEY = 'couple-calendar-demo-v7';
+const KEY = 'couple-calendar-demo-v8';
 // 예시 두 사람: 지우(만든 사람, 자리 a)·하늘(들어온 사람, 자리 b)
 const PERSON_A = 'demo-a';
 const PERSON_B = 'demo-b';
@@ -248,6 +248,18 @@ export function seed(today = todayKST()): DemoData {
   // 지우는 2시간 40분 전에 알림 탭을 봤다 — 그 뒤 하늘이 한 일 3개가 새 알림으로 보인다
   const activity: Activity[] = [
     a('memo_updated', PERSON_B, 30, memos[0]),
+    {
+      id: newId(),
+      kind: 'ai_brief',
+      actorId: null,
+      eventId: null,
+      memoId: null,
+      title: '오늘 브리핑',
+      detail: '오늘은 저녁 7시에 팀 회식이 있어요. 남은 할 일은 2개예요. 내일은 일정이 없고, 중미산 등산이 5일 남았는데 준비물은 아직 물만 챙겨 두셨어요.',
+      eventDate: d(0),
+      createdAt: ago(100),
+    },
+    { id: newId(), kind: 'ai_prep', actorId: null, eventId: hike.id, memoId: null, title: hike.title, detail: '정상은 아침에 영하 6도까지 내려가고 지난주 눈이 남아 있어요. 아이젠과 장갑을 챙겨 가요.', eventDate: hike.startDate, createdAt: ago(60 * 25) },
     a('event_created', PERSON_B, 90, friends),
     a('reaction', PERSON_B, 140, brunch, '❤️ 좋아요, 예약해 둘게요'),
     a('comment', PERSON_A, 150, brunch, '좋아요, 예약해 둘게요'),

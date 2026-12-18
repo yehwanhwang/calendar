@@ -13,7 +13,13 @@ object Notify {
         Item("event", "일정", "추가하거나 바꾸거나 지울 때"),
         Item("talk", "대화·사진 일기", "일정 방 대화, 일기 글·하트·댓글"),
         Item("todo", "할 일 체크", "할 일·체크리스트를 추가하거나 체크할 때"),
-        Item("suggest", "기념일·쉬는 날 제안", "기념일 2주 전·당일, 둘 다 쉬는 날"),
+        Item("suggest", "브리핑·기념일·쉬는 날", "아침 브리핑, 기념일 2주 전·당일, 둘 다 쉬는 날"),
+    )
+
+    /** 혼자 쓸 때 오는 알림은 AI 가 남긴 말과 아침 브리핑·기념일뿐이라 그 둘만 고른다(같은 묶음 키) */
+    val SOLO_ITEMS = listOf(
+        Item("talk", "AI가 남긴 말", "미리 챙겨 주는 말, 내 물음에 찾아본 답"),
+        Item("suggest", "아침 브리핑·기념일", "오늘 일정 브리핑, 기념일 2주 전·당일"),
     )
 
     /** 알림 탭 기록 종류 → 묶음(없으면 null = 늘 보임) */
@@ -21,6 +27,9 @@ object Notify {
         kind == "checklist" -> "todo"
         kind.startsWith("event_") || kind.startsWith("memo_") -> "event"
         kind == "comment" || kind == "reaction" || kind.startsWith("diary_") -> "talk"
+        // AI 가 남긴 기록: 일정 대화에 남긴 말은 대화 묶음, 아침 브리핑·기념일은 제안 묶음
+        kind == "ai_prep" || kind == "ai_answer" -> "talk"
+        kind == "ai_brief" || kind == "ai_ann" -> "suggest"
         else -> null
     }
 

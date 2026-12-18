@@ -277,3 +277,26 @@ describe('기념일 서버', () => {
     expect(aiCalls).toHaveLength(0);
   });
 });
+
+describe('혼자 쓰는 캘린더의 기념일', () => {
+  it('cron: 혼자여도 2주 전과 당일에 그 한 사람에게 알린다(상대방을 전제하지 않는 말로)', async () => {
+    const s = setup();
+    const a = await s.login(1);
+    const made = await s.call('createCouple', a, { name: '예' });
+    await s.call('savePush', a, { subscription: { fcmToken: `fcm-token-A-${'x'.repeat(30)}` } });
+    const app = s.coupleApp(made.data.couple.id);
+    await s.call('saveEvent', a, { event: { ...base, id: crypto.randomUUID(), title: '엄마 생신', annKind: 'birthday', startDate: '1960-05-04', endDate: '1960-05-04' } });
+    s.pushes.length = 0;
+    expect((await app.internal.annReminders({ today: '2027-04-20' })).queued).toBe(1);
+    expect(s.pushes).toHaveLength(1);
+    expect(s.pushes[0].notification.title).toContain('2주 남았어요');
+    s.pushes.length = 0;
+    expect((await app.internal.annReminders({ today: '2027-05-04' })).queued).toBe(1);
+    expect(s.pushes[0].notification.body).not.toMatch(/둘|상대방|함께/);
+    // 알림 탭에도 AI 가 남긴 기록으로 쌓인다(2주 전 + 당일)
+    const rows = (await s.call('sync', a)).data.changes.activity.filter((x) => x.kind === 'ai_ann');
+    expect(rows).toHaveLength(2);
+    expect(rows.every((x) => x.actorId === null && x.eventId)).toBe(true);
+    expect(rows.map((x) => x.title).join(' ')).toContain('2주 남았어요');
+  });
+});

@@ -144,7 +144,7 @@ fun AiKeyDialog(status: AiStatus, onDismiss: () -> Unit, onSaved: (AiStatus) -> 
                     )
                     if (kind != null) Text(providerName(kind), style = T.small, color = p.muted, modifier = Modifier.padding(start = 8.dp))
                 }
-                Text("Claude는 console.anthropic.com, ChatGPT는 platform.openai.com 의 API Keys에서 만들어 붙여 넣어요. 요금은 키 주인 계정에서 나가고, 키는 짝에게도 보이지 않아요.", style = T.small, color = p.muted)
+                Text("Claude는 console.anthropic.com, ChatGPT는 platform.openai.com 의 API Keys에서 만들어 붙여 넣어요. 요금은 키 주인 계정에서 나가고, 키는 다른 사람에게 보이지 않아요.", style = T.small, color = p.muted)
             }
         },
         confirmButton = { TextButton({ save() }, enabled = !busy) { Text(if (busy) "확인 중" else "완료", style = T.label, color = p.ink) } },

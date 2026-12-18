@@ -106,6 +106,9 @@ fun EventScreen(screen: Screen.Event) {
     }
     val occ = remember(e, screen.date) { Recurrence.at(e, screen.date) }
     val cat = s.categories[e.categoryId]
+    // 혼자 쓸 때 아래 칸은 대화가 아니라 메모와 AI 에게 묻는 자리다
+    val alone = rememberAlone(s)
+    val aiOn = s.me?.prefs?.aiConsent != null
     val comments = remember(s.comments, e.id) { s.comments.values.filter { it.eventId == e.id }.sortedBy { it.createdAt } }
     var draft by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf<Comment?>(null) }
@@ -149,11 +152,17 @@ fun EventScreen(screen: Screen.Event) {
             Spacer(Modifier.width(6.dp))
         }
         // 일정 요약은 위에 고정하고, 아래 대화만 넘긴다. 누르면 메모·준비물이 펼쳐진다.
-        EventSummary(e, occ, cat?.name, categoryColor(cat?.color, p.dark), canHeart = cat?.isTodo != true, expanded = detailOpen, onToggle = { detailOpen = !detailOpen }, nameOf = { s.nameOf(it) })
+        EventSummary(e, occ, cat?.name, categoryColor(cat?.color, p.dark), showCat = cat?.isTodo == true || !s.oneCategory, canHeart = cat?.isTodo != true, expanded = detailOpen, onToggle = { detailOpen = !detailOpen }, nameOf = { s.nameOf(it) })
         val bot = s.bot
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true, contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp)) {
             if (comments.isEmpty() && sending.isEmpty()) item {
-                Text("이 일정에 대해 이야기하거나 준비물 캡처를 올려 보세요. 날씨·길 상황을 물으면 AI도 대화에 들어와 찾아봐 줘요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
+                Text(
+                    when {
+                        !alone -> "이 일정에 대해 이야기하거나 준비물 캡처를 올려 보세요. 날씨·길 상황을 물으면 AI도 대화에 들어와 찾아봐 줘요."
+                        aiOn -> "날씨·길 상황처럼 궁금한 걸 적으면 AI가 찾아봐 답해 줘요. 메모나 준비물 캡처를 남겨 둬도 좋아요."
+                        else -> "메모나 준비물 캡처를 남겨 보세요. 설정에서 AI를 켜면 날씨·길 상황도 물어볼 수 있어요."
+                    },
+                    style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
             }
             items(sending.asReversed(), key = { it.key }) { job -> SendingBubble(job) }
             // 짝·AI 말은 같은 모양: 같은 사람이 이어 말하면 첫 말에만 프사·이름(domain/ChatRun.kt)
@@ -181,7 +190,7 @@ fun EventScreen(screen: Screen.Event) {
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 maxLines = 5,
                 modifier = Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(23.dp)).border(1.5.dp, p.ink, RoundedCornerShape(23.dp)).padding(horizontal = 18.dp, vertical = 12.dp),
-                decorationBox = { inner -> Box { if (draft.isEmpty()) Text("메시지 보내기", style = T.body, color = p.muted); inner() } },
+                decorationBox = { inner -> Box { if (draft.isEmpty()) Text(if (!alone) "메시지 보내기" else if (aiOn) "AI에게 묻거나 메모 남기기" else "메모 남기기", style = T.body, color = p.muted); inner() } },
             )
             Box(
                 Modifier.size(46.dp).clip(CircleShape).background(if (draft.isBlank()) p.faint else p.ink)
@@ -230,7 +239,7 @@ fun EventScreen(screen: Screen.Event) {
  */
 @Composable
 private fun EventSummary(
-    e: CalEvent, occ: Occurrence, catName: String?, catColor: Color, canHeart: Boolean,
+    e: CalEvent, occ: Occurrence, catName: String?, catColor: Color, showCat: Boolean, canHeart: Boolean,
     expanded: Boolean, onToggle: () -> Unit, nameOf: (String?) -> String,
 ) {
     val p = LocalPalette.current
@@ -249,7 +258,8 @@ private fun EventSummary(
             .then(if (hasDetail) Modifier.clickable(onClickLabel = if (expanded) "접기" else "자세히 보기", onClick = onToggle) else Modifier)
             .padding(start = 24.dp, end = 20.dp, top = 2.dp, bottom = 12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 일정 카테고리가 하나뿐이면 이름을 적지 않는다
+        if (showCat) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ColorBar(catColor, 16.dp, 4.dp)
             Text(catName ?: "카테고리 없음", style = T.label)
         }

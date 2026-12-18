@@ -78,7 +78,6 @@ fun AnniversaryListScreen() {
     val me = s.me
     val today = Dates.today()
     val items = remember(s.events, today) { Anniversaries.upcomingDays(s.events.values, today, 400) }
-    val married = remember(s.events) { Anniversaries.context(s.events.values).married }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         TopBar({ Nav.pop() }, title = "다가오는 날")
@@ -87,15 +86,12 @@ fun AnniversaryListScreen() {
             // 매년 돌아오는 기념일은 제안 화면, 그 밖의 하트 일정은 그 일정으로
             for (a in items.take(30)) AnnRow(a) { Nav.push(if (a.star) Screen.Event(a.event.id, a.date) else Screen.AnniversaryDetail(a.event.id, a.date)) }
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (married) Pill("결혼기념일 넣기") { Nav.push(Screen.Editor(date = today, title = "결혼기념일", annKind = "wedding")) }
-                else {
-                    Pill("결혼기념일 넣기") { Nav.push(Screen.Editor(date = today, title = "결혼기념일", annKind = "wedding")) }
-                    Pill("사귄 날 넣기") { Nav.push(Screen.Editor(date = today, title = "사귄 날", annKind = "dating")) }
-                }
+                // 연인·친구·가족 누구나: 관계를 짐작하는 버튼(결혼기념일·사귄 날) 대신 '기념일' 하나. 종류는 저장할 때 제목으로 짐작한다
+                Pill("기념일 넣기") { Nav.push(Screen.Editor(date = today, annKind = "other")) }
                 Pill("생일 넣기") { Nav.push(Screen.Editor(date = today, title = "${me?.name ?: ""} 생일".trim(), annKind = "birthday")) }
             }
             Text(
-                "일정 제목 옆 하트를 켜면 여기에 보여요. 매년 돌아오는 날은 2주 전에 둘이 평소 하는 일과 쉬는 날을 보고 '이런 일정은 어때요?'를 제안하고, 당일에 축하 한마디를 보내요.",
+                "일정 제목 옆 하트를 켜면 여기에 보여요. 매년 돌아오는 날은 2주 전에 ${if (rememberAlone(s)) "" else "둘이 "}평소 하는 일과 쉬는 날을 보고 '이런 일정은 어때요?'를 제안하고, 당일에 축하 한마디를 보내요.",
                 style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
         }
@@ -127,6 +123,7 @@ fun AnniversaryDetailScreen(screen: Screen.AnniversaryDetail) {
     val scope = rememberCoroutineScope()
     val snap by Repo.data.collectAsState()
     val s = snap ?: return
+    val alone = rememberAlone(s)
     val today = Dates.today()
     val item = remember(s.events, screen) {
         val list = Anniversaries.upcoming(s.events.values, today, 400).filter { it.event.id == screen.eventId }
@@ -171,7 +168,7 @@ fun AnniversaryDetailScreen(screen: Screen.AnniversaryDetail) {
                 // 제안의 근거: 지난 일정에서 읽은 두 사람의 패턴
                 val basis = buildList {
                     if (i.basis.isNotEmpty()) add("자주 한 일: ${i.basis.joinToString(" · ")}")
-                    if (i.offDays.isNotEmpty()) add("둘 다 쉬는 날: ${i.offDays.joinToString(", ") { Dates.formatDay(it) }}")
+                    if (i.offDays.isNotEmpty()) add("${if (alone) "쉬는 날" else "둘 다 쉬는 날"}: ${i.offDays.joinToString(", ") { Dates.formatDay(it) }}")
                 }
                 if (basis.isNotEmpty()) Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
                     for (line in basis) Text(line, style = T.small, color = p.muted)
@@ -181,14 +178,14 @@ fun AnniversaryDetailScreen(screen: Screen.AnniversaryDetail) {
             when {
                 busy && ideas == null -> Row(Modifier.fillMaxWidth().padding(28.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(color = p.ink, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                    Text("두 분 일정을 보고 제안을 만드는 중이에요", style = T.body, color = p.muted, modifier = Modifier.padding(start = 10.dp))
+                    Text(if (alone) "일정을 보고 제안을 만드는 중이에요" else "두 분 일정을 보고 제안을 만드는 중이에요", style = T.body, color = p.muted, modifier = Modifier.padding(start = 10.dp))
                 }
                 error != null && ideas == null -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(error ?: "", style = T.body, color = p.muted)
                     Pill("다시 해 보기", modifier = Modifier.padding(top = 12.dp)) { load(false) }
                 }
                 ideas == null -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("AI를 켜면 두 분이 평소 하는 일에 맞춘 일정을 제안해요.", style = T.body, color = p.muted)
+                    Text(if (alone) "AI를 켜면 평소 하는 일에 맞춘 일정을 제안해요." else "AI를 켜면 두 분이 평소 하는 일에 맞춘 일정을 제안해요.", style = T.body, color = p.muted)
                     Pill("일정 제안 받기", filled = true, modifier = Modifier.padding(top = 12.dp)) { load(false) }
                 }
                 else -> {

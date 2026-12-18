@@ -25,9 +25,9 @@ class CoupleTest {
 
     @Test fun beforePartnerJoins() {
         val s = snap(Member("me", "a", "지우"))
-        assertEquals("짝", s.partnerName)
+        assertEquals("상대방", s.partnerName)
         assertEquals("b", s.partnerRole)
-        assertEquals("짝", s.ownerLabel("b"))
+        assertEquals("상대방", s.ownerLabel("b"))
         assertEquals("상대", s.nameOf("someone"))
         assertEquals("지우", s.nameOf("me"))
     }
@@ -36,13 +36,13 @@ class CoupleTest {
         val s = snap(Member("me", "a", ""), Member("you", "b", " "))
         assertEquals("나", s.nameOf("me"))
         assertEquals("나", s.ownerLabel("a"))
-        assertEquals("짝", s.partnerName)
+        assertEquals("상대방", s.partnerName)
     }
 
     @Test fun partnerIsCalledByNameOrJjak() {
         assertEquals("하늘님", snap(Member("me", "a", "지우"), Member("you", "b", " 하늘 ")).partnerCall)
-        assertEquals("짝", snap(Member("me", "a", "지우")).partnerCall)
-        assertEquals("짝", Brand.partnerCall("  "))
+        assertEquals("상대방", snap(Member("me", "a", "지우")).partnerCall)
+        assertEquals("상대방", Brand.partnerCall("  "))
     }
 
     @Test fun inviteMessageCarriesLinkAndCode() {
@@ -51,7 +51,7 @@ class CoupleTest {
         assertEquals(true, msg.startsWith("지우님이 "))
         assertEquals(true, msg.contains("https://calendar.vizney.com/?invite=K7P2QX"))
         assertEquals(true, msg.endsWith("초대 코드: K7P2QX"))
-        assertEquals(true, Brand.inviteMessage("K7P2QX", " ").startsWith("짝이 "))
+        assertEquals(true, Brand.inviteMessage("K7P2QX", " ").startsWith("함께 쓰자고 "))
     }
 
     @Test fun inviteInputIsCleaned() {

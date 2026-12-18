@@ -29,4 +29,15 @@ class NotifyTest {
         assertTrue(Notify.wants(p, "talk"))
         assertEquals(mapOf("event" to false, "talk" to true, "todo" to false, "suggest" to true), Notify.with(p, "todo", false))
     }
+
+    /** AI 가 남긴 기록: 대화에 남긴 말은 대화 묶음, 아침 브리핑·기념일은 제안 묶음 */
+    @Test fun aiRecordsFollowTheirGroups() {
+        assertEquals("talk", Notify.groupOf("ai_prep"))
+        assertEquals("talk", Notify.groupOf("ai_answer"))
+        assertEquals("suggest", Notify.groupOf("ai_brief"))
+        assertEquals("suggest", Notify.groupOf("ai_ann"))
+        val off = json.decodeFromString(MemberPrefs.serializer(), """{"notify":{"suggest":false}}""")
+        assertFalse(Notify.wants(off, Notify.groupOf("ai_brief")))
+        assertTrue(Notify.wants(off, Notify.groupOf("ai_prep")))
+    }
 }

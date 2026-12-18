@@ -38,12 +38,17 @@ const photoFiles = (c) => (c.photos ?? []).flatMap((x) => [x.f, x.t]);
 const trashFiles = (t) => [...(t.rows?.diary ?? []).flatMap((d) => (d.photos ?? []).flatMap((x) => [x.f, x.t])), ...(t.rows?.comments ?? []).flatMap(photoFiles)];
 const fileId = (v) => (typeof v === 'string' && /^[A-Za-z0-9_-]{10,100}$/.test(v) ? v : fail('bad_input:photo'));
 
-/** 새 커플의 기본 카테고리. 두 번째 사람의 카테고리는 들어올 때 만든다. */
-export const defaultCategories = (firstName) => [
-  { name: '함께', color: 'purple', owner: 'both', kind: 'event', notify: true, sort: 0 },
-  { name: firstName, color: 'blue', owner: 'a', kind: 'event', notify: true, sort: 1 },
+/**
+ * 새 캘린더의 기본 카테고리: 혼자 바로 쓰게 '일정' 하나 + 할 일(화면에는 카테고리로 안 보임).
+ * 2026-12-18 사용자 '혼자 쓰는데 본인 이름의 카테고리가 필요하겠어?' → 사람 이름 카테고리는 둘이 될 때만:
+ * 두 번째 사람이 들어오면 '일정'을 첫 사람 이름으로 바꾸고(SOLO_CATEGORY 그대로일 때만), '함께'와 두 번째 사람 카테고리를 만든다.
+ */
+export const SOLO_CATEGORY = '일정';
+export const defaultCategories = () => [
+  { name: SOLO_CATEGORY, color: 'blue', owner: 'a', kind: 'event', notify: true, sort: 1 },
   { name: '할 일', color: 'orange', owner: 'both', kind: 'todo', notify: false, sort: 3 },
 ];
+export const togetherCategory = () => ({ name: '함께', color: 'purple', owner: 'both', kind: 'event', notify: true, sort: 0 });
 export const secondCategory = (name) => ({ name, color: 'pink', owner: 'b', kind: 'event', notify: true, sort: 2 });
 
 // ---- 값 검사 ----
@@ -205,11 +210,28 @@ export function createCoupleApp(env) {
     );
   }
 
+  /**
+   * 사람이 한 일이 아닌 기록(AI 가 남긴 말·아침 브리핑·기념일 알림): actorId 없이 남아 알림 탭에 로봇 프사로 보인다.
+   * kind: ai_prep | ai_answer | ai_brief | ai_ann (알림 묶음은 src/lib/notify.ts 의 notifyGroupOf)
+   */
+  function logAi(entry) {
+    const aid = newKey(12);
+    store.put(
+      'activity',
+      aid,
+      { id: aid, actorId: null, eventId: null, memoId: null, diaryId: null, detail: '', eventDate: null, ...entry, createdAt: nowIso() },
+      `${entry.kind} ${entry.title}`,
+    );
+  }
+
   const nim = (n) => (n.endsWith('님') ? n : `${n}님`);
   /** actor 의 짝에게 보낸다. group(event|talk|todo|suggest)을 받는 사람이 꺼 두었으면 보내지 않는다(없으면 늘 보냄). */
   function queuePush(actor, message, group) {
-    const partner = partnerOf(actor);
-    if (partner && wantsNotify(partner.prefs, group)) pushes.push({ to: partner.userId, message });
+    if (actor) pushTo(partnerOf(actor), message, group);
+  }
+  /** 그 사람에게 바로 보낸다(AI 말·기념일처럼 사람이 한 일이 아닌 알림. 혼자 쓰는 사람에게도 간다) */
+  function pushTo(to, message, group) {
+    if (to && wantsNotify(to.prefs, group)) pushes.push({ to: to.userId, message });
   }
 
   /** 안드로이드 앱 알림(FCM) 한 건 */
@@ -767,7 +789,7 @@ export function createCoupleApp(env) {
         out = { userId, role: 'a', name, prefs: {} };
         store.put('members', userId, out, `a ${name}`);
         if (live('categories').length === 0) {
-          for (const c of defaultCategories(name)) {
+          for (const c of defaultCategories()) {
             const cid = newKey(12);
             store.put('categories', cid, { id: cid, ...c }, c.name);
           }
@@ -788,6 +810,17 @@ export function createCoupleApp(env) {
         if (!live('categories').some((r) => r.data.owner === role)) {
           const cid = newKey(12);
           const c = role === 'b' ? secondCategory(name) : { ...secondCategory(name), owner: role, color: 'blue', sort: 1 };
+          store.put('categories', cid, { id: cid, ...c }, c.name);
+        }
+        // 혼자 쓰던 캘린더에 사람이 들어오면: 기본 '일정'은 먼저 쓰던 사람 이름으로(누구 일정인지 갈리게), 둘이 같이 하는 일정용 '함께'를 만든다
+        const cats = () => live('categories').map((r) => r.data);
+        for (const first of live('members').map((r) => r.data).filter((m) => m.userId !== userId)) {
+          const solo = cats().find((c) => c.owner === first.role && c.kind !== 'todo' && c.name === SOLO_CATEGORY);
+          if (solo && first.name && !cats().some((c) => c.name === first.name)) store.put('categories', solo.id, { ...solo, name: first.name }, first.name);
+        }
+        if (!live('categories').some((r) => r.data.owner === 'both' && r.data.kind !== 'todo')) {
+          const cid = newKey(12);
+          const c = togetherCategory();
           store.put('categories', cid, { id: cid, ...c }, c.name);
         }
         store.flush();
@@ -823,7 +856,7 @@ export function createCoupleApp(env) {
     async end({ userId, name, reason }) {
       const by = { userId, name };
       queuePush(by, {
-        title: reason === 'deleted' ? `${nim(name)}이 계정을 지웠어요` : `${nim(name)}이 짝 연결을 끊었어요`,
+        title: reason === 'deleted' ? `${nim(name)}이 계정을 지웠어요` : `${nim(name)}이 연결을 끊었어요`,
         body: '30일 안에 설정에서 기록을 내려받을 수 있어요.',
         url: './#/',
       });
@@ -910,7 +943,7 @@ export function createCoupleApp(env) {
       .catch((e) => env.log(`뒤 작업 실패 ${e && (e.code || e.stack || e.message)}`));
     if (env.defer) env.defer(run);
   };
-  const ctx = { env, store, live, data, memberOf, requireMember, partnerOf, write, queuePush, sendPushes, newKey, nowIso, fmtDay, nim, fail, text, id, date, fileId, log, eventLog, notifies, trashFiles };
+  const ctx = { env, store, live, data, memberOf, requireMember, partnerOf, write, queuePush, pushTo, sendPushes, newKey, nowIso, fmtDay, nim, fail, text, id, date, fileId, log, logAi, eventLog, notifies, trashFiles };
   for (const make of FEATURES) {
     const f = make(ctx);
     if (f.onComment) commentHooks.push(f.onComment);

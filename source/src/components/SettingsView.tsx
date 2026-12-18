@@ -8,7 +8,7 @@ import { resetDemo, switchDemoUser } from '../lib/localRepo';
 import { APK_URL, appInfo, isNativeApp } from '../lib/native';
 import { isAndroid } from '../lib/device';
 import { Avatar, BackButton, Dot, Icon, Nav, Segmented, Sheet, Switch, TintButton } from './ui';
-import { NOTIFY_ITEMS, wantsNotify } from '../lib/notify';
+import { NOTIFY_ITEMS, NOTIFY_ITEMS_SOLO, wantsNotify } from '../lib/notify';
 import { AI_CONSENT_TEXT, type AiStatus } from '../lib/ai';
 import { AiKeySheet, aiKeyLabel } from './AiKeySheet';
 import { BOT_NAME_MAX, botProfile } from '../lib/bot';
@@ -30,7 +30,7 @@ const PUSH_TEXT: Record<PushResult, string> = {
 };
 
 export function SettingsView() {
-  const { me, partner, repo, user, reload, refreshAuth, showToast, confirm, categories, events, setNotify } = useStore();
+  const { me, partner, alone, repo, user, reload, refreshAuth, showToast, confirm, categories, events, setNotify } = useStore();
   const [push, setPush] = useState<string>(() => (pushState() === 'on' ? PUSH_TEXT.ok : ''));
   const [editing, setEditing] = useState<Category | null>(null);
   const [naming, setNaming] = useState(false);
@@ -125,12 +125,12 @@ export function SettingsView() {
     <div className="screen grouped settings">
       <Nav left={<BackButton onClick={() => back('/')} />} title="설정" />
       <div className="group-wrap">
-        <p className="group-label">우리</p>
+        <p className="group-label">{alone ? '나' : '우리'}</p>
         <div className="group">
           <button type="button" className="row" disabled={!me} onClick={() => setNaming(true)} aria-label="부르는 이름 바꾸기">
             <Avatar mine name={me?.name ?? user?.name ?? '나'} />
             <span className="k">{me?.name ?? user?.name ?? '나'}</span>
-            <span className="v">나 · 이름 바꾸기</span>
+            <span className="v">{alone ? '이름 바꾸기' : '나 · 이름 바꾸기'}</span>
             <span className="chev">
               <Icon name="right" size={16} />
             </span>
@@ -145,25 +145,26 @@ export function SettingsView() {
           {!together &&
             (multi ? (
               <button type="button" className="row blue" onClick={() => go('/invite')}>
-                <Icon name="plus" size={18} weight={2.2} /> 짝 초대하기
+                <Icon name="plus" size={18} weight={2.2} /> 함께 쓸 사람 초대하기
               </button>
             ) : (
               <div className="row">
-                <span className="hint">짝이 아직 들어오지 않았어요. 짝이 같은 주소에서 카카오로 로그인하면 돼요.</span>
+                <span className="hint">함께 쓸 사람이 아직 들어오지 않았어요. 같은 주소에서 카카오로 로그인하면 돼요.</span>
               </div>
             ))}
         </div>
-        {!together && multi && <p className="group-foot">초대를 보내면 짝이 이 캘린더에 들어와요.</p>}
+        {!together && multi && <p className="group-foot">혼자 써도 돼요. 같이 쓰고 싶을 때 한 사람을 초대하면 같은 캘린더를 함께 봐요.</p>}
 
         <p className="group-label">카테고리</p>
         <div className="group">
-          {categories.map((c) => (
+          {/* 할 일은 날짜마다 적는 것이라 카테고리로 보이지 않는다(앱과 같게) */}
+          {categories.filter((c) => c.kind !== 'todo').map((c) => (
             <button key={c.id} type="button" className="row" onClick={() => setEditing(c)}>
               <Dot color={c.color} />
               <span className="k">{c.name}</span>
               <span className="v">
                 {/* 누구 일정이 카테고리 이름과 같으면('지우' 카테고리 · 지우) 빼고 개수만 */}
-                {[c.kind === 'todo' ? '할 일 목록' : ownerLabel(c.owner, me, partner), !c.notify && '알림 끔', String(countOf(c))]
+                {[alone ? '' : ownerLabel(c.owner, me, partner), !alone && !c.notify && '알림 끔', String(countOf(c))]
                   .filter((x, i) => x && !(i === 0 && x === c.name.trim()))
                   .join(' · ')}
               </span>
@@ -172,11 +173,11 @@ export function SettingsView() {
               </span>
             </button>
           ))}
-          <button type="button" className="row blue" onClick={() => setEditing(blankCategory(categories.length))}>
+          <button type="button" className="row blue" onClick={() => setEditing(blankCategory(categories.length, alone && me ? me.role : 'both'))}>
             <Icon name="plus" size={18} weight={2.2} /> 카테고리 추가
           </button>
         </div>
-        <p className="group-foot">알림을 끈 카테고리는 짝에게 폰 알림이 가지 않고 알림 탭에도 남지 않아요. 달력에서 가리기는 달력 위 ‘카테고리’에서 각자 해요.</p>
+        <p className="group-foot">{alone ? '달력에서 잠깐 가리기는 달력 위 ‘카테고리’에서 해요.' : '알림을 끈 카테고리는 상대방에게 폰 알림이 가지 않고 알림 탭에도 남지 않아요. 달력에서 가리기는 달력 위 ‘카테고리’에서 각자 해요.'}</p>
 
         <p className="group-label">폰 알림</p>
         <div className="group">
@@ -188,12 +189,15 @@ export function SettingsView() {
           {push ||
             (isIOS() && !isStandalone() && !isDemo
               ? '아이폰은 먼저 공유 버튼 > 홈 화면에 추가를 해 주세요.'
-              : `${partnerCall(partner?.name)}이 무언가 하면 아래에서 고른 것만 알려 줘요.`)}
+              : alone
+                ? 'AI 가 미리 챙겨 줄 때와 기념일에 알려 줘요.'
+                : `${partnerCall(partner?.name)}이 무언가 하면 아래에서 고른 것만 알려 줘요.`)}
         </p>
 
+        {/* 혼자일 때 오는 알림은 AI 말과 기념일뿐이라 그 둘만 고른다 */}
         <p className="group-label">알림 받기</p>
         <div className="group">
-          {NOTIFY_ITEMS.map((x) => (
+          {(alone ? NOTIFY_ITEMS_SOLO : NOTIFY_ITEMS).map((x) => (
             <label key={x.key} className="row">
               <span className="k two-line">
                 {x.label}
@@ -203,7 +207,7 @@ export function SettingsView() {
             </label>
           ))}
         </div>
-        <p className="group-foot">끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.</p>
+        <p className="group-foot">{alone ? '끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요.' : '끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.'}</p>
 
         <p className="group-label">AI</p>
         <div className="group">
@@ -233,7 +237,7 @@ export function SettingsView() {
             </span>
           </button>
         </div>
-        <p className="group-foot">끄면 내 물음에는 답하지 않아요. 둘 중 한 사람이라도 켜 두면 아침에 미리 챙겨 주는 말은 와요(키를 넣은 사람이 번갈아 내요).</p>
+        <p className="group-foot">{alone ? '끄면 일정 대화의 물음에 답하지 않고, 아침에 미리 챙겨 주는 말도 오지 않아요.' : '끄면 내 물음에는 답하지 않아요. 둘 중 한 사람이라도 켜 두면 아침에 미리 챙겨 주는 말은 와요(키를 넣은 사람이 번갈아 내요).'}</p>
 
         <div className="group">
           <button type="button" className="row" onClick={() => setTrashOpen(true)}>
@@ -327,7 +331,7 @@ export function SettingsView() {
               </button>
               {multi && together && (
                 <button type="button" className="row destructive" onClick={leave}>
-                  짝 연결 해제
+                  연결 해제
                 </button>
               )}
               {multi && (
@@ -336,7 +340,7 @@ export function SettingsView() {
                 </button>
               )}
             </div>
-            {multi && together && <p className="group-foot">짝 연결을 해제하면 두 사람 모두 이 캘린더에서 나가요. 30일 동안은 내려받거나 되돌릴 수 있어요.</p>}
+            {multi && together && <p className="group-foot">연결을 해제하면 두 사람 모두 이 캘린더에서 나가요. 30일 동안은 내려받거나 되돌릴 수 있어요.</p>}
           </>
         )}
         <p className="version">
@@ -404,7 +408,7 @@ function NameSheet({ current, onClose }: { current: string; onClose: () => void 
 
 /** 대화 속 AI 의 이름·프사 바꾸기(둘에게 같게 보인다, 서버 setBotProfile) */
 function BotSheet({ onClose }: { onClose: () => void }) {
-  const { repo, reload, showToast, me, partner } = useStore();
+  const { repo, reload, showToast, me, partner, alone } = useStore();
   const cur = botProfile([me, partner].filter((m): m is NonNullable<typeof m> => !!m));
   const [name, setName] = useState(cur.name);
   const [avatar, setAvatar] = useState(cur.avatar);
@@ -462,7 +466,7 @@ function BotSheet({ onClose }: { onClose: () => void }) {
             <input value={name} maxLength={BOT_NAME_MAX} placeholder="이름 없음" aria-label="AI 이름" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
           </label>
         </div>
-        <p className="group-foot">일정 대화와 알림에서 이 이름·프사로 보여요. 둘 중 누가 바꿔도 둘에게 같게 보여요.</p>
+        <p className="group-foot">일정 대화와 알림에서 이 이름·프사로 보여요.{alone ? '' : ' 둘 중 누가 바꿔도 둘에게 같게 보여요.'}</p>
       </div>
     </Sheet>
   );

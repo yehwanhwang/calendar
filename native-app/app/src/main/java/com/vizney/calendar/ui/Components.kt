@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -168,4 +170,14 @@ fun Badge(count: Int, modifier: Modifier = Modifier) {
         modifier.height(16.dp).clip(RoundedCornerShape(8.dp)).background(p.red).padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center,
     ) { Text(if (count > 99) "99+" else "$count", style = T.num(10.sp, FontWeight.Bold), color = Color.White) }
+}
+
+/**
+ * 지금 함께 쓰는 사람이 없는지(혼자 쓰는 중). 혼자일 때는 '함께·상대방·둘' 문구와 상대에게 가는 알림 설정을 숨긴다
+ * (2026-12-18 사용자 '혼자서도 쓰기 좋은 달력'). 되돌린 캘린더에는 아직 돌아오지 않은 상대 줄이 남아 있어 서버의 full 을 먼저 본다.
+ */
+@androidx.compose.runtime.Composable
+fun rememberAlone(s: com.vizney.calendar.data.Snapshot): Boolean {
+    val full by com.vizney.calendar.data.Repo.full.collectAsState()
+    return !(full ?: (s.partner != null))
 }

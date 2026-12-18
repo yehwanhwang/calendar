@@ -1,7 +1,7 @@
 // 서비스 이름과 소개 문구를 한 곳에 둔다. 이름을 바꾸면 여기와 앱(native-app/app/build.gradle.kts 의 brandName)만 고친다.
 // index.html 제목, manifest, 알림(sw.js) 기본 제목은 vite.config.ts 가 빌드할 때 BRAND_NAME 으로 채운다.
-export const BRAND_NAME = '커플 캘린더';
-export const BRAND_TAGLINE = '둘이 함께 쓰는 일정, 대화, 사진 일기';
+export const BRAND_NAME = '캘린더';
+export const BRAND_TAGLINE = '일정·할 일·메모·사진 일기를 한 곳에. 원하면 한 사람과 같이 써요.';
 
 export const WEB_URL = 'https://calendar.vizney.com/';
 export const PRIVACY_URL = 'https://calendar.vizney.com/privacy/';
@@ -26,9 +26,9 @@ export const normalizeInvite = (code: string) =>
 /** 초대 링크: 열면 코드가 채워져 있다. 카카오톡 안 화면에서 크롬으로 넘어갈 때도 남도록 # 뒤가 아니라 ? 뒤에 둔다. */
 export const inviteLink = (code: string) => `${WEB_URL}?invite=${code}`;
 
-/** 짝에게 보낼 초대 문구 */
+/** 함께 쓸 사람에게 보낼 초대 문구 */
 export const inviteMessage = (code: string, from: string) =>
-  `${from.trim() ? `${from.trim()}님이` : '짝이'} ${BRAND_NAME}에 초대했어요.\n` +
+  `${from.trim() ? `${from.trim()}님이` : '함께 쓰자고'} ${BRAND_NAME}에 초대했어요.\n` +
   `아래 주소를 열어 카카오로 로그인하면 같은 캘린더를 써요.\n` +
   `${inviteLink(code)}\n` +
   `초대 코드: ${code}`;
@@ -66,8 +66,8 @@ export function clearPendingInvite() {
   }
 }
 
-/** 이름 뒤에 '님'을 붙인다. 아직 짝이 없으면 그냥 '짝'. */
-export const partnerCall = (name: string | null | undefined) => (name?.trim() ? `${name.trim()}님` : '짝');
+/** 이름 뒤에 '님'을 붙인다. 아직 함께 쓰는 사람이 없으면 '상대방'(받침이 있어 '이·과·은'이 그대로 붙는다). */
+export const partnerCall = (name: string | null | undefined) => (name?.trim() ? `${name.trim()}님` : '상대방');
 
 /** '12월 18일' (ISO 시각 → 이 기기 시간대 날짜) */
 export function dayLabel(iso: string | null | undefined): string | null {

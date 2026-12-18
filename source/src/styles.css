@@ -709,7 +709,9 @@ textarea {
   height: calc(var(--tabbar) + var(--safe-b));
   padding-bottom: var(--safe-b);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  /* 탭 수만큼 고르게(혼자 쓸 때는 알림 탭이 없어 셋) */
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   background: var(--chrome);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
@@ -2706,6 +2708,19 @@ textarea {
   -webkit-box-orient: vertical;
 }
 
+/* AI 가 남긴 말은 조금 더 길게, 아침 브리핑은 전부 보인다 */
+.act-quote.more {
+  -webkit-line-clamp: 3;
+}
+.act-quote.full {
+  display: block;
+  line-height: 1.45;
+}
+.act-quote.more,
+.act-quote.full {
+  word-break: keep-all;
+}
+
 .act-target {
   font-size: 13px;
   color: var(--label2);
@@ -4153,6 +4168,8 @@ a.row:active,
   cursor: pointer;
 }
 .room-sum-head:disabled {
+  /* 펼칠 것이 없는 일정도 제목은 또렷하게(button:disabled 의 옅은 색을 되돌린다) */
+  opacity: 1;
   cursor: default;
 }
 .room-cat {

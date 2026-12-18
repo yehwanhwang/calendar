@@ -205,9 +205,12 @@ const dayText = (d: string) => {
 };
 
 /** 알림 문구. 2주 전에는 일정 제안 하나를, 당일에는 가벼운 축하만 */
-export function reminderText(a: AnniversaryInfo, plan?: { date?: string; title?: string } | null): { title: string; body: string } {
+export function reminderText(a: AnniversaryInfo, plan?: { date?: string; title?: string } | null, solo = false, mine = false): { title: string; body: string } {
   if (a.dday === 0) {
-    const body = a.together ? '두 분 생일 축하해요! 함께 즐거운 하루 보내요.' : a.kind === 'birthday' ? '생일 축하해요! 오늘 하루 즐겁게 보내요.' : '축하해요! 둘이 좋은 하루 보내요.';
+    // 혼자 쓰는 캘린더의 생일은 내 생일(mine)일 수도, 챙기는 사람 생일일 수도 있다
+    const body = solo
+      ? a.kind === 'birthday' ? (mine ? '생일 축하해요! 오늘 하루 즐겁게 보내요.' : '잊지 말고 축하해 줘요.') : '축하해요! 좋은 하루 보내요.'
+      : a.together ? '두 분 생일 축하해요! 함께 즐거운 하루 보내요.' : a.kind === 'birthday' ? '생일 축하해요! 오늘 하루 즐겁게 보내요.' : '축하해요! 둘이 좋은 하루 보내요.';
     return { title: `오늘은 ${a.label}이에요`, body };
   }
   const head = `${a.label}까지 ${a.dday === 14 ? '2주' : `${a.dday}일`} 남았어요`;

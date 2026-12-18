@@ -212,7 +212,7 @@ describe('쉬는 날 계산', () => {
     // 12/10(목) 기준 다음 주 = 12/14~20
     expect(weeklyNudge(r, '2026-12-10')).toEqual({
       title: '다음 주 둘 다 쉬는 날',
-      body: '12/14(월)에 둘 다 쉬어요. 데이트 계획 세워 볼까요?',
+      body: '12/14(월)에 둘 다 쉬어요. 함께 할 계획 세워 볼까요?',
       date: '2026-12-14',
       url: '/free?d=2026-12-14',
     });
@@ -304,7 +304,7 @@ describe('둘의 쉬는 날 서버 함수', () => {
     const s = setup(ai);
     const { a, b } = await couple(s);
     const cats = (await s.call('sync', a)).data.changes.categories;
-    const both = cats.find((c) => c.owner === 'both');
+    const both = cats.find((c) => c.owner === 'both' && c.kind === 'event');
     const mine = cats.find((c) => c.owner === 'a');
     for (let w = 0; w < 6; w++) {
       const mon = addD('2026-12-07', -7 * w);

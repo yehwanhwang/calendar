@@ -86,11 +86,16 @@ await h.click('.kakao-btn');
 await h.waitForFunction(() => /어떻게 시작할까요/.test(document.body.innerText), { timeout: 8000 });
 check('앱: 카카오톡 로그인 → 페이지 이동 없이 들어오기 화면', navs.length === 0, navs.join(','));
 await clickText(h, '.choice', '새 캘린더 만들기');
-// 여러 커플 서버: 짝 초대 화면에서 코드를 읽는다. 예전 서버: 바로 달력.
-await h.waitForFunction(() => /^[A-Z0-9]{6}$/.test(document.querySelector('.invite-code')?.textContent?.trim() ?? '') || !!document.querySelector('.tabbar'), { timeout: 15000 });
-const shownCode = await h.$eval('.invite-code', (e) => e.textContent.trim()).catch(() => '');
-if (shownCode) await clickText(h, '.tint-btn', '나중에 할게요');
-await h.waitForSelector('.tabbar');
+// 만들면 바로 달력(혼자 바로 쓴다). 여러 커플 서버면 설정 → 함께 쓸 사람 초대하기 화면에서 코드를 읽는다.
+await h.waitForSelector('.tabbar', { timeout: 15000 });
+let shownCode = '';
+if (!process.env.LEGACY) {
+  await h.goto(base + '#/invite', { waitUntil: 'networkidle0' });
+  await h.waitForFunction(() => /^[A-Z0-9]{6}$/.test(document.querySelector('.invite-code')?.textContent?.trim() ?? ''), { timeout: 15000 });
+  shownCode = await h.$eval('.invite-code', (e) => e.textContent.trim());
+  await clickText(h, '.tint-btn', '나중에 할게요');
+  await h.waitForSelector('.tabbar');
+}
 await wait(1200);
 const calls = await h.evaluate(() => window.__native.calls);
 check('앱: 들어오자마자 알림 권한 묻고 등록', ['PushNotifications.requestPermissions', 'PushNotifications.createChannel', 'PushNotifications.register'].every((c) => calls.includes(c)), calls.join(' '));

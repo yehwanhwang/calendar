@@ -79,7 +79,7 @@ data class Snapshot(
     /** 화면에 보일 이름. 역할(서버 안의 자리 값)은 화면에 쓰지 않는다. */
     fun nameOf(id: String?): String = members[id]?.name?.ifBlank { null } ?: if (id != null && id == userId) "나" else "상대"
     /** 상대 이름(아직 안 들어왔으면 '짝') */
-    val partnerName: String get() = partner?.name?.ifBlank { null } ?: "짝"
+    val partnerName: String get() = partner?.name?.ifBlank { null } ?: "상대방"
     /** 문장 안에서 부를 때: '하늘님', 아직 없으면 '짝' */
     val partnerCall: String get() = com.vizney.calendar.Brand.partnerCall(partner?.name)
     /** 내 자리와 상대 자리(서버의 role 값). 상대가 아직 없으면 남은 자리. */
@@ -100,6 +100,8 @@ data class Snapshot(
     /** 일정 대화 AI 의 이름·프사 */
     val bot: com.vizney.calendar.domain.BotProfile get() = com.vizney.calendar.domain.BotProfile.of(members.values)
     val sortedCategories get() = categories.values.sortedBy { it.sort }
+    /** 일정 카테고리가 하나뿐이면(혼자 쓰기 시작한 기본 상태) 일정마다 카테고리 이름을 적지 않는다 */
+    val oneCategory: Boolean get() = categories.values.count { !it.isTodo } <= 1
     val todoCategory: Category? get() = categories.values.firstOrNull { it.isTodo }
     /** 할 일은 각자 자기 것만 쓰고 체크한다(날짜 시트에서만) */
     val canWriteTodo: Boolean get() = me != null
@@ -298,7 +300,7 @@ object Repo {
     // ---- 커플 만들기·초대 코드로 들어가기 ----
     // 새 서버 함수(createCouple·joinCouple)가 아직 없으면(unknown_function) 예전 join 으로 남은 자리에 들어간다.
 
-    /** 새 커플 캘린더를 만들고 나를 첫 사람으로. 끝나면 초대 화면을 띄운다. */
+    /** 새 캘린더를 만들고 나를 첫 사람으로. 혼자 바로 쓰게 달력으로 간다(초대는 설정 → 함께 쓸 사람 초대하기). */
     suspend fun createCouple(name: String) = scope.async {
         val d = try {
             rpc("createCouple", buildJsonObject { put("name", name) }).jsonObject
@@ -308,7 +310,7 @@ object Repo {
         }
         noteMulti()
         readCouple(d["couple"])
-        enter(json.decodeFromJsonElement(Member.serializer(), d["member"]!!), created = true)
+        enter(json.decodeFromJsonElement(Member.serializer(), d["member"]!!), created = false)
     }.await()
 
     /** 짝에게 받은 초대 코드로 그 캘린더에 들어간다 */

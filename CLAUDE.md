@@ -1,20 +1,29 @@
-# 커플 캘린더 — 작업 안내 (Claude 용)
+# 캘린더 — 작업 안내 (Claude 용)
 
-커플 누구나 둘이 함께 쓰는 캘린더(처음엔 부부 둘만 쓰던 것을 2026-12-12 부터 다른 커플도 쓰게 넓히는 중). 두 폰 모두 안드로이드라 **안드로이드 앱**으로 쓰고, 웹(calendar.vizney.com)으로도 열린다.
+혼자 쓰거나 한 사람과 함께 쓰는 캘린더(처음엔 부부 둘만 쓰던 것을 2026-12-12 다른 커플도, 2026-12-18 혼자서도 쓰기 좋게, 함께 쓸 때는 연인·친구·가족 누구든 둘이 쓰게 넓혔다). 두 폰 모두 안드로이드라 **안드로이드 앱**으로 쓰고, 웹(calendar.vizney.com)으로도 열린다.
 1단계(일정·일정 방 대화·할 일·알림·메모)는 끝났다. 앨범 대신 **사진 일기**(일기 탭)가 들어갔다(사진은 구글 드라이브). 일정 방 사진 자동 모음, 3단계 AI(사진 거르기·일정 제안)는 아직이다.
 
 - 답은 항상 한국어로. 코드·명령·파일 이름은 원문 그대로.
 - 사용자가 할 일(카카오·파이어베이스·Apps Script·GitHub 설정)은 번호를 붙여 짧게, 가장 직관적인 방법 하나로 안내한다.
 - 화면만 고친 것은 웹 배포로 끝나고 앱을 다시 받을 필요가 없다. 안드로이드 쪽(`android-app/`)을 고쳤을 때만 새 APK 를 받아야 한다. 이 차이를 사용자에게 꼭 구분해서 알린다.
 
-## 커플 누구나 (2026-12-12~)
+## 두 사람 누구나 (2026-12-12 커플, 2026-12-18 관계 자유)
 
-- 화면에 남편·아내를 쓰지 않는다. 서버의 자리 값 `role`(새 서버 `a`=만든 사람/`b`=들어온 사람, 예전 `husband`/`wife`)은 화면에 안 보이고 이름으로만 보인다. 카테고리 '누구 일정'은 `ownerLabel()`(함께/나/짝 이름), 짝을 부를 때는 `partnerCall()`(이름+님, 아직 없으면 '짝'). 사람 동그라미는 흑백(나 검정, 상대 테두리).
-- 서비스 이름은 한 곳: 웹 `source/src/lib/brand.ts` 의 `BRAND_NAME`(index.html·manifest·sw.js 의 `%BRAND_NAME%` 은 vite.config.ts 가 빌드 때 채움), 앱 `native-app/app/build.gradle.kts` 의 `brandName`(앱 이름·`Brand.kt`). 지금은 임시 이름 '커플 캘린더'. 이름이 정해지면 둘 다 바꾼다.
-- 처음 화면: 소개 세 줄 + 카카오로 시작 → '어떻게 시작할까요?'(새 캘린더 만들기 / 초대 코드로 들어가기) → 짝 초대(`/#/invite`, 코드 복사·보내기). 초대 링크는 `calendar.vizney.com/?invite=코드`(카카오톡 안 화면에서 크롬으로 넘어가도 남도록 `#` 뒤가 아니라 `?` 뒤. `pendingInvite()` 가 이 기기에 하루 적어 둔다).
-- 서버 약속은 프로젝트 파일 `multi-couple/api.md`(createCouple·joinCouple·newInviteCode·leaveCouple·restoreCouple·exportData·deleteAccount). 화면은 `me` 답에 `couple`·`ended` 가 있으면 여러 커플 서버로 보고(`coupleInfo().multi`) 짝 초대·짝 연결 해제·계정 삭제를 보인다. 예전 서버(Apps Script)에서는 그 메뉴를 숨기고 `join` 으로 남은 자리에 들어가며, 두 자리가 다 찼으면 '아직 준비하고 있어요'를 보인다.
+- **혼자서도 쓰기 좋은 캘린더**(2026-12-18 사용자: "커플 아닌 친구·가족도 쓰게 하는 게 포인트가 아니라 그냥 혼자서도 쓰기 좋은 달력으로"). 함께 쓰기는 선택이다. 기능·문구는 혼자 쓰는 사람 기준으로 먼저 본다. '새 캘린더 만들기'는 초대 화면 없이 바로 달력으로 간다(초대는 설정 → 함께 쓸 사람 초대하기). 혼자인지는 웹 `useStore().alone`, 앱 `rememberAlone(s)`(서버 `me.couple.full`, 모르면 상대 줄 유무).
+  - 기본 카테고리(사용자 "혼자 쓰는데 본인 이름의 카테고리가 필요하겠어?"): 새 캘린더는 `일정`(`SOLO_CATEGORY`, 만든 사람 것) 하나 + 숨은 할 일. 두 번째 사람이 들어올 때 서버 `addMember` 가 그 `일정`을 먼저 쓰던 사람 이름으로 바꾸고(이름을 고쳤으면 그대로) `함께`(`togetherCategory`)와 들어온 사람 이름 카테고리를 만든다. 혼자 만든 새 카테고리는 내 것(owner = 내 자리).
+  - 일정 카테고리가 하나뿐이면(웹 `oneCategory`, 앱 `Snapshot.oneCategory`) 카테고리를 드러내지 않는다: 편집 화면 카테고리 줄, 하루 목록·일정 방의 카테고리 이름, 달력 위 카테고리 단추.
+  - **할 일은 카테고리로 보이지 않는다**(사용자 "할 일 카테고리도 일자별로 입력하는데 여기에 필요 없지 않아?", 앱은 원래 그랬고 웹도 맞춤): 설정 목록·일정 편집·카테고리 고르기·가리기·카테고리 '모양'에서 뺐다. 날짜 시트의 할 일 카드로만 쓴다. 할 일 카테고리가 없으면 처음 적을 때 숨은 카테고리를 만든다(웹 `store.tsx` `addTodo`, 앱 `Repo.addTodo`).
+  - 혼자일 때 숨기는 것: 카테고리의 '누구 일정'·'상대에게 알림', '둘 다 쉬는 날'(앱), '상대 할 일도 보기'(앱), 메모·하루 목록의 내 이름, 출근 밑줄 한 마디의 이름('출근'만), '두 사람이 같이 봐요'·'둘에게 같게 보여요' 같은 문구. 알림 받기는 'AI가 남긴 말'·'아침 브리핑·기념일' 둘만 고른다(`NOTIFY_ITEMS_SOLO`, 앱 `Notify.SOLO_ITEMS`, 묶음 키는 talk·suggest 그대로).
+  - **알림 탭은 혼자여도 그대로 둔다**(사용자 "알림탭 유지하고 내가 일정을 추가했어요 말고 ai로 브리핑 같은 알림을 주자". 처음엔 숨겼다가 되돌림). 혼자일 때는 내가 한 일을 빼고 AI 가 남긴 것만 보인다(아래 '아침 브리핑 · 알림 탭의 AI 기록').
+  - 혼자일 때 일정 방 아래 칸은 대화가 아니라 메모와 AI 에게 묻는 자리다(입력 칸 'AI 에게 묻거나 메모 남기기', AI 를 껐으면 '메모 남기기').
+  - 서버: 사람이 한 일의 알림은 `queuePush(actor, …)`(상대에게), AI 말·기념일처럼 사람이 한 일이 아닌 알림은 `pushTo(member, …)`(혼자 쓰는 사람에게도 간다). 미리 챙겨요 cron·기념일 cron 은 한 사람만 있어도 돈다. 혼자면 AI 안내문에 한 줄을 덧붙여(`prep.js` 의 `SOLO_TONE`·`SOLO_JUDGE`, `ideasPrompt({ solo })`) '두 분' 대신 한 사람에게 말하고, 혼자 남긴 말은 메모이거나 AI 에게 묻는 말로 본다. 당일 축하 문구도 혼자용(`reminderText(a, plan, solo, mine)`).
+- 2026-12-18 사용자: "앱 이름 캘린더로 바꾸고 커플 아니어도 쓸 수 있게" → 인원은 **두 사람 그대로**(사용자 선택), 관계는 자유. 화면·알림·AI 안내문에 커플·연인·데이트를 전제하지 않는다. 상대를 이름 없이 부를 때는 '짝' 대신 **'상대방'**(받침이 있어 '이·과·은'이 그대로 붙는다), 초대는 '함께 쓸 사람 초대하기', 해제는 '연결 해제'. AI 안내문은 '두 사람(연인·부부·친구·가족 등)', 데이트 대신 '함께 할 일'. 앱 '다가오는 날'의 결혼기념일·사귄 날 버튼은 '기념일 넣기' 하나(종류는 저장할 때 제목으로 짐작). 옛 기념일 종류 값(dating·wedding)과 서버 자리 값은 그대로.
+- 화면에 남편·아내를 쓰지 않는다. 서버의 자리 값 `role`(새 서버 `a`=만든 사람/`b`=들어온 사람, 예전 `husband`/`wife`)은 화면에 안 보이고 이름으로만 보인다. 카테고리 '누구 일정'은 `ownerLabel()`(함께/나/상대 이름), 상대를 부를 때는 `partnerCall()`(이름+님, 아직 없으면 '상대방'). 사람 동그라미는 흑백(나 검정, 상대 테두리).
+- 서비스 이름은 한 곳: 웹 `source/src/lib/brand.ts` 의 `BRAND_NAME`(index.html·manifest·sw.js 의 `%BRAND_NAME%` 은 vite.config.ts 가 빌드 때 채움), 앱 `native-app/app/build.gradle.kts` 의 `brandName`(앱 이름·`Brand.kt`). 지금 이름은 '캘린더'(2026-12-18 사용자, 그전 '커플 캘린더'). 바꿀 때는 둘 다 바꾼다. 옛 앱 `android-app/` 의 '부부 캘린더'는 쓰지 않는 앱이라 그대로 둔다.
+- 처음 화면: 소개 세 줄 + 카카오로 시작 → '어떻게 시작할까요?'(새 캘린더 만들기 / 초대 코드로 들어가기) → 함께 쓸 사람 초대(`/#/invite`, 코드 복사·보내기). 초대 링크는 `calendar.vizney.com/?invite=코드`(카카오톡 안 화면에서 크롬으로 넘어가도 남도록 `#` 뒤가 아니라 `?` 뒤. `pendingInvite()` 가 이 기기에 하루 적어 둔다).
+- 서버 약속은 프로젝트 파일 `multi-couple/api.md`(createCouple·joinCouple·newInviteCode·leaveCouple·restoreCouple·exportData·deleteAccount). 화면은 `me` 답에 `couple`·`ended` 가 있으면 여러 커플 서버로 보고(`coupleInfo().multi`) 초대·연결 해제·계정 삭제를 보인다. 예전 서버(Apps Script)에서는 그 메뉴를 숨기고 `join` 으로 남은 자리에 들어가며, 두 자리가 다 찼으면 '아직 준비하고 있어요'를 보인다.
 - 아직 꺼 둔 것(`brand.ts`·`Brand.kt` 의 상수): `LEGAL_PAGES_LIVE`(이용약관·개인정보처리방침 페이지를 사이트에 올리면 true → 동의 문구·링크가 보임), `STORE_LIVE`(플레이 스토어에 공개하면 true → '앱 받기'·초대 문구가 스토어 주소로).
-- 미리보기 예시 두 사람은 지우(a)·하늘(b), 저장 키 `couple-calendar-demo-v7`.
+- 미리보기 예시 두 사람은 지우(a)·하늘(b), 저장 키 `couple-calendar-demo-v8`.
 - 부르는 이름(2026-12-16 사용자 '황예환 출근 말고 예환 출근', '애칭 설정도'): 카카오 이름이 '황예환'처럼 성까지 붙어 오면 서버가 성을 빼고 저장한다(`src/lib/names.ts` 의 `givenName`, 흔한 성 + 두 글자·두 글자 성 + 두 글자만, '곰돌이' 같은 별명은 그대로). 예전 사람은 `me` 때 디렉터리 `shortenNames` 가 한 번 바꾸고 커플 저장소 `rename` 이 사람 줄과 그 이름을 딴 카테고리를 같이 바꾼다(옛 앱도 동기화로 받음). 설정에서 이름을 누르면 애칭으로 바꾼다(`saveName`, 디렉터리 함수). 직접 정한 이름은 `nameSet` 이라 다시 줄이지 않는다.
 
 ## 저장소 구조
@@ -36,7 +45,7 @@ cd source && npm ci            # 처음 한 번
 npm run build                  # tsc + vite → dist/, 그리고 apps-script/Code.gs 다시 만들기
 npx vitest run                 # 단위·서버 테스트
 npm run serve                  # dist + 가짜 서버(/api, 가짜 카카오 /fake-kakao) 8787 포트
-node tools/flow.mjs            # 예시 데이터 화면 흐름 (puppeteer, /usr/bin/google-chrome)
+node tools/flow.mjs            # 예시 데이터 화면 흐름 (puppeteer, /usr/bin/google-chrome). 2026-12-18 기준 옛 화면에 맞춰져 있어 여러 곳이 실패한다(손봐야 함). 아래 셋을 본다
 node tools/e2e-sheet.mjs       # 두 폰(지우·하늘)으로 실제 규칙 확인: 캘린더 만들기 → 초대 코드로 들어가기
 node tools/native-sim.mjs      # 앱 흉내(가짜 window.Capacitor): 카카오톡 로그인, 앱 알림, 알림 눌러 열기
 bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 등은 그대로) → 커밋하고 main 에 올리면 배포
@@ -153,7 +162,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 ## 알림 받을 범위 (2026-12-13)
 
 - 받는 사람이 고른다: `member.prefs.notify = { event, talk, todo, suggest }`(없는 묶음은 기본값). 기본은 **할 일 체크만 꺼짐**. 규칙은 웹·서버 공용 `source/src/lib/notify.ts`, 앱 `domain/Notify.kt`.
-- 묶음: 일정(추가·바꿈·지움, 메모 기록) / 대화·사진 일기(일정 방 대화·반응, 일기 글·하트·댓글) / 할 일 체크(할 일 목록과 일정 체크리스트의 추가·체크) / 기념일·쉬는 날 제안(cron). 짝 들어옴·연결 해제는 늘 보낸다.
+- 묶음: 일정(추가·바꿈·지움, 메모 기록) / 대화·사진 일기(일정 방 대화·반응, 일기 글·하트·댓글, AI 가 대화에 남긴 말) / 할 일 체크(할 일 목록과 일정 체크리스트의 추가·체크) / 브리핑·기념일·쉬는 날(cron: 아침 브리핑, 기념일, 쉬는 날 제안. 키는 `suggest`). 짝 들어옴·연결 해제는 늘 보낸다.
 - 서버 `queuePush(actor, message, group)` 가 짝의 prefs 를 보고 거른다. 끈 묶음은 알림 탭에서도 숨긴다(웹 `store.tsx` 의 `activity`, 앱 `Snapshot.shownActivity`). 기록은 그대로 남아 다시 켜면 보인다.
 - 할 일 목록(할 일 카테고리)은 카테고리의 '짝에게 알림' 스위치를 쓰지 않고 이 범위로만 알린다. 알림 탭 기록은 예전처럼 남기지 않는다(옛 앱 배지가 늘지 않게). 켜면 새로 체크한(없으면 새로 넣은) 항목을 보내고 tag `todo-{일정 id}` 라 폰에서 한 목록당 한 알림으로 겹친다. 목록이 비어 지워질 때는 알리지 않는다.
 - 화면: 앱 설정 '알림' 줄 → `Screen.Notify`(이 폰에서 알림 켜기 + 스위치 4개), 웹 설정 '알림 받기' 묶음.
@@ -184,7 +193,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 
 - 사용자 말 "너무 복잡하다. 기념일도 없애 버리고 제목 옆 하트로 통일하고 다 하트로 보여주자." 일정 편집 화면에는 기념일 스위치·종류 칩·D-day 줄이 없다. **제목 오른쪽 하트** 하나만 있고, 켜면 달력 위 띠에 D-day 로 보인다(켰을 때만 제목 아래 한 줄 안내). 별표·기념일 구분 아이콘 없이 띠·목록·하루 목록 모두 하트.
 - 설정 대신 일정을 읽어 정한다(`applyHeart`, 저장할 때 한 번 더 맞춤): 하트 + 매년/음력 매년 반복 = 기념일(`isAnniversary`: N주년, 2주 전 제안·당일 축하 알림, 종류 `annKind` 는 제목으로 짐작 — '결혼 기념' wedding, '생일·생신' birthday, 그 밖 other, 이미 있으면 그대로). 하트 + 그 밖의 일정 = 기다리는 날(`starred`: D-day 만, 알림 없음, 여러 날 일정은 끝날 때까지 D-day, 지나면 사라짐).
-- 띠를 누르면 '다가오는 날' 목록. 앱에서 기념일 줄은 제안 화면, 그 밖은 그 일정으로. 앱 목록 아래 '결혼기념일 넣기·생일 넣기' 버튼은 그대로(하트 켠 매년 일정을 만든다).
+- 띠를 누르면 '다가오는 날' 목록. 앱에서 기념일 줄은 제안 화면, 그 밖은 그 일정으로. 앱 목록 아래 '기념일 넣기·생일 넣기' 버튼(하트 켠 매년 일정을 만든다. 2026-12-18 전에는 결혼기념일·사귄 날 버튼).
 - 서버 이벤트 `starred`(boolean). `saveEvent` 에 `starred` 가 없으면(옛 앱) 원래 값을 그대로 두고, `starred` 만 바뀌면 짝에게 '일정을 바꿨어요' 알림을 보내지 않는다(`strip`).
 - 규칙: 웹 `src/lib/anniversary.ts` 의 `isHearted`·`applyHeart`·`guessAnnKind`·`upcomingStarred`·`upcomingDays`, 앱 `domain/Recurrence.kt` `Anniversaries` 의 같은 이름. 화면: 웹 `EventEditor.tsx` `.ed-heart`, 앱 `ui/EditorScreen.kt`.
 - 2026-12-18 사용자 '하트는 편집 안 들어가도 바로 누를 수 있게', '디데이 너무 많이 남은 거 벌써부터 봐 봤자 의미 없다': 일정 방 요약 카드 제목 오른쪽에도 하트(웹 `EventRoom.tsx` `.room-heart`, 앱 `EventScreen.kt` `EventSummary` 의 `canHeart`, 할 일 목록엔 없음). 누르면 바로 `applyHeart` 로 저장. 달력 위 띠는 `BAND_DAYS`(30일) 안에 든 날만 보이고, 띠를 눌러 여는 '다가오는 날' 목록·설정의 기념일 목록은 그대로 1년 넘게. 편집 화면 안내는 '한 달 앞부터 달력 위에 D-day 로 보여요'.
@@ -204,6 +213,15 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 이름·프사 바꾸기(2026-12-17 사용자 요청): 설정 AI 묶음의 '대화 속 AI' 줄(웹 `BotSheet`, 앱 `BotDialog`). 서버 `setBotProfile({ name?, avatar? })` 가 바꾼 사람 `prefs.bot = { name, avatar, at }` 에 두고 짝 줄의 옛 값은 지워 둘에게 같게 보인다(`botProfile`/`BotProfile.of` = 가장 나중 `at`). 이름은 12자, 비우면 이름 없음(대화에 이름 줄 없음). 프사는 내 프로필 사진과 같은 `uploadPhoto` → 안 쓰게 된 옛 파일은 지운다. 이름이 있으면 알림 제목이 `🤖 이름 · 일정 제목`. 서버에 남는 말의 작성자 이름(`BOT_NAME`)은 그대로라 옛 앱에는 '미리 챙겨요'로 보인다.
 - 화면: 웹 `EventRoom.tsx`(`li.bot`·`BotAvatar`·`.bot-add`), 공용 `src/lib/bot.ts`, 앱 `ui/EventScreen.kt` 의 `Bubble`(c.bot 이면 `BotAvatar`·이름·`AddItemsButton`)·`Bot`, `Repo.addPrepItems`. 'AI 도우미' 문구도 'AI' 로 바꿨다(동의 문구·오류 문구). 미리보기 예시에 '중미산 등산'(저장 키 v6).
 - 하트와의 관계: 하트를 켠 기다리는 일정(`starred`, 여행 등)은 예약·준비할 시간이 있게 21일 앞부터 본다(보통 일정은 10일). 기념일(하트 + 매년)은 빼고 기념일 알림(2주 전 제안·당일 축하, 사용자가 2026-12-12 정한 원칙)에 맡긴다.
+
+## 아침 브리핑 · 알림 탭의 AI 기록 (2026-12-18)
+
+- 사용자 말 "AI가 답변하는 내용도 있잖아? 알림탭 유지하고 내가 일정을 추가했어요 말고 ai로 브리핑 같은 알림을 주자." 알림 탭은 혼자일 때도 있고, 혼자면 내가 한 일('내가 일정을 추가했어요')은 빼고 AI 가 남긴 것만 쌓인다(웹 `store.tsx` 의 `activity`, 앱 `ActivityScreen` 의 `list`. 예전에 함께 쓰던 사람이 남긴 알림은 그대로). 둘이 쓸 때는 예전처럼 두 사람이 한 일 + AI 기록.
+- AI 기록 = activity 표의 `actorId: null` 줄(서버 `couple.js` 의 `logAi`). 종류: `ai_brief`(아침 브리핑, 묶음 suggest) · `ai_prep`(미리 챙겨요 한 마디, talk) · `ai_answer`(대화 물음에 한 답, talk) · `ai_ann`(기념일 2주 전·당일 알림, suggest, 제목 = 알림 제목). `prep.js` 의 `postBot`·`anniversary.js` 의 `annReminders` 가 폰 알림을 보낼 때 같이 남긴다.
+- **아침 브리핑**(`prep.js` 내부 함수 `dailyBrief`, 매일 9시 cron 에서 annReminders 다음·prepTips 앞): 오늘 일정(시간·메모·아직 안 챙긴 준비물)·오늘 남은 할 일·내일 일정·7일 안의 기다리는 날/기념일을 읽고 2~4문장을 쓴다(`aiText`, 검색 없음, `BRIEF_SYSTEM`: 받은 정보에 없는 날씨 등은 지어내지 않음, 알릴 게 없으면 SKIP). 알림 탭에 남기고 `pushTo` 로 알린다(제목 `🤖 오늘 브리핑`, 누르면 `./#/activity`, tag `brief-날짜`). 하루 한 번(prep 표 `brief:날짜`), 오늘도 내일도 아무것도 없으면 AI 를 부르지 않는다. 한 사람이라도 AI 를 켜고 키가 있어야 돈다. 할 일은 각자 것이라 둘이 쓸 때는 수만, 혼자면 내용까지 읽는다.
+- 화면: 로봇 프사(대화 속 AI 프로필 `botProfile`) + 이름(없으면 'AI') + '오늘 브리핑'/'미리 챙겨 봤어요'/'물음에 답했어요', 기념일은 이름 없이 제목만(AI 를 꺼도 오는 알림이라). 브리핑은 글 전부, 그 밖은 세 줄까지. 누르면 브리핑은 그 날 달력, 기념일은 기념일 제안 화면, 나머지는 일정 방. 웹 `ActivityView.tsx`, 앱 `ui/OtherScreens.kt` 의 `AiActivityRow`. 혼자이고 알림이 없으면 안내(AI 를 껐으면 '설정에서 AI 켜기').
+- 옛 앱(이 종류를 모르는 APK)에는 '상대님이' + 제목·글로 보인다.
+- 테스트 `server/test/prep.test.js` 의 '아침 브리핑 · 알림 탭의 AI 기록'.
 
 ## 내 AI 키: 사람마다 Claude 또는 ChatGPT (2026-12-18)
 

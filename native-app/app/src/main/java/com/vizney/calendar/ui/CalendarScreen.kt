@@ -151,6 +151,7 @@ fun CalendarScreen() {
     val todoLists = remember(s) { s.visibleTodoLists }
     val anniversaries = remember(s.events, today) { bandItems(Anniversaries.upcomingDays(s.events.values, today, Anniversaries.BAND_DAYS)) }
     var showFilter by remember { mutableStateOf(false) }
+    val alone = rememberAlone(s)
     // 달력 표시: 밑줄 친 날(출근 등)은 날짜 숫자 밑줄, 스티커(이모지)는 칸 맨 아래
     val myMarks = s.me?.prefs?.marks
     val partnerMarks = s.partner?.prefs?.marks
@@ -161,7 +162,8 @@ fun CalendarScreen() {
         theirs = partnerMarks?.days.orEmpty(),
         myName = myMarks?.name ?: "출근",
         theirName = partnerMarks?.name ?: "출근",
-        me = s.myName,
+        // 혼자 쓸 때는 이름 없이 '출근'만
+        me = if (alone) "" else s.myName,
         partner = s.partnerName,
     )
 
@@ -245,7 +247,8 @@ fun CalendarScreen() {
                 Spacer(Modifier.weight(1f))
                 if (month != YearMonth.from(LocalDate.parse(today))) Pill("오늘") { goToday() }
                 IconBtn(Ic.search, "검색") { Nav.push(Screen.Search) }
-                IconBtn(Ic.layers, "카테고리 보기") { showFilter = true }
+                // 혼자 쓰고 일정 카테고리가 하나뿐이면 가릴 것이 없어 단추를 두지 않는다(가려 둔 게 남아 있으면 풀 수 있게 둔다)
+                if (!(alone && s.oneCategory) || s.hidden.any { !it.startsWith("~") }) IconBtn(Ic.layers, "카테고리 보기") { showFilter = true }
                 SettingsBtn()
             }
             AnniversaryBand(anniversaries) { Nav.push(Screen.Anniversaries) }
@@ -859,9 +862,11 @@ private fun OccRow(o: Occurrence, date: String, s: Snapshot, comments: Int) {
         o.date < date -> "이어서"
         else -> e.startTime
     }
+    // 혼자면 누구 일정인지, 카테고리가 하나뿐이면 카테고리 이름도 적지 않는다
+    val alone = rememberAlone(s)
     val sub = listOfNotNull(
-        cat?.name,
-        cat?.owner?.takeIf { it != "both" }?.let { s.ownerLabel(it) }?.takeIf { it != cat.name },
+        cat?.name?.takeIf { !s.oneCategory },
+        cat?.owner?.takeIf { it != "both" && !alone }?.let { s.ownerLabel(it) }?.takeIf { it != cat.name },
         if (o.multiDay) "${Dates.formatDay(o.date).substringBefore(" (")} – ${Dates.formatDay(o.endDate).substringBefore(" (")}" else null,
         if (comments > 0) "대화 $comments" else null,
     ).joinToString(" · ")
@@ -885,7 +890,8 @@ private fun CategoryFilter(s: Snapshot) {
     val p = LocalPalette.current
     Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
         Text("내 달력에 보일 카테고리", style = T.sans(17.sp, FontWeight.Bold))
-        Text("가려도 ${s.partnerCall} 달력에는 그대로 보여요.", style = T.small, color = p.muted)
+        val alone = rememberAlone(s)
+        Text(if (alone) "끈 카테고리는 달력에서 가려져요." else "가려도 ${s.partnerCall} 달력에는 그대로 보여요.", style = T.small, color = p.muted)
         Spacer(Modifier.height(12.dp))
         for (c in s.sortedCategories.filter { !it.isTodo }) {
             val on = c.id !in s.hidden
@@ -903,7 +909,8 @@ private fun CategoryFilter(s: Snapshot) {
                 )
             }
         }
-        // 할 일: 기본은 내 것만. 상대 할 일도 볼지 여기서 고른다.
+        // 할 일: 기본은 내 것만. 상대 할 일도 볼지 여기서 고른다(혼자일 때는 없음).
+        if (!alone) {
         Spacer(Modifier.height(10.dp))
         Divider()
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -922,6 +929,7 @@ private fun CategoryFilter(s: Snapshot) {
                 colors = SwitchDefaults.colors(checkedTrackColor = p.ink, checkedThumbColor = p.onInk, uncheckedTrackColor = p.soft, uncheckedBorderColor = p.faint, uncheckedThumbColor = p.faint),
             )
         }
+        }
     }
 }
 
@@ -933,7 +941,7 @@ private class MarkInput(
 ) {
     /** 그날 밑줄 한 마디: '지우 출근 · 하늘 학원' (나·짝이 아니라 각자 이름) */
     fun workLabel(date: String): String? = listOfNotNull(
-        if (date in mineWork) "$me $myName" else null,
+        if (date in mineWork) "$me $myName".trim() else null,
         if (date in theirWork) "$partner $theirName" else null,
     ).joinToString(" · ").ifEmpty { null }
 

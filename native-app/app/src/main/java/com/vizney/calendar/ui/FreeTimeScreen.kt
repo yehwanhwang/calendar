@@ -99,7 +99,7 @@ private fun describe(pt: OffPattern?): String {
     return "$what ($from)"
 }
 
-private val QUICK = listOf("이번 달 둘 다 쉬는 날 언제야?", "다음 주에 데이트 언제 할까?", "이번 달 주말에 둘 다 쉬는 날 있어?")
+private val QUICK = listOf("이번 달 둘 다 쉬는 날 언제야?", "다음 주에 같이 놀 날 언제야?", "이번 달 주말에 둘 다 쉬는 날 있어?")
 
 /** 둘 다 쉬는 날 목록 + 물어보기 */
 @OptIn(ExperimentalLayoutApi::class)
@@ -112,7 +112,7 @@ fun FreeTimeScreen() {
     val mySeat = seat(s.me?.role)
     val partnerSeat = if (mySeat == "a") "b" else "a"
     val myName = s.me?.name?.ifBlank { null } ?: "나"
-    val partnerName = s.partner?.name?.ifBlank { null } ?: "짝"
+    val partnerName = s.partner?.name?.ifBlank { null } ?: "상대방"
     val today = remember { Dates.today() }
     var data by remember { mutableStateOf<FreeDays?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
@@ -294,7 +294,7 @@ private fun FreeDayRow(day: FreeDay, mySeat: String, myName: String, partnerName
             Text(why.ifBlank { "둘 다 쉬어요" }, style = T.body)
             if (note != null) Text(note, style = T.small, color = p.muted)
         }
-        if (day.free != "planned") Pill("데이트 잡기") { Nav.push(Screen.Editor(date = day.date, title = "데이트")) }
+        if (day.free != "planned") Pill("약속 잡기") { Nav.push(Screen.Editor(date = day.date)) }
     }
 }
 
@@ -439,7 +439,7 @@ fun OffPatternScreen() {
                 BwSwitch(weekly) { weekly = it }
             }
             Divider()
-            SectionLabel("데이트 장소를 고를 동네 (선택)", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp))
+            SectionLabel("함께 갈 곳을 고를 동네 (선택)", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp))
             Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).border(1.5.dp, p.line, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 14.dp)) {
                 BasicTextField(
                     region, { region = it.take(40) },

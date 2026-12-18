@@ -16,6 +16,8 @@ async function phone(ctx) {
   return page;
 }
 const text = (p) => p.evaluate(() => document.body.innerText);
+/** 설정 화면의 카테고리 이름들 */
+const catNames = (p) => p.$$eval('.settings .group .row .dot + .k', (els) => els.map((e) => e.textContent.trim()));
 async function clickText(p, sel, t) {
   for (const h of await p.$$(sel)) if (((await h.evaluate((e) => e.textContent)) || '').includes(t)) { await h.click(); await wait(); return; }
   throw new Error(`없음 ${sel} ${t}`);
@@ -24,7 +26,7 @@ async function login(p, n, role) {
   // 둘째 사람은 짝이 보낸 초대 링크(?invite=코드)로 들어온다
   const invited = role && role !== FIRST;
   await p.goto(invited ? `${base}?invite=${inviteCode.toLowerCase()}` : base, { waitUntil: 'networkidle0' });
-  if (invited) check('초대 링크: 처음 화면에 초대 안내, 주소에서 코드 뗌', (await text(p)).includes('짝이 보낸 초대예요') && !p.url().includes('invite='), p.url());
+  if (invited) check('초대 링크: 처음 화면에 초대 안내, 주소에서 코드 뗌', (await text(p)).includes('함께 쓰자는 초대예요') && !p.url().includes('invite='), p.url());
   await p.click('.kakao-btn');
   await p.waitForSelector(`#u${n}`);
   await Promise.all([p.waitForNavigation(), p.click(`#u${n}`)]);
@@ -37,9 +39,19 @@ let inviteCode = 'ABCDEF';
 async function enter(p, role) {
   if (role === FIRST) {
     await clickText(p, '.choice', '새 캘린더 만들기');
-    // 여러 커플 서버: 짝 초대 화면에서 코드를 읽는다. 예전 서버: 바로 달력.
-    await p.waitForFunction(() => /^[A-Z0-9]{6}$/.test(document.querySelector('.invite-code')?.textContent?.trim() ?? '') || !!document.querySelector('.tabbar'), { timeout: 15000 });
-    if (await p.$('.invite-code')) {
+    // 만들면 바로 달력(혼자 바로 쓴다). 알림 탭은 혼자일 때도 있고, 내가 한 일 대신 AI 브리핑이 쌓이는 곳이다.
+    await p.waitForSelector('.tabbar', { timeout: 15000 });
+    check('혼자: 만들면 바로 달력, 알림 탭 있음', (await p.$$eval('.tabbar button', (b) => b.map((x) => x.textContent))).some((t) => t.includes('알림')));
+    await p.goto(base + '#/activity', { waitUntil: 'networkidle0' });
+    check('혼자: 알림 탭은 AI 브리핑 안내', (await text(p)).includes('오늘 브리핑') && !(await text(p)).includes('초대'), (await text(p)).slice(0, 120));
+    // 여러 커플 서버: 설정 → 함께 쓸 사람 초대하기 화면에서 코드를 읽는다. 예전 서버는 코드 없이 남은 자리로.
+    if (!process.env.LEGACY) {
+      // 혼자일 때 카테고리는 '일정' 하나(내 이름 카테고리 없음, 할 일은 카테고리로 보이지 않음)
+      await p.goto(base + '#/settings', { waitUntil: 'networkidle0' });
+      const soloCats = await catNames(p);
+      check('혼자: 카테고리는 일정 하나', soloCats.join(',') === '일정', soloCats.join(','));
+      await p.goto(base + '#/invite', { waitUntil: 'networkidle0' });
+      await p.waitForFunction(() => /^[A-Z0-9]{6}$/.test(document.querySelector('.invite-code')?.textContent?.trim() ?? ''), { timeout: 15000 });
       inviteCode = await p.$eval('.invite-code', (e) => e.textContent.trim());
       await clickText(p, '.tint-btn', '나중에 할게요');
     }
@@ -140,6 +152,14 @@ if (!(await text(x)).includes('아직 준비하고 있어요')) {
   await wait(1200);
 }
 check('세 번째 사람은 못 들어옴', /아직 준비하고 있어요|이미 두 사람이 있어요|초대 코드를 찾지 못했어요/.test(await text(x)) && !(await x.$('.tabbar')));
+// 한 사람이 들어오면 '일정'이 먼저 쓰던 사람 이름으로 바뀌고 '함께'가 생긴다
+if (!process.env.LEGACY) {
+  await h.goto(base + '#/settings', { waitUntil: 'networkidle0' });
+  await h.reload({ waitUntil: 'networkidle0' });
+  const cats = await catNames(h);
+  check('둘이 되면: 함께·두 사람 이름 카테고리', cats.length === 3 && cats.includes('함께') && !cats.includes('일정') && !cats.includes('할 일'), cats.join(','));
+}
+
 // 로그아웃
 await h.goto(base + '#/settings', { waitUntil: 'networkidle0' });
 await clickText(h, 'button.row', '로그아웃');
