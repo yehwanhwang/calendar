@@ -87,8 +87,8 @@ export function InviteView() {
           </>
         ) : (
           <>
-            <h1>짝을 초대해요</h1>
-            <p className="hint">짝에게 초대를 보내 주세요. 짝이 받은 주소를 열거나, 카카오로 로그인한 뒤 ‘초대 코드로 들어가기’에 아래 코드를 넣으면 같은 캘린더를 써요.</p>
+            <h1>함께 쓸 사람을 초대해요</h1>
+            <p className="hint">친구·가족·연인 누구든 초대를 보내 주세요. 받은 사람이 주소를 열거나, 카카오로 로그인한 뒤 ‘초대 코드로 들어가기’에 아래 코드를 넣으면 같은 캘린더를 써요.</p>
             <button type="button" className="invite-code" disabled={!code} onClick={() => code && void copy(code, '초대 코드를 복사했어요.')}>
               {code ?? failed ?? '코드를 받는 중…'}
             </button>

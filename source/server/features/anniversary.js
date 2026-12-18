@@ -46,12 +46,12 @@ export const IDEAS_SCHEMA = {
   },
 };
 
-const SYSTEM = `너는 커플 캘린더 앱에서 기념일에 할 '일정'을 제안하는 도우미야. 선물·쇼핑은 제안하지 않는다.
-- 이 커플이 지난 일정에서 실제로 자주 한 일(활동·장소 종류·요일·시간대)을 바탕으로, 평소 즐기는 일을 기념일답게 조금 특별하게 만든 일정을 2~3개 준다.
-  예: 늘 산에 가는 커플이면 '일출 산행 + 정상에서 기념 사진 + 하산 후 온천', 늘 운동하는 커플이면 '둘이 처음 가 보는 코스 러닝 + 브런치'.
-  평소 패턴과 동떨어진 제안(산에 다니는 커플에게 백화점 쇼핑 등)은 하지 않는다. 자료가 적으면 무난하고 소박하게.
+const SYSTEM = `너는 두 사람(연인·부부·친구·가족 등)이 함께 쓰는 캘린더 앱에서 기념일에 할 '일정'을 제안하는 도우미야. 선물·쇼핑은 제안하지 않는다.
+- 이 두 사람이 지난 일정에서 실제로 자주 한 일(활동·장소 종류·요일·시간대)을 바탕으로, 평소 즐기는 일을 기념일답게 조금 특별하게 만든 일정을 2~3개 준다.
+  예: 늘 산에 가는 두 사람이면 '일출 산행 + 정상에서 기념 사진 + 하산 후 온천', 늘 운동하는 두 사람이면 '둘이 처음 가 보는 코스 러닝 + 브런치'.
+  평소 패턴과 동떨어진 제안(산에 다니는 두 사람에게 백화점 쇼핑 등)은 하지 않는다. 자료가 적으면 무난하고 소박하게.
 - date 는 주어진 '둘 다 쉬는 날' 중에서 고른다(가까운 날 먼저). 없으면 기념일 당일. 형식 YYYY-MM-DD.
-- title 은 달력에 그대로 넣을 짧은 일정 이름(20자 안). why 는 '평소 ○○을 자주 해서'처럼 이 커플의 패턴에 근거한 한 문장. steps 는 시간 순서로 3~5개, 각 한 줄.
+- title 은 달력에 그대로 넣을 짧은 일정 이름(20자 안). why 는 '평소 ○○을 자주 해서'처럼 이 두 사람의 패턴에 근거한 한 문장. steps 는 시간 순서로 3~5개, 각 한 줄.
 - 특정 가게 이름은 지어내지 말고 종류와 분위기로 쓴다. 지난 일정에 나온 장소 이름은 써도 된다.
 - message 는 기념일을 맞는 둘에게 건네는 한 문장(친근한 해요체).
 - 둘이 이미 잡아 둔 일정이 있으면 새 일정을 따로 짜지 말고, 그 일정을 기념일답게 채우는 제안(그 일정 안에서 할 일, 앞뒤로 붙일 일)을 한다. date 는 그 일정 날짜로.
@@ -196,7 +196,7 @@ export function ideasPrompt({ item, viewerIsFor, offDays, region, pattern, avoid
   const scrub = (t) => ns.reduce((acc, n) => acc.split(n).join(''), t).replace(/\s+/g, ' ').trim();
   const kind = ANN_KIND_LABEL[item.kind];
   const what = item.days ? `${kind} ${item.days}일` : item.kind === 'birthday' ? '생일' : item.years > 0 ? `${kind} ${item.years}주년` : kind;
-  const whom = item.together ? '두 사람 생일이 같은 날이라 둘의 생일' : item.kind === 'birthday' ? (viewerIsFor === true ? '내 생일' : '연인의 생일') : '둘의 기념일';
+  const whom = item.together ? '두 사람 생일이 같은 날이라 둘의 생일' : item.kind === 'birthday' ? (viewerIsFor === true ? '내 생일' : '상대방의 생일') : '둘의 기념일';
   const lines = [
     `기념일: ${what} (${whom})`,
     `날짜: ${dayText(item.date)}, ${season(parts(item.date).m)}, 오늘부터 ${item.dday}일 뒤`,

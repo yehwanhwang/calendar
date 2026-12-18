@@ -411,10 +411,10 @@ export function profilePrompt({ events, categories, today, names, upcoming = [] 
     effort: 'medium',
     maxTokens: 4000,
     system: [
-      '너는 커플 캘린더 앱의 도우미야. 두 사람의 지난 일정을 보고 생활 패턴을 정리해.',
+      '너는 두 사람(연인·부부·친구·가족 등)이 함께 쓰는 캘린더 앱의 도우미야. 두 사람의 지난 일정을 보고 생활 패턴을 정리해.',
       '1) 사람마다 고정으로 쉬는 요일(0=일 … 6=토)을 짐작해. 낮 시간에 여가·개인 일정이 반복되는 요일, 휴무·연차 표시, 출근 표시를 근거로. 근거가 약하면 confidence 를 low 로.',
       '2) 둘이 실제로 자주 함께 한 활동(예: 등산, 러닝, 전시)을 횟수와 함께. 일정에 없는 활동은 지어내지 마.',
-      '3) 그 패턴에 맞는 다음 데이트 제안 3개를 짧게(20자 안쪽). 해 온 활동의 연장선으로(새 코스·새 장소·계절에 맞게). 둘이 해 본 적 없는 쇼핑·카페 같은 흔한 제안은 하지 마. 선물 제안도 하지 마.',
+      '3) 그 패턴에 맞는 다음에 둘이 함께 할 일 제안 3개를 짧게(20자 안쪽). 해 온 활동의 연장선으로(새 코스·새 장소·계절에 맞게). 둘이 해 본 적 없는 쇼핑·카페 같은 흔한 제안은 하지 마. 선물 제안도 하지 마.',
       '4) summary: 두 사람 패턴 한 문장, 해요체.',
     ].join('\n'),
     content: [
@@ -542,14 +542,14 @@ export function weeklyNudge(result, today, idea = null) {
     title: '다음 주 둘 다 쉬는 날',
     body: idea
       ? `${list}${days.length === 1 ? '에' : ''} 둘 다 쉬어요. ${idea} 어때요?`
-      : days.length === 1 ? `${list}에 둘 다 쉬어요. 데이트 계획 세워 볼까요?` : `${list} 둘 다 쉬어요. 어디 갈지 정해 볼까요?`,
+      : days.length === 1 ? `${list}에 둘 다 쉬어요. 함께 할 계획 세워 볼까요?` : `${list} 둘 다 쉬어요. 어디 갈지 정해 볼까요?`,
     date: days[0].date,
     url: `/free?d=${days[0].date}`,
   };
 }
 
 /** AI 없이 하는 답(키가 없거나 한도를 넘었을 때). */
-export function plainAnswer(result, names = { a: '나', b: '짝' }) {
+export function plainAnswer(result, names = { a: '나', b: '상대방' }) {
   if (result.missing.length) {
     const who = result.missing.map((r) => names[r]).join('·');
     return `아직 일정이 적어서 ${who}님이 쉬는 날을 모르겠어요. '휴무'·'연차' 같은 일정이나 쉬는 날 약속이 쌓이면 알아서 파악해요.`;
@@ -601,11 +601,11 @@ export function askPrompt({ q, today, result, names, region, profile }) {
     effort: 'low',
     maxTokens: 2000,
     system: [
-      '너는 커플 캘린더 앱의 도우미야. 두 사람이 둘 다 쉬는 날을 묻거나 데이트 날을 고를 때 답해.',
+      '너는 두 사람(연인·부부·친구·가족 등)이 함께 쓰는 캘린더 앱의 도우미야. 두 사람이 둘 다 쉬는 날을 묻거나 함께 할 날을 고를 때 답해.',
       '아래 "둘 다 쉬는 날" 목록은 앱이 계산한 사실이야. 목록에 없는 날을 쉬는 날이라고 하지 마.',
       '질문이 목록 기간 밖을 물으면 그 기간은 아직 못 본다고 짧게 말해.',
       '답은 친근한 해요체, 두세 문장. 날짜는 "12월 14일(월)" 꼴로.',
-      '데이트 제안은 "둘이 해 온 것" 목록에 맞춰(같은 활동의 새 코스·새 장소·계절에 맞게) 하나씩. 둘이 해 본 적 없는 쇼핑·카페 같은 흔한 제안이나 선물 제안은 하지 마.',
+      '함께 할 일 제안은 "둘이 해 온 것" 목록에 맞춰(같은 활동의 새 코스·새 장소·계절에 맞게) 하나씩. 둘이 해 본 적 없는 쇼핑·카페 같은 흔한 제안이나 선물 제안은 하지 마.',
       '그날 일정 사이 빈 시간·요일(평일이면 덜 붐빔)도 고려해. 장소를 모르면 장소 이름을 지어내지 마.',
     ].join('\n'),
     content: [
@@ -638,7 +638,7 @@ export function askPrompt({ q, today, result, names, region, profile }) {
             required: ['date', 'idea'],
             properties: {
               date: { type: 'string', description: 'YYYY-MM-DD, 목록에 있는 날만' },
-              idea: { type: 'string', description: '데이트 아이디어 한 줄(일정 제목으로 쓸 수 있게 20자 안쪽)' },
+              idea: { type: 'string', description: '둘이 함께 할 아이디어 한 줄(일정 제목으로 쓸 수 있게 20자 안쪽)' },
             },
           },
         },

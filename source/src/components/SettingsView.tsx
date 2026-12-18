@@ -131,15 +131,15 @@ export function SettingsView() {
           {!together &&
             (multi ? (
               <button type="button" className="row blue" onClick={() => go('/invite')}>
-                <Icon name="plus" size={18} weight={2.2} /> 짝 초대하기
+                <Icon name="plus" size={18} weight={2.2} /> 함께 쓸 사람 초대하기
               </button>
             ) : (
               <div className="row">
-                <span className="hint">짝이 아직 들어오지 않았어요. 짝이 같은 주소에서 카카오로 로그인하면 돼요.</span>
+                <span className="hint">함께 쓸 사람이 아직 들어오지 않았어요. 같은 주소에서 카카오로 로그인하면 돼요.</span>
               </div>
             ))}
         </div>
-        {!together && multi && <p className="group-foot">초대를 보내면 짝이 이 캘린더에 들어와요.</p>}
+        {!together && multi && <p className="group-foot">초대를 보내면 친구·가족·연인 누구든 이 캘린더에 들어와요.</p>}
 
         <p className="group-label">카테고리</p>
         <div className="group">
@@ -162,7 +162,7 @@ export function SettingsView() {
             <Icon name="plus" size={18} weight={2.2} /> 카테고리 추가
           </button>
         </div>
-        <p className="group-foot">알림을 끈 카테고리는 짝에게 폰 알림이 가지 않고 알림 탭에도 남지 않아요. 달력에서 가리기는 달력 위 ‘카테고리’에서 각자 해요.</p>
+        <p className="group-foot">알림을 끈 카테고리는 상대방에게 폰 알림이 가지 않고 알림 탭에도 남지 않아요. 달력에서 가리기는 달력 위 ‘카테고리’에서 각자 해요.</p>
 
         <p className="group-label">폰 알림</p>
         <div className="group">
@@ -303,7 +303,7 @@ export function SettingsView() {
               </button>
               {multi && together && (
                 <button type="button" className="row destructive" onClick={leave}>
-                  짝 연결 해제
+                  연결 해제
                 </button>
               )}
               {multi && (
@@ -312,7 +312,7 @@ export function SettingsView() {
                 </button>
               )}
             </div>
-            {multi && together && <p className="group-foot">짝 연결을 해제하면 두 사람 모두 이 캘린더에서 나가요. 30일 동안은 내려받거나 되돌릴 수 있어요.</p>}
+            {multi && together && <p className="group-foot">연결을 해제하면 두 사람 모두 이 캘린더에서 나가요. 30일 동안은 내려받거나 되돌릴 수 있어요.</p>}
           </>
         )}
         <p className="version">

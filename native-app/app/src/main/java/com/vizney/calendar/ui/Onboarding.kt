@@ -176,7 +176,7 @@ fun CoupleStartScreen(a: AuthState.NeedCouple) {
             if (closed) {
                 Text("아직 준비하고 있어요", style = T.title)
                 Spacer(Modifier.height(8.dp))
-                Text("지금은 먼저 쓰고 있는 두 사람만 쓸 수 있어요. 다른 커플도 곧 쓸 수 있게 준비하고 있어요.", style = T.body, color = p.muted)
+                Text("지금은 먼저 쓰고 있는 두 사람만 쓸 수 있어요. 다른 분들도 곧 쓸 수 있게 준비하고 있어요.", style = T.body, color = p.muted)
             } else if (step == Start.Choose) {
                 Text("어떻게 시작할까요?", style = T.title)
                 Spacer(Modifier.height(8.dp))
@@ -184,15 +184,15 @@ fun CoupleStartScreen(a: AuthState.NeedCouple) {
                 Spacer(Modifier.height(24.dp))
                 NameField(name) { name = it }
                 Spacer(Modifier.height(24.dp))
-                ChoiceCard("새 캘린더 만들기", "내가 먼저 만들고 짝에게 초대 코드를 보내요.", enabled = !busy) {
+                ChoiceCard("새 캘린더 만들기", "내가 먼저 만들고 초대 코드를 보내요.", enabled = !busy) {
                     act { Repo.createCouple(name.trim()) }
                 }
                 Spacer(Modifier.height(12.dp))
-                ChoiceCard("초대 코드로 들어가기", "짝에게 받은 코드 ${Brand.INVITE_LENGTH}자리를 넣어요.", filled = false, enabled = !busy) { step = Start.Join }
+                ChoiceCard("초대 코드로 들어가기", "초대한 사람에게 받은 코드 ${Brand.INVITE_LENGTH}자리를 넣어요.", filled = false, enabled = !busy) { step = Start.Join }
             } else {
                 Text("초대 코드를 넣어 주세요", style = T.title)
                 Spacer(Modifier.height(8.dp))
-                Text("짝이 보낸 메시지에 있는 ${Brand.INVITE_LENGTH}자리 코드예요. 짝은 앱의 설정 → 짝 초대하기에서 코드를 볼 수 있어요.", style = T.body, color = p.muted)
+                Text("초대 메시지에 있는 ${Brand.INVITE_LENGTH}자리 코드예요. 초대한 사람은 앱의 설정 → 함께 쓸 사람 초대하기에서 코드를 볼 수 있어요.", style = T.body, color = p.muted)
                 Spacer(Modifier.height(24.dp))
                 OutlinedTextField(
                     code,
@@ -228,7 +228,7 @@ fun CoupleStartScreen(a: AuthState.NeedCouple) {
 private fun NameField(name: String, onChange: (String) -> Unit) {
     val p = LocalPalette.current
     OutlinedTextField(name, { onChange(it.take(20)) }, label = { Text("내 이름") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
-    Text("짝에게 이 이름으로 보여요.", style = T.small, color = p.muted, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+    Text("함께 쓰는 사람에게 이 이름으로 보여요.", style = T.small, color = p.muted, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
 }
 
 @Composable
@@ -263,9 +263,9 @@ private fun EndedCard(e: Ended, busy: Boolean, act: (suspend () -> Unit) -> Unit
     ) {
         Text(
             when {
-                e.partnerRestored -> "짝이 예전 캘린더를 되돌렸어요"
-                e.byMe -> "짝 연결을 해제했어요"
-                else -> "짝이 연결을 해제했어요"
+                e.partnerRestored -> "상대방이 예전 캘린더를 되돌렸어요"
+                e.byMe -> "연결을 해제했어요"
+                else -> "상대방이 연결을 해제했어요"
             },
             style = T.bodyBold,
         )
@@ -358,13 +358,13 @@ fun InviteScreen(onDone: () -> Unit) {
         TopBar(onDone)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 28.dp)) {
             if (!waiting) {
-                Text("${s?.partnerCall ?: "짝"}과 연결됐어요", style = T.title)
+                Text("${s?.partnerCall ?: "상대방"}과 연결됐어요", style = T.title)
                 Spacer(Modifier.height(8.dp))
                 Text("이제 두 사람이 같은 달력을 써요. 한 사람이 바꾸면 다른 사람 폰에 알려 줘요.", style = T.body, color = p.muted)
             } else {
-                Text("짝을 초대해요", style = T.title)
+                Text("함께 쓸 사람을 초대해요", style = T.title)
                 Spacer(Modifier.height(8.dp))
-                Text("짝에게 초대를 보내 주세요. 짝이 받은 주소를 열거나, 카카오로 로그인한 뒤 '초대 코드로 들어가기'에 아래 코드를 넣으면 같은 캘린더를 써요.", style = T.body, color = p.muted)
+                Text("친구·가족·연인 누구든 초대를 보내 주세요. 받은 사람이 주소를 열거나, 카카오로 로그인한 뒤 '초대 코드로 들어가기'에 아래 코드를 넣으면 같은 캘린더를 써요.", style = T.body, color = p.muted)
                 Spacer(Modifier.height(32.dp))
                 Box(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).border(1.5.dp, p.ink, RoundedCornerShape(18.dp))

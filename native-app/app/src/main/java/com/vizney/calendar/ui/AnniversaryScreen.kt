@@ -78,7 +78,6 @@ fun AnniversaryListScreen() {
     val me = s.me
     val today = Dates.today()
     val items = remember(s.events, today) { Anniversaries.upcomingDays(s.events.values, today, 400) }
-    val married = remember(s.events) { Anniversaries.context(s.events.values).married }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         TopBar({ Nav.pop() }, title = "다가오는 날")
@@ -87,11 +86,8 @@ fun AnniversaryListScreen() {
             // 매년 돌아오는 기념일은 제안 화면, 그 밖의 하트 일정은 그 일정으로
             for (a in items.take(30)) AnnRow(a) { Nav.push(if (a.star) Screen.Event(a.event.id, a.date) else Screen.AnniversaryDetail(a.event.id, a.date)) }
             FlowRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (married) Pill("결혼기념일 넣기") { Nav.push(Screen.Editor(date = today, title = "결혼기념일", annKind = "wedding")) }
-                else {
-                    Pill("결혼기념일 넣기") { Nav.push(Screen.Editor(date = today, title = "결혼기념일", annKind = "wedding")) }
-                    Pill("사귄 날 넣기") { Nav.push(Screen.Editor(date = today, title = "사귄 날", annKind = "dating")) }
-                }
+                // 연인·친구·가족 누구나: 관계를 짐작하는 버튼(결혼기념일·사귄 날) 대신 '기념일' 하나. 종류는 저장할 때 제목으로 짐작한다
+                Pill("기념일 넣기") { Nav.push(Screen.Editor(date = today, annKind = "other")) }
                 Pill("생일 넣기") { Nav.push(Screen.Editor(date = today, title = "${me?.name ?: ""} 생일".trim(), annKind = "birthday")) }
             }
             Text(

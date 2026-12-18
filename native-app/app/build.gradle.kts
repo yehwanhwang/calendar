@@ -5,7 +5,7 @@ plugins {
 }
 
 // 서비스 이름: 여기 한 곳만 바꾸면 앱 이름(홈 화면·알림 설정)과 화면 문구가 함께 바뀐다
-val brandName = "커플 캘린더"
+val brandName = "캘린더"
 
 val kakaoKey: String = providers.gradleProperty("KAKAO_NATIVE_APP_KEY").get()
 val apiUrl: String = providers.gradleProperty("API_URL").get()

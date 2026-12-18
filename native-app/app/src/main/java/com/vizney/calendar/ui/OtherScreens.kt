@@ -105,10 +105,10 @@ fun ActivityScreen() {
         item { TabHeader("알림") }
         if (list.isEmpty()) item {
             if (s.partner == null) Column(Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("짝이 들어오면, 짝이 일정을 바꾸거나 댓글을 달 때 여기에 쌓여요.", style = T.body, color = p.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text("함께 쓸 사람이 들어오면, 그 사람이 일정을 바꾸거나 댓글을 달 때 여기에 쌓여요.", style = T.body, color = p.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 if (multi) {
                     Spacer(Modifier.height(16.dp))
-                    Pill("짝 초대하기", filled = true) { Nav.push(Screen.Invite) }
+                    Pill("함께 쓸 사람 초대하기", filled = true) { Nav.push(Screen.Invite) }
                 }
             } else Empty("${s.partnerCall}이 일정을 바꾸거나 댓글을 달면 여기에 쌓여요.")
         }
@@ -404,17 +404,17 @@ fun SettingsScreen() {
                         Text(me?.name ?: "", style = T.sans(20.sp, FontWeight.ExtraBold))
                         Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(16.dp))
                     }
-                    Text(if (together) "${s.partnerCall}과 함께 써요" else "아직 짝이 들어오지 않았어요", style = T.small, color = p.muted)
+                    Text(if (together) "${s.partnerCall}과 함께 써요" else "아직 함께 쓸 사람이 들어오지 않았어요", style = T.small, color = p.muted)
                 }
             }
             Divider()
-            SectionLabel("짝", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
+            SectionLabel("함께 쓰는 사람", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
             if (s.partner != null) {
                 SettingRow(null, s.partnerName, if (together) "함께 쓰는 사람" else "아직 돌아오지 않았어요", lead = { Avatar(s.partnerName, filled = false, size = 28.dp, photo = s.avatarOf(s.partner?.userId)) })
             }
             if (!together) {
-                if (multi) SettingRow(Ic.plus, "짝 초대하기", "초대를 보내면 짝이 이 캘린더에 들어와요") { Nav.push(Screen.Invite) }
-                else Text("짝이 아직 들어오지 않았어요. 짝이 앱에서 카카오로 로그인하면 돼요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+                if (multi) SettingRow(Ic.plus, "함께 쓸 사람 초대하기", "친구·가족·연인 누구든 초대할 수 있어요") { Nav.push(Screen.Invite) }
+                else Text("함께 쓸 사람이 아직 들어오지 않았어요. 앱에서 카카오로 로그인하면 돼요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
             }
             Divider()
             SectionLabel("카테고리", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
@@ -431,7 +431,7 @@ fun SettingsScreen() {
             }
             SettingRow(Ic.plus, "카테고리 추가") { Nav.push(Screen.CategoryEdit()) }
             Divider()
-            SettingRow(Ic.heart, "둘 다 쉬는 날", "일정을 보고 둘 다 쉬는 날을 찾아 데이트를 제안해요") { Nav.push(Screen.FreeTime) }
+            SettingRow(Ic.heart, "둘 다 쉬는 날", "일정을 보고 둘 다 쉬는 날을 찾아 함께 할 일을 제안해요") { Nav.push(Screen.FreeTime) }
             SettingRow(Ic.check, "달력에 표시하기", "날짜를 길게 눌러도 돼요 · 출근은 밑줄, 스티커는 자유롭게") {
                 Nav.stack.clear(); Nav.tab = Tab.Calendar
                 Nav.startMarking(me?.prefs?.marks?.dates.orEmpty(), me?.prefs?.marks?.days.orEmpty(), null)
@@ -456,7 +456,7 @@ fun SettingsScreen() {
             Divider()
             SettingRow(Ic.logout, "로그아웃") { confirmLogout = true }
             // 짝 연결 해제·계정 삭제는 여러 커플 서버에만 있다
-            if (multi && together) SettingRow(null, "짝 연결 해제", "두 사람 모두 이 캘린더에서 나가요", danger = true) { confirmLeave = true }
+            if (multi && together) SettingRow(null, "연결 해제", "두 사람 모두 이 캘린더에서 나가요", danger = true) { confirmLeave = true }
             if (multi) SettingRow(null, "계정 삭제", danger = true) { confirmDelete = true }
             if (Brand.LEGAL_PAGES_LIVE) Row(Modifier.padding(start = 14.dp, top = 8.dp)) {
                 LinkText("이용약관") { open(Brand.TERMS_URL) }

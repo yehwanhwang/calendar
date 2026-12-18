@@ -27,11 +27,11 @@ object Brand {
 
     /** 짝에게 보낼 초대 문구(웹과 같은 문구) */
     fun inviteMessage(code: String, from: String): String =
-        "${if (from.isBlank()) "짝이" else "${from.trim()}님이"} ${NAME}에 초대했어요.\n" +
+        "${if (from.isBlank()) "함께 쓰자고" else "${from.trim()}님이"} ${NAME}에 초대했어요.\n" +
             "아래 주소를 열어 카카오로 로그인하면 같은 캘린더를 써요.\n" +
             "${inviteLink(code)}\n" +
             "초대 코드: $code"
 
     /** 이름 뒤에 '님'을 붙인다. 아직 짝이 없으면 그냥 '짝'. 둘 다 받침으로 끝나 과·은·이 를 붙일 수 있다. */
-    fun partnerCall(name: String?): String = name?.trim()?.takeIf { it.isNotEmpty() }?.let { "${it}님" } ?: "짝"
+    fun partnerCall(name: String?): String = name?.trim()?.takeIf { it.isNotEmpty() }?.let { "${it}님" } ?: "상대방"
 }

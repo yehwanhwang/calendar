@@ -95,7 +95,7 @@ export function blankCategory(sort: number): Category {
 /** 카테고리 이름·색·누구·알림 고치기 */
 export function CategoryEditorSheet({ category, onClose }: { category: Category; onClose: () => void }) {
   const { categories, events, repo, reload, showToast, confirm, me, partner } = useStore();
-  const partnerName = partner?.name?.trim() || '짝';
+  const partnerName = partner?.name?.trim() || '상대방';
   const isNew = !categories.some((c) => c.id === category.id);
   const [c, setC] = useState<Category>(category);
   const [busy, setBusy] = useState(false);

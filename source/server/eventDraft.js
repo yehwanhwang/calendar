@@ -7,7 +7,7 @@ const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 const MAX_TEXT = 8000;
 const MAX_EVENTS = 6;
 
-const SYSTEM = `너는 한국 커플이 같이 쓰는 캘린더 앱의 일정 입력 도우미야.
+const SYSTEM = `너는 두 사람(연인·부부·친구·가족 등)이 같이 쓰는 한국 캘린더 앱의 일정 입력 도우미야.
 사용자가 붙여 넣은 문자(예약 확인 문자, 카카오톡 대화, 이메일)나 캡처 사진(청첩장, 항공권·기차표, 공연 티켓, 병원·식당 예약 화면)을 읽고 캘린더에 넣을 일정 초안을 만들어.
 
 규칙:
@@ -20,7 +20,7 @@ const SYSTEM = `너는 한국 커플이 같이 쓰는 캘린더 앱의 일정 �
 - memo 에는 일정에 필요한 정보만 줄바꿈으로: 예약 번호, 좌석, 탑승구, 준비물, 연락처, 계좌(축의금) 등. 광고 문구는 빼.
 - checklist 는 챙길 것이 분명할 때만(예: 신분증, 축의금). 없으면 [].
 - 왕복 항공권처럼 따로 가야 하는 일정은 events 를 여러 개로. 같은 일정의 안내가 여러 번 나오면 하나로.
-- categoryId 는 주어진 카테고리 목록에서 가장 맞는 것의 id. 둘이 함께 가는 일(결혼식, 여행, 데이트)은 owner 가 both 인 것, 한 사람 일은 그 사람 것. 모르겠으면 "".
+- categoryId 는 주어진 카테고리 목록에서 가장 맞는 것의 id. 둘이 함께 가는 일(결혼식, 여행, 약속)은 owner 가 both 인 것, 한 사람 일은 그 사람 것. 모르겠으면 "".
 - 일정이 될 만한 내용이 전혀 없으면 events 를 [] 로 하고 note 에 이유를 한 문장으로.
 - note 에는 확인이 필요한 점을 한 문장으로(예: "연도가 없어 2027년으로 넣었어요."). 없으면 "". 해요체로.`;
 
@@ -110,7 +110,7 @@ export async function parseEventDraft(aiEnv, ctx, p) {
   const info = [
     `오늘: ${today} (${WEEK[seoul.getUTCDay()]}요일), 지금 ${seoul.toISOString().slice(11, 16)}`,
     `보내는 사람: ${ctx.member?.name ?? ''} (role ${ctx.member?.role ?? ''})`,
-    `커플: ${who}`,
+    `함께 쓰는 두 사람: ${who}`,
     `카테고리 목록(JSON): ${JSON.stringify(cats.map((c) => ({ id: c.id, name: c.name, owner: c.owner })))}`,
   ].join('\n');
 

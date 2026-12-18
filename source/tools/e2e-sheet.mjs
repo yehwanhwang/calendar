@@ -24,7 +24,7 @@ async function login(p, n, role) {
   // 둘째 사람은 짝이 보낸 초대 링크(?invite=코드)로 들어온다
   const invited = role && role !== FIRST;
   await p.goto(invited ? `${base}?invite=${inviteCode.toLowerCase()}` : base, { waitUntil: 'networkidle0' });
-  if (invited) check('초대 링크: 처음 화면에 초대 안내, 주소에서 코드 뗌', (await text(p)).includes('짝이 보낸 초대예요') && !p.url().includes('invite='), p.url());
+  if (invited) check('초대 링크: 처음 화면에 초대 안내, 주소에서 코드 뗌', (await text(p)).includes('함께 쓰자는 초대예요') && !p.url().includes('invite='), p.url());
   await p.click('.kakao-btn');
   await p.waitForSelector(`#u${n}`);
   await Promise.all([p.waitForNavigation(), p.click(`#u${n}`)]);

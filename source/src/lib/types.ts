@@ -190,7 +190,7 @@ export function ownerLabel(owner: Who | null | undefined, me: Member | null, par
   if (!owner) return '';
   if (owner === 'both') return '함께';
   if (me && owner === me.role) return me.name?.trim() || '나';
-  return partner?.name?.trim() || '짝';
+  return partner?.name?.trim() || '상대방';
 }
 
 /** 짝 해제 뒤 30일 동안 서버가 알려 주는 것 */

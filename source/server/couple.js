@@ -822,7 +822,7 @@ export function createCoupleApp(env) {
     async end({ userId, name, reason }) {
       const by = { userId, name };
       queuePush(by, {
-        title: reason === 'deleted' ? `${nim(name)}이 계정을 지웠어요` : `${nim(name)}이 짝 연결을 끊었어요`,
+        title: reason === 'deleted' ? `${nim(name)}이 계정을 지웠어요` : `${nim(name)}이 연결을 끊었어요`,
         body: '30일 안에 설정에서 기록을 내려받을 수 있어요.',
         url: './#/',
       });

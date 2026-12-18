@@ -79,7 +79,7 @@ data class Snapshot(
     /** 화면에 보일 이름. 역할(서버 안의 자리 값)은 화면에 쓰지 않는다. */
     fun nameOf(id: String?): String = members[id]?.name?.ifBlank { null } ?: if (id != null && id == userId) "나" else "상대"
     /** 상대 이름(아직 안 들어왔으면 '짝') */
-    val partnerName: String get() = partner?.name?.ifBlank { null } ?: "짝"
+    val partnerName: String get() = partner?.name?.ifBlank { null } ?: "상대방"
     /** 문장 안에서 부를 때: '하늘님', 아직 없으면 '짝' */
     val partnerCall: String get() = com.vizney.calendar.Brand.partnerCall(partner?.name)
     /** 내 자리와 상대 자리(서버의 role 값). 상대가 아직 없으면 남은 자리. */

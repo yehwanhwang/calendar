@@ -73,7 +73,7 @@ export function CalendarView({
   const mine = useMemo(() => stickersOf(myMarks), [myMarks]);
   const theirs = useMemo(() => stickersOf(theirMarks), [theirMarks]);
   const workLabel = (date: string) =>
-    [mineWork.has(date) ? `${me?.name?.trim() || '나'} ${myMarks?.name || '출근'}` : '', theirWork.has(date) ? `${partner?.name || '짝'} ${theirMarks?.name || '출근'}` : ''].filter(Boolean).join(' · ');
+    [mineWork.has(date) ? `${me?.name?.trim() || '나'} ${myMarks?.name || '출근'}` : '', theirWork.has(date) ? `${partner?.name || '상대방'} ${theirMarks?.name || '출근'}` : ''].filter(Boolean).join(' · ');
   const markLabel = (date: string) => [workLabel(date), dayStickers(mine, theirs, date).join(' ')].filter(Boolean).join(' ');
 
   const first = ymd(cursor.y, cursor.m, 1);

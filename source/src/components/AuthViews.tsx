@@ -22,7 +22,7 @@ export function LoginView() {
     <div className="screen auth">
       <div className="auth-box welcome">
         <h1 className="brand">{BRAND_NAME}</h1>
-        <p className="hint">{invited ? '짝이 보낸 초대예요. 카카오로 로그인하면 같은 캘린더에 들어가요.' : BRAND_TAGLINE}</p>
+        <p className="hint">{invited ? '함께 쓰자는 초대예요. 카카오로 로그인하면 같은 캘린더에 들어가요.' : BRAND_TAGLINE}</p>
         <ul className="features">
           {FEATURES.map((f) => (
             <li key={f.title}>
@@ -110,7 +110,7 @@ export function JoinView() {
   const nameInput = (
     <>
       <input className="name-input" placeholder="내 이름" aria-label="내 이름" maxLength={20} value={name} onChange={(e) => setName(e.target.value)} />
-      <p className="fine left">짝에게 이 이름으로 보여요.</p>
+      <p className="fine left">함께 쓰는 사람에게 이 이름으로 보여요.</p>
     </>
   );
 
@@ -119,7 +119,7 @@ export function JoinView() {
       <div className="screen auth">
         <div className="auth-box start">
           <h1>아직 준비하고 있어요</h1>
-          <p className="hint">지금은 먼저 쓰고 있는 두 사람만 쓸 수 있어요. 다른 커플도 곧 쓸 수 있게 준비하고 있어요.</p>
+          <p className="hint">지금은 먼저 쓰고 있는 두 사람만 쓸 수 있어요. 다른 분들도 곧 쓸 수 있게 준비하고 있어요.</p>
           <button type="button" className="tint-btn wide" onClick={() => repo.signOut().then(refreshAuth)}>
             다른 카카오 계정으로
           </button>
@@ -133,7 +133,7 @@ export function JoinView() {
       <div className="auth-box start">
         {ended && (
           <div className="ended-card">
-            <b>{ended.partnerRestored ? '짝이 예전 캘린더를 되돌렸어요' : ended.byMe ? '짝 연결을 해제했어요' : '짝이 연결을 해제했어요'}</b>
+            <b>{ended.partnerRestored ? '상대방이 예전 캘린더를 되돌렸어요' : ended.byMe ? '연결을 해제했어요' : '상대방이 연결을 해제했어요'}</b>
             <p>
               {ended.partnerRestored
                 ? '되돌리기를 누르면 바로 다시 함께 써요.'
@@ -182,17 +182,17 @@ export function JoinView() {
               }
             >
               <b>새 캘린더 만들기</b>
-              <small>내가 먼저 만들고 짝에게 초대 코드를 보내요.</small>
+              <small>내가 먼저 만들고 초대 코드를 보내요.</small>
             </button>
             <button type="button" className="choice" disabled={busy} onClick={() => setStep('join')}>
               <b>초대 코드로 들어가기</b>
-              <small>짝에게 받은 코드 {INVITE_LENGTH}자리를 넣어요.</small>
+              <small>초대한 사람에게 받은 코드 {INVITE_LENGTH}자리를 넣어요.</small>
             </button>
           </>
         ) : (
           <>
             <h1>초대 코드를 넣어 주세요</h1>
-            <p className="hint">짝이 보낸 메시지에 있는 {INVITE_LENGTH}자리 코드예요. 짝은 설정 → 짝 초대하기에서 코드를 볼 수 있어요.</p>
+            <p className="hint">초대 메시지에 있는 {INVITE_LENGTH}자리 코드예요. 초대한 사람은 설정 → 함께 쓸 사람 초대하기에서 코드를 볼 수 있어요.</p>
             <input
               className="name-input code-input"
               placeholder="K7P2QX"

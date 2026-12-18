@@ -154,7 +154,7 @@ describe('여러 커플 서버', () => {
     expect(left.ok).toBe(true);
     // 상대에게 알림
     const push = s.calls.find((c) => c.url.startsWith('https://fcm.googleapis.com/'));
-    expect(JSON.parse(push.payload).message.notification.title).toBe('이름1님이 짝 연결을 끊었어요');
+    expect(JSON.parse(push.payload).message.notification.title).toBe('이름1님이 연결을 끊었어요');
     for (const t of [a, b]) {
       const me = (await s.call('me', t)).data;
       expect(me.couple).toBeNull();

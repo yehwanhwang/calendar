@@ -108,9 +108,10 @@ fun EditorScreen(screen: Screen.Editor) {
             else -> {
                 val st = defaultStart(date)
                 val base = CalEvent(id = Dates.newId(), title = screen.title.orEmpty(), memo = screen.memo.orEmpty(), categoryId = screen.categoryId?.takeIf { s.categories[it]?.isTodo == false } ?: s.defaultCategoryId, startDate = date, endDate = date, startTime = st, endTime = plusHour(st))
-                // 다가오는 날 화면의 '결혼기념일 넣기'·'생일 넣기': 하루 종일, 매년, 하트 켜고 종류까지
+                // 다가오는 날 화면의 '기념일 넣기'·'생일 넣기': 하루 종일, 매년, 하트 켜고 종류까지
+                // ('other' 는 종류를 비워 두어 저장할 때 제목으로 짐작한다: '결혼기념일'이라고 쓰면 wedding)
                 if (screen.annKind == null) base
-                else base.copy(startTime = null, endTime = null, repeat = "yearly", isAnniversary = true, annKind = screen.annKind, annFor = if (screen.annKind == "birthday") s.userId else null)
+                else base.copy(startTime = null, endTime = null, repeat = "yearly", isAnniversary = true, annKind = screen.annKind.takeIf { it != "other" }, annFor = if (screen.annKind == "birthday") s.userId else null)
             }
         }
     }
