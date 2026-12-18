@@ -108,7 +108,7 @@ fun EventScreen(screen: Screen.Event) {
     val cat = s.categories[e.categoryId]
     // 혼자 쓸 때 아래 칸은 대화가 아니라 메모와 AI 에게 묻는 자리다
     val alone = rememberAlone(s)
-    val aiOn = s.me?.prefs?.aiConsent == true
+    val aiOn = s.me?.prefs?.aiConsent != null
     val comments = remember(s.comments, e.id) { s.comments.values.filter { it.eventId == e.id }.sortedBy { it.createdAt } }
     var draft by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf<Comment?>(null) }
