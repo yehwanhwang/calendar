@@ -5,7 +5,7 @@ import { back, go, goHome, useStore } from '../store';
 import type { Comment, DiaryPhoto } from '../lib/types';
 import { REACTIONS, REPEAT_LABEL } from '../lib/types';
 import { occurrenceAt } from '../lib/recurrence';
-import { yearsAt } from '../lib/anniversary';
+import { applyHeart, isHearted, yearsAt } from '../lib/anniversary';
 import { WEEKDAYS, formatDay, formatStamp, formatTime, todayKST } from '../lib/dates';
 import { formatLunar } from '../lib/lunar';
 import { preparePhoto } from '../lib/photos';
@@ -127,6 +127,22 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
       await saveEvent({ ...event, checklist: list }, false);
     } catch (e) {
       showToast((e as Error).message);
+    }
+  };
+
+  // 하트: 편집에 들어가지 않고 여기서 바로 켜고 끈다(2026-12-18 사용자). 서버 답을 기다리지 않고 먼저 바꿔 보인다
+  const [heartNow, setHeartNow] = useState<boolean | null>(null);
+  const hearted = heartNow ?? isHearted(event);
+  const toggleHeart = async () => {
+    const on = !hearted;
+    setHeartNow(on);
+    try {
+      await saveEvent(applyHeart(event, on), false);
+      if (on) showToast('한 달 앞부터 달력 위에 D-day 로 보여요.');
+    } catch (e) {
+      showToast((e as Error).message);
+    } finally {
+      setHeartNow(null);
     }
   };
 
@@ -260,7 +276,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
       />
 
       {/* 일정 요약은 위에 고정하고 아래 대화만 넘긴다. 누르면 메모·준비물이 펼쳐진다. */}
-      <section className={`room-sum ${detailOpen ? 'open' : ''}`}>
+      <section className={`room-sum ${detailOpen ? 'open' : ''} ${isTodo ? '' : 'has-heart'}`}>
         <button type="button" className="room-sum-head" disabled={!hasDetail} aria-expanded={hasDetail ? detailOpen : undefined} onClick={() => setDetailOpen((v) => !v)}>
           <span className="room-cat">
             <Dot color={cat.color} small />
@@ -284,6 +300,17 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
             </span>
           )}
         </button>
+        {!isTodo && (
+          <button
+            type="button"
+            className={`room-heart ${hearted ? 'on' : ''}`}
+            aria-label="달력 위에 D-day 로 보기"
+            aria-pressed={hearted}
+            onClick={() => void toggleHeart()}
+          >
+            <Icon name="heart" size={26} filled={hearted} />
+          </button>
+        )}
         {detailOpen && (
           <div className="room-more">
             {repeatText && <div className="d-memo">{repeatText}</div>}

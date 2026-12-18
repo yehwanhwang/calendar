@@ -189,6 +189,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 띠를 누르면 '다가오는 날' 목록. 앱에서 기념일 줄은 제안 화면, 그 밖은 그 일정으로. 앱 목록 아래 '기념일 넣기·생일 넣기' 버튼(하트 켠 매년 일정을 만든다. 2026-12-18 전에는 결혼기념일·사귄 날 버튼).
 - 서버 이벤트 `starred`(boolean). `saveEvent` 에 `starred` 가 없으면(옛 앱) 원래 값을 그대로 두고, `starred` 만 바뀌면 짝에게 '일정을 바꿨어요' 알림을 보내지 않는다(`strip`).
 - 규칙: 웹 `src/lib/anniversary.ts` 의 `isHearted`·`applyHeart`·`guessAnnKind`·`upcomingStarred`·`upcomingDays`, 앱 `domain/Recurrence.kt` `Anniversaries` 의 같은 이름. 화면: 웹 `EventEditor.tsx` `.ed-heart`, 앱 `ui/EditorScreen.kt`.
+- 2026-12-18 사용자 '하트는 편집 안 들어가도 바로 누를 수 있게', '디데이 너무 많이 남은 거 벌써부터 봐 봤자 의미 없다': 일정 방 요약 카드 제목 오른쪽에도 하트(웹 `EventRoom.tsx` `.room-heart`, 앱 `EventScreen.kt` `EventSummary` 의 `canHeart`, 할 일 목록엔 없음). 누르면 바로 `applyHeart` 로 저장. 달력 위 띠는 `BAND_DAYS`(30일) 안에 든 날만 보이고, 띠를 눌러 여는 '다가오는 날' 목록·설정의 기념일 목록은 그대로 1년 넘게. 편집 화면 안내는 '한 달 앞부터 달력 위에 D-day 로 보여요'.
 - 거쳐 온 안(안 씀): 제목 옆 별(★ 따로), 'D-day' 한 줄 칩(안 함·기다리는 날·기념일). 사용자는 선택지가 늘면 복잡하다고 본다.
 
 ## 미리 챙겨요 · 일정 대화의 AI (2026-12-16)

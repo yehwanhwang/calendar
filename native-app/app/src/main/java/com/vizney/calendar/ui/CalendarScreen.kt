@@ -149,7 +149,7 @@ fun CalendarScreen() {
     val visible = remember(s) { s.visibleEvents }
     val calEvents = remember(visible, todoId) { visible.filter { it.categoryId != todoId || todoId == null } }
     val todoLists = remember(s) { s.visibleTodoLists }
-    val anniversaries = remember(s.events, today) { bandItems(Anniversaries.upcomingDays(s.events.values, today)) }
+    val anniversaries = remember(s.events, today) { bandItems(Anniversaries.upcomingDays(s.events.values, today, Anniversaries.BAND_DAYS)) }
     var showFilter by remember { mutableStateOf(false) }
     // 달력 표시: 밑줄 친 날(출근 등)은 날짜 숫자 밑줄, 스티커(이모지)는 칸 맨 아래
     val myMarks = s.me?.prefs?.marks
