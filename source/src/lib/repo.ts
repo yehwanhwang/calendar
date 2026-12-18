@@ -22,7 +22,7 @@ export interface Repo {
   listMembers(): Promise<Member[]>;
   /** 초대 코드·짝 해제 정보 (마지막으로 서버에 물어본 것) */
   coupleInfo(): CoupleInfo;
-  /** 새 커플 캘린더를 만들고 나를 첫 사람으로 */
+  /** 새 캘린더를 만들고 나를 첫 사람으로 */
   createCouple(name: string): Promise<void>;
   /** 짝에게 받은 초대 코드로 들어가기 */
   joinCouple(code: string, name: string): Promise<void>;

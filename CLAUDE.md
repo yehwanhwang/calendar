@@ -35,7 +35,7 @@
 | `CNAME`, `.nojekyll` | calendar.vizney.com 연결 |
 | `source/` | 원본. 화면(`src/`, React + TypeScript + Vite), 서버 규칙(`server/`), Apps Script 빌드 결과(`apps-script/Code.gs`), 테스트(`tools/`) |
 | `android-app/` | 안드로이드 앱(Capacitor 9). calendar.vizney.com 을 그대로 연다 |
-| `.github/workflows/android.yml` | `android-app/**` 가 바뀌어 main 에 올라오면 APK 를 만들어 Releases(`android-N`)에 `calendar.apk` 로 올린다 |
+| `.github/workflows/android.yml` | 옛 앱. `android-app/**` 가 바뀌어 main 에 올라오면 APK 를 만들어 Releases(`android-N`)에 `calendar.apk` 로 올린다(그러면 Latest 가 옛 앱이 되니 건드리지 않는다) |
 | `ci-logs` 브랜치 | 마지막 앱 빌드 기록(`build.log`). `git fetch origin +refs/heads/ci-logs:refs/remotes/origin/ci-logs` 후 `git show origin/ci-logs:build.log` |
 
 ## 개발·테스트·배포
@@ -84,7 +84,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 카카오 네이티브 앱 키는 `android/gradle.properties`, 키 해시 `rIn/o2okwoRaDHpGhPbmfICYT98=`(카카오 콘솔에 등록됨).
 - 서명 키 `android/app/release.keystore` 는 암호로 잠겨 있고 암호는 저장소 비밀 값 `ANDROID_KEYSTORE_PASSWORD` 에만 있다. 키를 바꾸면 깔린 앱 위에 업데이트가 안 되고 키 해시도 바뀐다.
 - `android/app/google-services.json`(파이어베이스 couple-calendar-d9f2d)은 공개되어도 되는 설정 값이라 저장소에 있다.
-- versionCode = Actions 실행 번호. 받는 주소: https://github.com/yehwanhwang/calendar/releases/latest/download/calendar.apk
+- versionCode = Actions 실행 번호. 받는 주소는 이제 네이티브 앱(아래)이다. 옛 앱 마지막 릴리스는 `android-6`.
 
 ## 비밀 값
 
@@ -135,7 +135,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 
 - Kotlin + Jetpack Compose 로 새로 만든 앱. 디자인은 '흑백 에디토리얼'(시안 https://claude.ai/artifact/U5szZfeTEnb5ef5mctgBxc). 서버·데이터는 그대로 쓴다.
 - 패키지 `com.vizney.calendar`·서명 키가 기존 앱과 같아 깔린 앱 위에 업데이트된다. 카카오 키 해시도 같다.
-- `.github/workflows/native-app.yml`: `native-app/**` 가 바뀌면 어느 브랜치든 단위 테스트 → APK·AAB → prerelease `native-N` 에 `calendar-native.apk`/`.aab`. 빌드 기록은 `ci-logs-native` 브랜치.
+- `.github/workflows/native-app.yml`: `native-app/**` 가 바뀌면 어느 브랜치든 단위 테스트 → APK·AAB → `native-N` 에 `calendar-native.apk`/`.aab`. main 빌드는 정식 릴리스(Latest, 제목 '캘린더 앱 N')로 `calendar.apk` 도 붙여, 웹의 '앱 받기'·옛 앱의 '새 버전 받기'(`releases/latest/download/calendar.apk`)가 이 앱을 받는다(2026-12-18 전까지는 Latest 가 옛 '부부 캘린더' android-6 이었다). 다른 브랜치는 prerelease '캘린더 앱 미리 보기 N'. 빌드 기록은 `ci-logs-native` 브랜치.
 - 이 작업 환경에서는 안드로이드 SDK 를 받을 수 없어(dl.google.com 막힘) 빌드는 CI 로만 확인한다.
 - 공휴일·음력 자료: `cd source && node ../native-app/tools/gen-data.mjs`.
 - 달력: 아래 하루 일정은 접힌 한 줄 시트. 날짜는 처음 누르면 고르기만(시트가 펼쳐져 있고 빈 날이면 시트를 접음), 고른 빈 날을 다시 누르면 일정 만들기, 고른 일정 있는 날을 다시 누르면 시트 펼치기·접기. 위로 끌어도 펼친다. 공휴일 이름은 흔히 쓰는 이름(크리스마스·신정·삼일절)으로 `gen-data.mjs` 에서 바꾼다. 일정은 옅은 카테고리색 바탕 막대. 일정 복사는 달력에서 여러 날 골라 한 번에.

@@ -20,7 +20,7 @@ const fail = (code) => {
 };
 
 const DAY = 86400000;
-/** 카카오 개발자 앱 '부부 캘린더'의 앱 ID. 스크립트 속성 KAKAO_APP_ID 로 바꿀 수 있다. */
+/** 카카오 개발자 앱(캘린더)의 앱 ID. 스크립트 속성 KAKAO_APP_ID 로 바꿀 수 있다. */
 const DEFAULT_KAKAO_APP_ID = '1683142';
 const SESSION_DAYS = 365;
 const COLLAPSE_MS = 10 * 60000;

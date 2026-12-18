@@ -1,4 +1,4 @@
-// 부부 캘린더 서버 — 이 파일을 Apps Script 편집기의 Code.gs 에 통째로 붙여 넣는다.
+// 캘린더 옛 서버 — 이 파일을 Apps Script 편집기의 Code.gs 에 통째로 붙여 넣는다.
 // 직접 고치지 말고 server/ 를 고친 뒤 npm run build:gas 로 다시 만든다.
 "use strict";
 var CoupleCal = (() => {
@@ -4161,7 +4161,7 @@ var CoupleCal = (() => {
       method: "post",
       contentType: "application/json",
       headers: driveAuth(),
-      payload: JSON.stringify({ name: "부부 캘린더 사진", mimeType: "application/vnd.google-apps.folder" }),
+      payload: JSON.stringify({ name: "캘린더 사진", mimeType: "application/vnd.google-apps.folder" }),
       muteHttpExceptions: true
     });
     if (r.getResponseCode() !== 200) throw new Error(`드라이브 폴더를 만들지 못했어요 ${r.getResponseCode()} ${r.getContentText().slice(0, 200)}`);
@@ -4440,7 +4440,7 @@ Content-Type: image/jpeg\r
     return `${TABLE_NAMES[t] || t} ${d.startDate || d.date || ""} ${String(what).split("\n")[0].slice(0, 40)}`.replace(/\s+/g, " ").trim();
   }
   function doGet() {
-    return ContentService.createTextOutput("부부 캘린더 서버가 동작 중이에요.");
+    return ContentService.createTextOutput("캘린더 서버가 동작 중이에요.");
   }
   function setup() {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -4461,7 +4461,7 @@ Content-Type: image/jpeg\r
     return "준비 끝";
   }
   function onOpen() {
-    SpreadsheetApp.getUi().createMenu("부부 캘린더").addItem("점검", "check").addItem("새 서버로 옮기기", "migrateToCloudflare").addItem("빠진 것 더 옮기기", "migrateMissing").addToUi();
+    SpreadsheetApp.getUi().createMenu("캘린더").addItem("점검", "check").addItem("새 서버로 옮기기", "migrateToCloudflare").addItem("빠진 것 더 옮기기", "migrateMissing").addToUi();
   }
   function fcmOk(json2) {
     try {
@@ -4484,7 +4484,7 @@ Content-Type: image/jpeg\r
       `${mark(!!p.getProperty("PHOTO_FOLDER"))} 사진 일기 드라이브 폴더 (setup 이 만들어요)`,
       `${mark(TABLES.every((t) => SpreadsheetApp.getActiveSpreadsheet().getSheetByName(t)))} 시트 탭 ${TABLES.length}개`
     ];
-    SpreadsheetApp.getUi().alert("부부 캘린더 점검", lines.join("\n"), SpreadsheetApp.getUi().ButtonSet.OK);
+    SpreadsheetApp.getUi().alert("캘린더 점검", lines.join("\n"), SpreadsheetApp.getUi().ButtonSet.OK);
     return lines.join("\n");
   }
   return __toCommonJS(gas_entry_exports);
