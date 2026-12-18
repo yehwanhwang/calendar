@@ -48,7 +48,9 @@ private val TEXT = mapOf(
     "unknown_function" to "아직 쓸 수 없는 기능이에요. 앱과 서비스가 업데이트되면 쓸 수 있어요.",
     "photos_not_ready" to "사진을 올릴 준비가 아직 안 됐어요. 잠시 뒤에 다시 해 주세요.",
     // AI (server/ai.js)
-    "ai_not_configured" to "AI를 아직 쓸 수 없어요. 잠시 뒤에 다시 해 주세요.",
+    "ai_not_configured" to "설정 → 내 AI 키에 Claude나 ChatGPT 키를 넣어 주세요.",
+    "ai_key_invalid" to "이 키로는 AI를 부를 수 없어요. 키를 다시 복사해 넣어 주세요.",
+    "bad_input:key" to "Claude 키(sk-ant-…)나 ChatGPT 키(sk-…)를 그대로 붙여 넣어 주세요.",
     "ai_consent_required" to "AI를 먼저 켜 주세요.",
     "ai_limit" to "오늘 AI를 많이 써서 내일 다시 쓸 수 있어요.",
     "ai_busy" to "AI가 바빠요. 잠시 뒤에 다시 해 주세요.",

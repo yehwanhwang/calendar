@@ -36,7 +36,7 @@ describe('AI 기능(서버 전체)', () => {
     const s = setup();
     const a = (await s.call('login', undefined, { code: 'u1', redirect_uri: SITE })).data.token;
     await s.call('createCouple', a, { name: '예빵' });
-    expect((await s.call('aiStatus', a)).data).toEqual({ ready: true, consent: false });
+    expect((await s.call('aiStatus', a)).data).toEqual({ ready: true, consent: false, key: null, shared: true });
     expect((await s.call('parseEventDraft', a, { text: '15일 2시 연세치과' })).error).toBe('ai_consent_required');
 
     const me = (await s.call('setAiConsent', a, { on: true })).data;

@@ -22,7 +22,8 @@ const COLORS = ['red', 'orange', 'yellow', 'green', 'mint', 'teal', 'blue', 'ind
 export const ROLES = ['a', 'b'];
 const WHO = ['both', ...ROLES];
 const EMOJI = ['❤️', '👍', '😂', '😮', '😢'];
-/** trash: 지운 일정·메모·일기를 30일 모아 두는 곳(동기화하지 않는다, features/trash.js) */
+/** trash: 지운 일정·메모·일기를 30일 모아 두는 곳(동기화하지 않는다, features/trash.js)
+ *  aikeys(사람마다 AI 키·나에 대해, features/ai.js)·ai(하루 횟수) 등 기능 표도 SYNCED·export 에 넣지 않는다 */
 export const TABLES = ['members', 'categories', 'events', 'comments', 'memos', 'activity', 'pushsubs', 'diary', 'trash'];
 const SYNCED = ['members', 'categories', 'events', 'comments', 'memos', 'activity', 'diary'];
 /** 사진 한 장(base64 JPEG) 최대 크기: 긴 변 2560px 사진이 넉넉히 들어간다 */
@@ -829,6 +830,8 @@ export function createCoupleApp(env) {
       await sendPushes();
       env.lock(() => {
         for (const r of live('pushsubs')) store.remove('pushsubs', r.id);
+        // AI 키·나에 대해(features/ai.js)도 바로 지운다(30일을 기다리지 않는다)
+        for (const r of live('aikeys')) store.remove('aikeys', r.id);
         store.flush();
       });
       return { ok: true };

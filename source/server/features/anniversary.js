@@ -4,7 +4,7 @@
 import { dueReminders, mergeSameDayBirthdays, reminderText, upcomingAnniversaries, isDayCountTitle } from '../../src/lib/anniversary.ts';
 import { ANN_KIND_LABEL } from '../../src/lib/types.ts';
 import { addDays, diffDays, parts, weekday, WEEKDAYS } from '../../src/lib/dates.ts';
-import { aiEnvFor, aiJson, requireAiConsent } from '../ai.js';
+import { aiEnvFor, aiJson, hasAiKey, requireAiConsent } from '../ai.js';
 import { commonOffDays, dayIndex, effectivePatterns, holidaysBetween, OFF_WORDS, WORK_WORDS } from '../freetime.js';
 import { readProfile } from './freetime.js';
 import { ACTIVITIES, activitiesOf } from '../activities.js';
@@ -264,7 +264,7 @@ export default (ctx) => {
       pattern,
       avoid: prev ? prev.ideas.plans.map((x) => x.title) : [],
     });
-    const raw = await aiJson(aiEnvFor(ctx), { kind: 'anniversary.ideas', system: SYSTEM, content: [{ type: 'text', text: prompt }], schema: IDEAS_SCHEMA, effort: 'low', maxTokens: 6000 });
+    const raw = await aiJson(aiEnvFor(ctx, viewer), { kind: 'anniversary.ideas', system: SYSTEM, content: [{ type: 'text', text: prompt }], schema: IDEAS_SCHEMA, effort: 'low', maxTokens: 6000 });
     const ideas = {
       plans: raw.plans.slice(0, 3).map((x) => ({ date: x.date, title: x.title.slice(0, 60), why: x.why, steps: x.steps.slice(0, 6) })),
       message: raw.message,
@@ -319,7 +319,7 @@ export default (ctx) => {
         for (const { a } of due) {
           if (a.dday === 0 || planOf.has(a.key)) continue;
           let c = data('annideas', cacheId(a));
-          if (!c?.ideas?.plans && consented && ctx.env.prop('ANTHROPIC_API_KEY')) {
+          if (!c?.ideas?.plans && consented && hasAiKey(ctx)) {
             try {
               c = await makeIdeas(a, null, null);
             } catch (e) {

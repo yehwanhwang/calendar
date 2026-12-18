@@ -317,6 +317,10 @@ fun SettingsScreen() {
     LaunchedEffect(Unit) { try { Repo.refreshCouple() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { } }
     var confirmLogout by remember { mutableStateOf(false) }
     var askAi by remember { mutableStateOf(false) }
+    // 내 AI 키(Claude/ChatGPT): 설정을 열 때 한 번 받아 온다
+    var aiStatus by remember { mutableStateOf<AiStatus?>(null) }
+    var keyOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { try { aiStatus = loadAiStatus() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { } }
     // AI 켜짐: 서버 값(me.prefs.aiConsent)을 바로 바꿔 보이게 하고, 받아 오면 그 값으로
     var aiOn by remember(me?.prefs?.aiConsent) { mutableStateOf(me?.prefs?.aiConsent != null) }
     fun turnAiOff() = scope.launch {
@@ -445,6 +449,10 @@ fun SettingsScreen() {
                 if (aiOn) "일정 대화 물음에 찾아봐 답하고, 미리 챙겨 주고, 자동 입력을 써요" else "꺼져 있어요 · 켜면 날씨·길을 찾아봐 미리 챙겨 줘요",
                 trailing = { BwSwitch(aiOn) { if (it) askAi = true else turnAiOff() } },
             ) { if (aiOn) turnAiOff() else askAi = true }
+            SettingRow(
+                null, "내 AI 키", aiStatus?.let { st -> if (st.provider != null) "${st.label} · 내 물음은 이 AI가 답해요" else "없음 · Claude나 ChatGPT 키를 넣어요" } ?: "Claude나 ChatGPT 키를 넣어요",
+                trailing = { Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(18.dp)) },
+            ) { keyOpen = true }
             val bot = s.bot
             SettingRow(
                 null, "대화 속 AI", if (bot.name.isBlank()) "이름 없음 · 이름과 프사를 바꿀 수 있어요" else "${bot.name} · 둘에게 같게 보여요",
@@ -511,6 +519,7 @@ fun SettingsScreen() {
             if (name != bot.name) scope.launch { try { setBotProfile(name = name) } catch (e: Exception) { Repo.emitError(e.message ?: "다시 해 주세요.") } }
         }
     }
+    if (keyOpen) AiKeyDialog(aiStatus ?: AiStatus(), onDismiss = { keyOpen = false }) { aiStatus = it }
     if (askAi) AiConsentDialog(onDone = { askAi = false; aiOn = true; scope.launch { runCatching { Repo.pull() } } }, onDismiss = { askAi = false })
     if (confirmLogout) {
         AlertDialog(
