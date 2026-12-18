@@ -185,7 +185,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 
 - 사용자 말 "너무 복잡하다. 기념일도 없애 버리고 제목 옆 하트로 통일하고 다 하트로 보여주자." 일정 편집 화면에는 기념일 스위치·종류 칩·D-day 줄이 없다. **제목 오른쪽 하트** 하나만 있고, 켜면 달력 위 띠에 D-day 로 보인다(켰을 때만 제목 아래 한 줄 안내). 별표·기념일 구분 아이콘 없이 띠·목록·하루 목록 모두 하트.
 - 설정 대신 일정을 읽어 정한다(`applyHeart`, 저장할 때 한 번 더 맞춤): 하트 + 매년/음력 매년 반복 = 기념일(`isAnniversary`: N주년, 2주 전 제안·당일 축하 알림, 종류 `annKind` 는 제목으로 짐작 — '결혼 기념' wedding, '생일·생신' birthday, 그 밖 other, 이미 있으면 그대로). 하트 + 그 밖의 일정 = 기다리는 날(`starred`: D-day 만, 알림 없음, 여러 날 일정은 끝날 때까지 D-day, 지나면 사라짐).
-- 띠를 누르면 '다가오는 날' 목록. 앱에서 기념일 줄은 제안 화면, 그 밖은 그 일정으로. 앱 목록 아래 '결혼기념일 넣기·생일 넣기' 버튼은 그대로(하트 켠 매년 일정을 만든다).
+- 띠를 누르면 '다가오는 날' 목록. 앱에서 기념일 줄은 제안 화면, 그 밖은 그 일정으로. 앱 목록 아래 '기념일 넣기·생일 넣기' 버튼(하트 켠 매년 일정을 만든다. 2026-12-18 전에는 결혼기념일·사귄 날 버튼).
 - 서버 이벤트 `starred`(boolean). `saveEvent` 에 `starred` 가 없으면(옛 앱) 원래 값을 그대로 두고, `starred` 만 바뀌면 짝에게 '일정을 바꿨어요' 알림을 보내지 않는다(`strip`).
 - 규칙: 웹 `src/lib/anniversary.ts` 의 `isHearted`·`applyHeart`·`guessAnnKind`·`upcomingStarred`·`upcomingDays`, 앱 `domain/Recurrence.kt` `Anniversaries` 의 같은 이름. 화면: 웹 `EventEditor.tsx` `.ed-heart`, 앱 `ui/EditorScreen.kt`.
 - 거쳐 온 안(안 씀): 제목 옆 별(★ 따로), 'D-day' 한 줄 칩(안 함·기다리는 날·기념일). 사용자는 선택지가 늘면 복잡하다고 본다.
