@@ -38,12 +38,15 @@ const photoFiles = (c) => (c.photos ?? []).flatMap((x) => [x.f, x.t]);
 const trashFiles = (t) => [...(t.rows?.diary ?? []).flatMap((d) => (d.photos ?? []).flatMap((x) => [x.f, x.t])), ...(t.rows?.comments ?? []).flatMap(photoFiles)];
 const fileId = (v) => (typeof v === 'string' && /^[A-Za-z0-9_-]{10,100}$/.test(v) ? v : fail('bad_input:photo'));
 
-/** 새 커플의 기본 카테고리. 두 번째 사람의 카테고리는 들어올 때 만든다. */
+/**
+ * 새 캘린더의 기본 카테고리: 혼자 바로 쓰게 내 이름 하나 + 할 일(2026-12-18 사용자 '혼자서도 쓰기 좋은 달력').
+ * '함께'와 두 번째 사람의 카테고리는 그 사람이 들어올 때 만든다.
+ */
 export const defaultCategories = (firstName) => [
-  { name: '함께', color: 'purple', owner: 'both', kind: 'event', notify: true, sort: 0 },
   { name: firstName, color: 'blue', owner: 'a', kind: 'event', notify: true, sort: 1 },
   { name: '할 일', color: 'orange', owner: 'both', kind: 'todo', notify: false, sort: 3 },
 ];
+export const togetherCategory = () => ({ name: '함께', color: 'purple', owner: 'both', kind: 'event', notify: true, sort: 0 });
 export const secondCategory = (name) => ({ name, color: 'pink', owner: 'b', kind: 'event', notify: true, sort: 2 });
 
 // ---- 값 검사 ----
@@ -788,6 +791,12 @@ export function createCoupleApp(env) {
         if (!live('categories').some((r) => r.data.owner === role)) {
           const cid = newKey(12);
           const c = role === 'b' ? secondCategory(name) : { ...secondCategory(name), owner: role, color: 'blue', sort: 1 };
+          store.put('categories', cid, { id: cid, ...c }, c.name);
+        }
+        // 혼자 쓰던 캘린더에 사람이 들어오면 둘이 같이 하는 일정용 '함께'를 그때 만든다
+        if (!live('categories').some((r) => r.data.owner === 'both' && r.data.kind !== 'todo')) {
+          const cid = newKey(12);
+          const c = togetherCategory();
           store.put('categories', cid, { id: cid, ...c }, c.name);
         }
         store.flush();

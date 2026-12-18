@@ -79,9 +79,9 @@ fun WelcomeScreen(busy: Boolean, onKakao: () -> Unit) {
         Text(Brand.TAGLINE, style = T.body, color = p.muted)
         Spacer(Modifier.height(36.dp))
         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Feature(Ic.calendar, "같이 보는 달력", "두 사람의 일정이 한 달력에 모여요. 바뀌면 바로 알려 줘요.")
-            Feature(Ic.comment, "일정마다 대화", "약속마다 댓글로 이야기하고 준비물을 함께 챙겨요.")
-            Feature(Ic.photo, "사진 일기", "함께한 날을 사진과 글로 남겨요.")
+            Feature(Ic.calendar, "한눈에 보는 달력", "일정과 할 일, 출근일을 한 달력에 모아요.")
+            Feature(Ic.robot, "미리 챙겨 주는 AI", "다가오는 일정의 날씨와 준비물을 알아서 알려 줘요.")
+            Feature(Ic.photo, "사진 일기", "하루를 사진과 글로 남겨요.")
         }
         Spacer(Modifier.weight(1.2f))
         BigButton(if (busy) "로그인하는 중…" else "카카오로 시작하기", modifier = Modifier.fillMaxWidth(), enabled = !busy, onClick = onKakao)
@@ -180,15 +180,15 @@ fun CoupleStartScreen(a: AuthState.NeedCouple) {
             } else if (step == Start.Choose) {
                 Text("어떻게 시작할까요?", style = T.title)
                 Spacer(Modifier.height(8.dp))
-                Text("캘린더 하나를 두 사람이 함께 써요. 한 사람이 만들고, 다른 사람은 초대 코드로 들어와요.", style = T.body, color = p.muted)
+                Text("처음이면 새 캘린더를 만들어 바로 써요. 누가 초대해 줬다면 받은 코드로 들어가요.", style = T.body, color = p.muted)
                 Spacer(Modifier.height(24.dp))
                 NameField(name) { name = it }
                 Spacer(Modifier.height(24.dp))
-                ChoiceCard("새 캘린더 만들기", "내가 먼저 만들고 초대 코드를 보내요.", enabled = !busy) {
+                ChoiceCard("새 캘린더 만들기", "혼자 바로 시작해요. 같이 쓸 사람은 나중에 초대해도 돼요.", enabled = !busy) {
                     act { Repo.createCouple(name.trim()) }
                 }
                 Spacer(Modifier.height(12.dp))
-                ChoiceCard("초대 코드로 들어가기", "초대한 사람에게 받은 코드 ${Brand.INVITE_LENGTH}자리를 넣어요.", filled = false, enabled = !busy) { step = Start.Join }
+                ChoiceCard("초대 코드로 들어가기", "초대받았다면 받은 코드 ${Brand.INVITE_LENGTH}자리를 넣어요.", filled = false, enabled = !busy) { step = Start.Join }
             } else {
                 Text("초대 코드를 넣어 주세요", style = T.title)
                 Spacer(Modifier.height(8.dp))
@@ -228,7 +228,7 @@ fun CoupleStartScreen(a: AuthState.NeedCouple) {
 private fun NameField(name: String, onChange: (String) -> Unit) {
     val p = LocalPalette.current
     OutlinedTextField(name, { onChange(it.take(20)) }, label = { Text("내 이름") }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp))
-    Text("함께 쓰는 사람에게 이 이름으로 보여요.", style = T.small, color = p.muted, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+    Text("달력과 알림에 이 이름으로 보여요. 나중에 바꿀 수 있어요.", style = T.small, color = p.muted, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
 }
 
 @Composable
@@ -364,7 +364,7 @@ fun InviteScreen(onDone: () -> Unit) {
             } else {
                 Text("함께 쓸 사람을 초대해요", style = T.title)
                 Spacer(Modifier.height(8.dp))
-                Text("친구·가족·연인 누구든 초대를 보내 주세요. 받은 사람이 주소를 열거나, 카카오로 로그인한 뒤 '초대 코드로 들어가기'에 아래 코드를 넣으면 같은 캘린더를 써요.", style = T.body, color = p.muted)
+                Text("같이 쓰고 싶은 한 사람에게 초대를 보내 주세요. 받은 사람이 주소를 열거나, 카카오로 로그인한 뒤 '초대 코드로 들어가기'에 아래 코드를 넣으면 같은 캘린더를 써요.", style = T.body, color = p.muted)
                 Spacer(Modifier.height(32.dp))
                 Box(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).border(1.5.dp, p.ink, RoundedCornerShape(18.dp))

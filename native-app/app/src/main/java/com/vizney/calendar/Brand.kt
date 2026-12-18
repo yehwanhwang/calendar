@@ -7,7 +7,7 @@ package com.vizney.calendar
 object Brand {
     val NAME: String = BuildConfig.BRAND_NAME
     /** 첫 화면 이름 아래 한 줄 */
-    const val TAGLINE = "둘이 함께 쓰는 일정, 대화, 사진 일기"
+    const val TAGLINE = "일정·할 일·메모·사진 일기를 한 곳에. 원하면 한 사람과 같이 써요."
     const val WEB_URL = "https://calendar.vizney.com/"
     const val WEB_HOST = "calendar.vizney.com"
     const val PRIVACY_URL = "https://calendar.vizney.com/privacy/"

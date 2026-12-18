@@ -20,6 +20,8 @@ interface StoreValue {
   user: AuthUser | null;
   me: Member | null;
   partner: Member | null;
+  /** 지금 함께 쓰는 사람이 없다(혼자 쓰는 중). 혼자일 때는 '함께·상대방' 문구와 상대에게 가는 알림 설정을 숨긴다 */
+  alone: boolean;
   members: Member[];
   categories: Category[];
   events: CalEvent[];
@@ -173,6 +175,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const me = useMemo(() => members.find((m) => m.userId === user?.id) ?? null, [members, user]);
   const partner = useMemo(() => members.find((m) => m.userId !== user?.id) ?? null, [members, user]);
+  // 되돌린 캘린더에는 아직 돌아오지 않은 상대 줄이 남아 있어 서버의 full 을 먼저 본다(full 이 바뀌면 members 를 다시 알린다)
+  const alone = useMemo(() => !(repo.coupleInfo().full ?? !!partner), [repo, partner, members]);
   // 알림 범위에서 끈 묶음(기본: 할 일 체크)은 알림 탭에도 보이지 않는다
   const activity = useMemo(() => allActivity.filter((a) => wantsNotify(me?.prefs, notifyGroupOf(a.kind))), [allActivity, me]);
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
@@ -317,6 +321,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     user,
     me,
     partner,
+    alone,
     members,
     categories,
     events,

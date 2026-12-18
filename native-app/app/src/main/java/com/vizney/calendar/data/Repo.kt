@@ -298,7 +298,7 @@ object Repo {
     // ---- 커플 만들기·초대 코드로 들어가기 ----
     // 새 서버 함수(createCouple·joinCouple)가 아직 없으면(unknown_function) 예전 join 으로 남은 자리에 들어간다.
 
-    /** 새 커플 캘린더를 만들고 나를 첫 사람으로. 끝나면 초대 화면을 띄운다. */
+    /** 새 캘린더를 만들고 나를 첫 사람으로. 혼자 바로 쓰게 달력으로 간다(초대는 설정 → 함께 쓸 사람 초대하기). */
     suspend fun createCouple(name: String) = scope.async {
         val d = try {
             rpc("createCouple", buildJsonObject { put("name", name) }).jsonObject
@@ -308,7 +308,7 @@ object Repo {
         }
         noteMulti()
         readCouple(d["couple"])
-        enter(json.decodeFromJsonElement(Member.serializer(), d["member"]!!), created = true)
+        enter(json.decodeFromJsonElement(Member.serializer(), d["member"]!!), created = false)
     }.await()
 
     /** 짝에게 받은 초대 코드로 그 캘린더에 들어간다 */

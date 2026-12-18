@@ -105,7 +105,7 @@ fun ActivityScreen() {
         item { TabHeader("알림") }
         if (list.isEmpty()) item {
             if (s.partner == null) Column(Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("함께 쓸 사람이 들어오면, 그 사람이 일정을 바꾸거나 댓글을 달 때 여기에 쌓여요.", style = T.body, color = p.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text("한 사람을 초대해 같이 쓰면, 그 사람이 바꾼 일정과 댓글이 여기에 쌓여요.", style = T.body, color = p.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 if (multi) {
                     Spacer(Modifier.height(16.dp))
                     Pill("함께 쓸 사람 초대하기", filled = true) { Nav.push(Screen.Invite) }
@@ -193,7 +193,7 @@ fun MemoScreen() {
                 for (c in used) CategoryChip(c, filter == c.id) { Nav.memoFilter = if (filter == c.id) null else c.id }
             }
         }
-        if (all.isEmpty()) item { Empty("장 볼 것, 가고 싶은 곳, 선물 아이디어… 두 사람이 같이 보는 메모예요. 오른쪽 위 +로 써 보세요.") }
+        if (all.isEmpty()) item { Empty(if (rememberAlone(s)) "장 볼 것, 가고 싶은 곳, 떠오른 생각… 오른쪽 위 +로 써 보세요." else "장 볼 것, 가고 싶은 곳, 선물 아이디어… 두 사람이 같이 보는 메모예요. 오른쪽 위 +로 써 보세요.") }
         items(list, key = { it.id }) { m ->
             val cat = m.categoryId?.let { s.categories[it] }?.takeIf { !it.isTodo }
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clickable { Nav.push(Screen.MemoEdit(m.id)) }.padding(start = 10.dp, end = 20.dp, top = 14.dp, bottom = 14.dp)) {
@@ -314,6 +314,7 @@ fun SettingsScreen() {
     val full by Repo.full.collectAsState()
     // 짝이 지금 들어와 있는지(되돌린 캘린더에는 아직 돌아오지 않은 짝의 줄이 남아 있다)
     val together = full ?: (s.partner != null)
+    val alone = !together
     LaunchedEffect(Unit) { try { Repo.refreshCouple() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { } }
     var confirmLogout by remember { mutableStateOf(false) }
     var askAi by remember { mutableStateOf(false) }
@@ -408,7 +409,7 @@ fun SettingsScreen() {
                         Text(me?.name ?: "", style = T.sans(20.sp, FontWeight.ExtraBold))
                         Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(16.dp))
                     }
-                    Text(if (together) "${s.partnerCall}과 함께 써요" else "아직 함께 쓸 사람이 들어오지 않았어요", style = T.small, color = p.muted)
+                    Text(if (together) "${s.partnerCall}과 함께 써요" else "혼자 쓰고 있어요", style = T.small, color = p.muted)
                 }
             }
             Divider()
@@ -417,7 +418,7 @@ fun SettingsScreen() {
                 SettingRow(null, s.partnerName, if (together) "함께 쓰는 사람" else "아직 돌아오지 않았어요", lead = { Avatar(s.partnerName, filled = false, size = 28.dp, photo = s.avatarOf(s.partner?.userId)) })
             }
             if (!together) {
-                if (multi) SettingRow(Ic.plus, "함께 쓸 사람 초대하기", "친구·가족·연인 누구든 초대할 수 있어요") { Nav.push(Screen.Invite) }
+                if (multi) SettingRow(Ic.plus, "함께 쓸 사람 초대하기", "같이 쓰고 싶을 때 한 사람을 초대해요") { Nav.push(Screen.Invite) }
                 else Text("함께 쓸 사람이 아직 들어오지 않았어요. 앱에서 카카오로 로그인하면 돼요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
             }
             Divider()
@@ -429,18 +430,19 @@ fun SettingsScreen() {
                         // 카테고리 색을 바로 보이게: 동그란 색 점
                         Box(Modifier.size(20.dp).clip(CircleShape).background(categoryColor(c.color, p.dark)))
                     },
-                    sub = listOfNotNull(s.ownerLabel(c.owner)?.takeIf { it != c.name.trim() }, if (c.isTodo) "할 일 목록" else null, if (!c.notify) "알림 끔" else null, if (c.id in s.hidden) "내 달력에서 가림" else null).joinToString(" · "),
+                    sub = listOfNotNull(s.ownerLabel(c.owner)?.takeIf { it != c.name.trim() && !alone }, if (c.isTodo) "할 일 목록" else null, if (!c.notify && !alone) "알림 끔" else null, if (c.id in s.hidden) "내 달력에서 가림" else null).joinToString(" · "),
                     trailing = { Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(18.dp)) },
                 ) { Nav.push(Screen.CategoryEdit(c.id)) }
             }
             SettingRow(Ic.plus, "카테고리 추가") { Nav.push(Screen.CategoryEdit()) }
             Divider()
-            SettingRow(Ic.heart, "둘 다 쉬는 날", "일정을 보고 둘 다 쉬는 날을 찾아 함께 할 일을 제안해요") { Nav.push(Screen.FreeTime) }
+            // 둘 다 쉬는 날은 두 사람이 있어야 뜻이 있다
+            if (!alone) SettingRow(Ic.heart, "둘 다 쉬는 날", "일정을 보고 둘 다 쉬는 날을 찾아 함께 할 일을 제안해요") { Nav.push(Screen.FreeTime) }
             SettingRow(Ic.check, "달력에 표시하기", "날짜를 길게 눌러도 돼요 · 출근은 밑줄, 스티커는 자유롭게") {
                 Nav.stack.clear(); Nav.tab = Tab.Calendar
                 Nav.startMarking(me?.prefs?.marks?.dates.orEmpty(), me?.prefs?.marks?.days.orEmpty(), null)
             }
-            SettingRow(Ic.heartLine, "기념일", "2주 전에 둘에게 맞는 일정 제안, 당일엔 축하") { Nav.push(Screen.Anniversaries) }
+            SettingRow(Ic.heartLine, "기념일", if (alone) "2주 전에 일정 제안, 당일엔 축하" else "2주 전에 둘에게 맞는 일정 제안, 당일엔 축하") { Nav.push(Screen.Anniversaries) }
             Divider()
             val offs = Notify.ITEMS.filter { !Notify.wants(me?.prefs, it.key) }.map { it.label }
             SettingRow(Ic.bell, "알림", if (offs.isEmpty()) "모두 받아요" else "${offs.joinToString(", ")} 꺼짐") { Nav.push(Screen.Notify) }
@@ -455,7 +457,7 @@ fun SettingsScreen() {
             ) { keyOpen = true }
             val bot = s.bot
             SettingRow(
-                null, "대화 속 AI", if (bot.name.isBlank()) "이름 없음 · 이름과 프사를 바꿀 수 있어요" else "${bot.name} · 둘에게 같게 보여요",
+                null, "대화 속 AI", if (bot.name.isBlank()) "이름 없음 · 이름과 프사를 바꿀 수 있어요" else if (alone) bot.name else "${bot.name} · 둘에게 같게 보여요",
                 lead = { BotAvatar(bot.avatar?.t, 28.dp) },
                 trailing = { Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(18.dp)) },
             ) { botEditing = true }
@@ -598,10 +600,14 @@ fun CategoryEditScreen(screen: Screen.CategoryEdit) {
                     )
                 }
             }
-            SectionLabel("누구 일정")
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                // 서버의 자리 값(both / 내 자리 / 상대 자리)을 이름으로 보여 준다
-                for (k in listOfNotNull("both", s.myRole, s.partnerRole)) Chip(s.ownerLabel(k) ?: "", c.owner == k) { c = c.copy(owner = k) }
+            // 혼자 쓸 때는 누구 일정인지 나누거나 상대에게 알릴 일이 없다
+            val alone = rememberAlone(s)
+            if (!alone) {
+                SectionLabel("누구 일정")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // 서버의 자리 값(both / 내 자리 / 상대 자리)을 이름으로 보여 준다
+                    for (k in listOfNotNull("both", s.myRole, s.partnerRole)) Chip(s.ownerLabel(k) ?: "", c.owner == k) { c = c.copy(owner = k) }
+                }
             }
             if (original == null) {
                 SectionLabel("종류")
@@ -610,7 +616,7 @@ fun CategoryEditScreen(screen: Screen.CategoryEdit) {
                     if (c.isTodo) Chip("할 일 목록", true) {}
                 }
             }
-            Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!alone) Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("${s.partnerName}에게 알림", style = T.body)
                     Text("이 카테고리 일정이 바뀌면 ${s.partnerCall} 폰에 알려 줘요", style = T.small, color = p.muted)

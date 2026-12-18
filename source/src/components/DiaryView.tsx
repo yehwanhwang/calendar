@@ -293,7 +293,7 @@ function PostCard({ post, highlight, onEdit, onOpen }: { post: DiaryPost; highli
 
 /** 사진 일기: 둘이 올린 사진과 글을 날짜순 피드로 */
 export function DiaryView({ openId }: { openId: string | null }) {
-  const { diary } = useStore();
+  const { diary, alone } = useStore();
   const [limit, setLimit] = useState(PAGE);
   const [editing, setEditing] = useState<DiaryPost | 'new' | null>(null);
   const [viewer, setViewer] = useState<{ photos: DiaryPhoto[]; start: number } | null>(null);
@@ -337,7 +337,7 @@ export function DiaryView({ openId }: { openId: string | null }) {
       {diary.length === 0 && (
         <div className="diary-empty">
           <Icon name="photo" size={40} weight={1.3} />
-          <p>함께한 날을 사진과 글로 남겨 보세요. 올린 일기는 두 사람이 같이 봐요.</p>
+          <p>{alone ? '하루를 사진과 글로 남겨 보세요.' : '함께한 날을 사진과 글로 남겨 보세요. 올린 일기는 두 사람이 같이 봐요.'}</p>
           <button type="button" className="big-btn" onClick={() => setEditing('new')}>
             첫 일기 쓰기
           </button>

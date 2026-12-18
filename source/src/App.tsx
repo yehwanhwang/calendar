@@ -173,9 +173,15 @@ const TABS: Array<{ id: Tab; path: string; label: string; icon: IconName }> = [
   { id: 'activity', path: '/activity', label: '알림', icon: 'bell' },
   { id: 'memo', path: '/memo', label: '메모', icon: 'note' },
 ];
+/** 혼자 쓰는 동안(그리고 쌓인 알림도 없으면) 알림 탭은 숨긴다. 알림 탭은 상대가 한 일을 모아 보여 주는 곳이라서 */
+const useTabs = () => {
+  const { alone, activity } = useStore();
+  return alone && activity.length === 0 ? TABS.filter((t) => t.id !== 'activity') : TABS;
+};
 
 function Routes({ route, cursor, setCursor, wide }: { route: ReturnType<typeof useRoute>; cursor: CalCursor; setCursor: (c: CalCursor) => void; wide: boolean }) {
   const { unread } = useStore();
+  const tabs = useTabs();
   const [first, second] = route.parts;
 
   // 일정을 열거나 새로 만든 뒤 돌아오면 달력도 그 날짜로 맞춰 둔다
@@ -213,7 +219,7 @@ function Routes({ route, cursor, setCursor, wide }: { route: ReturnType<typeof u
       {tab === 'activity' && <ActivityView />}
       {tab === 'memo' && <MemoView openId={route.query.get('open')} />}
       <nav className="tabbar" aria-label="탭">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button key={t.id} type="button" className={tab === t.id ? 'on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => go(t.path, true)}>
             <span className="tab-icon">
               <Icon name={t.icon} size={25} weight={tab === t.id ? 2 : 1.7} />
@@ -270,6 +276,7 @@ const SIDE_LINKS: Array<{ path: string; label: string; icon: IconName }> = [
 /** 넓은 화면 왼쪽 메뉴: 서비스 이름 · 새 일정 · 탭 네 개 · 아래에 검색·설정·두 사람 */
 function WideNav({ active, onNew }: { active: string; onNew: () => void }) {
   const { unread, me, partner } = useStore();
+  const tabs = useTabs();
   const item = (path: string, label: string, icon: IconName, badge = 0): ReactNode => {
     const on = active === path;
     return (
@@ -294,7 +301,7 @@ function WideNav({ active, onNew }: { active: string; onNew: () => void }) {
         <Icon name="plus" size={18} weight={2.2} />
         <span className="wnav-label">새 일정</span>
       </button>
-      {TABS.map((t) => item(t.path, t.label, t.icon, t.id === 'activity' ? unread : 0))}
+      {tabs.map((t) => item(t.path, t.label, t.icon, t.id === 'activity' ? unread : 0))}
       <span className="wnav-space" />
       {SIDE_LINKS.map((l) => item(l.path, l.label, l.icon))}
       {names && (

@@ -37,9 +37,13 @@ let inviteCode = 'ABCDEF';
 async function enter(p, role) {
   if (role === FIRST) {
     await clickText(p, '.choice', '새 캘린더 만들기');
-    // 여러 커플 서버: 짝 초대 화면에서 코드를 읽는다. 예전 서버: 바로 달력.
-    await p.waitForFunction(() => /^[A-Z0-9]{6}$/.test(document.querySelector('.invite-code')?.textContent?.trim() ?? '') || !!document.querySelector('.tabbar'), { timeout: 15000 });
-    if (await p.$('.invite-code')) {
+    // 만들면 바로 달력(혼자 바로 쓴다). 혼자일 때는 알림 탭이 없다.
+    await p.waitForSelector('.tabbar', { timeout: 15000 });
+    check('혼자: 만들면 바로 달력, 알림 탭 숨김', !(await p.$$eval('.tabbar button', (b) => b.map((x) => x.textContent))).some((t) => t.includes('알림')));
+    // 여러 커플 서버: 설정 → 함께 쓸 사람 초대하기 화면에서 코드를 읽는다. 예전 서버는 코드 없이 남은 자리로.
+    if (!process.env.LEGACY) {
+      await p.goto(base + '#/invite', { waitUntil: 'networkidle0' });
+      await p.waitForFunction(() => /^[A-Z0-9]{6}$/.test(document.querySelector('.invite-code')?.textContent?.trim() ?? ''), { timeout: 15000 });
       inviteCode = await p.$eval('.invite-code', (e) => e.textContent.trim());
       await clickText(p, '.tint-btn', '나중에 할게요');
     }

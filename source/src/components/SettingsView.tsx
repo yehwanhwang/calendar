@@ -30,7 +30,7 @@ const PUSH_TEXT: Record<PushResult, string> = {
 };
 
 export function SettingsView() {
-  const { me, partner, repo, user, reload, refreshAuth, showToast, confirm, categories, events, setNotify } = useStore();
+  const { me, partner, alone, repo, user, reload, refreshAuth, showToast, confirm, categories, events, setNotify } = useStore();
   const [push, setPush] = useState<string>(() => (pushState() === 'on' ? PUSH_TEXT.ok : ''));
   const [editing, setEditing] = useState<Category | null>(null);
   const [naming, setNaming] = useState(false);
@@ -125,7 +125,7 @@ export function SettingsView() {
     <div className="screen grouped settings">
       <Nav left={<BackButton onClick={() => back('/')} />} title="설정" />
       <div className="group-wrap">
-        <p className="group-label">우리</p>
+        <p className="group-label">{alone ? '나' : '우리'}</p>
         <div className="group">
           <button type="button" className="row" disabled={!me} onClick={() => setNaming(true)} aria-label="부르는 이름 바꾸기">
             <Avatar mine name={me?.name ?? user?.name ?? '나'} />
@@ -153,7 +153,7 @@ export function SettingsView() {
               </div>
             ))}
         </div>
-        {!together && multi && <p className="group-foot">초대를 보내면 친구·가족·연인 누구든 이 캘린더에 들어와요.</p>}
+        {!together && multi && <p className="group-foot">혼자 써도 돼요. 같이 쓰고 싶을 때 한 사람을 초대하면 같은 캘린더를 함께 봐요.</p>}
 
         <p className="group-label">카테고리</p>
         <div className="group">
@@ -163,7 +163,7 @@ export function SettingsView() {
               <span className="k">{c.name}</span>
               <span className="v">
                 {/* 누구 일정이 카테고리 이름과 같으면('지우' 카테고리 · 지우) 빼고 개수만 */}
-                {[c.kind === 'todo' ? '할 일 목록' : ownerLabel(c.owner, me, partner), !c.notify && '알림 끔', String(countOf(c))]
+                {[c.kind === 'todo' ? '할 일 목록' : alone ? '' : ownerLabel(c.owner, me, partner), !alone && !c.notify && '알림 끔', String(countOf(c))]
                   .filter((x, i) => x && !(i === 0 && x === c.name.trim()))
                   .join(' · ')}
               </span>
@@ -176,7 +176,7 @@ export function SettingsView() {
             <Icon name="plus" size={18} weight={2.2} /> 카테고리 추가
           </button>
         </div>
-        <p className="group-foot">알림을 끈 카테고리는 상대방에게 폰 알림이 가지 않고 알림 탭에도 남지 않아요. 달력에서 가리기는 달력 위 ‘카테고리’에서 각자 해요.</p>
+        <p className="group-foot">{alone ? '달력에서 잠깐 가리기는 달력 위 ‘카테고리’에서 해요.' : '알림을 끈 카테고리는 상대방에게 폰 알림이 가지 않고 알림 탭에도 남지 않아요. 달력에서 가리기는 달력 위 ‘카테고리’에서 각자 해요.'}</p>
 
         <p className="group-label">폰 알림</p>
         <div className="group">
@@ -188,9 +188,14 @@ export function SettingsView() {
           {push ||
             (isIOS() && !isStandalone() && !isDemo
               ? '아이폰은 먼저 공유 버튼 > 홈 화면에 추가를 해 주세요.'
-              : `${partnerCall(partner?.name)}이 무언가 하면 아래에서 고른 것만 알려 줘요.`)}
+              : alone
+                ? 'AI 가 미리 챙겨 줄 때와 기념일에 알려 줘요.'
+                : `${partnerCall(partner?.name)}이 무언가 하면 아래에서 고른 것만 알려 줘요.`)}
         </p>
 
+        {/* 혼자일 때는 상대가 한 일을 알릴 일이 없어 고를 것도 없다(AI·기념일 알림은 기본으로 켜져 있다) */}
+        {!alone && (
+          <>
         <p className="group-label">알림 받기</p>
         <div className="group">
           {NOTIFY_ITEMS.map((x) => (
@@ -204,6 +209,8 @@ export function SettingsView() {
           ))}
         </div>
         <p className="group-foot">끈 것은 폰 알림이 오지 않고 알림 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.</p>
+          </>
+        )}
 
         <p className="group-label">AI</p>
         <div className="group">

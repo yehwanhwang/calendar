@@ -304,7 +304,7 @@ describe('둘의 쉬는 날 서버 함수', () => {
     const s = setup(ai);
     const { a, b } = await couple(s);
     const cats = (await s.call('sync', a)).data.changes.categories;
-    const both = cats.find((c) => c.owner === 'both');
+    const both = cats.find((c) => c.owner === 'both' && c.kind === 'event');
     const mine = cats.find((c) => c.owner === 'a');
     for (let w = 0; w < 6; w++) {
       const mon = addD('2026-12-07', -7 * w);

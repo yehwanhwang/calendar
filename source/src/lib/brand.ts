@@ -1,7 +1,7 @@
 // 서비스 이름과 소개 문구를 한 곳에 둔다. 이름을 바꾸면 여기와 앱(native-app/app/build.gradle.kts 의 brandName)만 고친다.
 // index.html 제목, manifest, 알림(sw.js) 기본 제목은 vite.config.ts 가 빌드할 때 BRAND_NAME 으로 채운다.
 export const BRAND_NAME = '캘린더';
-export const BRAND_TAGLINE = '연인·친구·가족과 둘이 함께 쓰는 일정, 대화, 사진 일기';
+export const BRAND_TAGLINE = '일정·할 일·메모·사진 일기를 한 곳에. 원하면 한 사람과 같이 써요.';
 
 export const WEB_URL = 'https://calendar.vizney.com/';
 export const PRIVACY_URL = 'https://calendar.vizney.com/privacy/';

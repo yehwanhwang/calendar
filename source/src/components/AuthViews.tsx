@@ -7,9 +7,9 @@ import { APP_DOWNLOAD_URL, BRAND_NAME, BRAND_TAGLINE, INVITE_LENGTH, LEGAL_PAGES
 import { givenName } from '../lib/names';
 
 const FEATURES: Array<{ icon: IconName; title: string; sub: string }> = [
-  { icon: 'calendar', title: '같이 보는 달력', sub: '두 사람의 일정이 한 달력에 모여요. 바뀌면 바로 알려 줘요.' },
-  { icon: 'compose', title: '일정마다 대화', sub: '약속마다 댓글로 이야기하고 준비물을 함께 챙겨요.' },
-  { icon: 'album', title: '사진 일기', sub: '함께한 날을 사진과 글로 남겨요.' },
+  { icon: 'calendar', title: '한눈에 보는 달력', sub: '일정과 할 일, 출근일을 한 달력에 모아요.' },
+  { icon: 'robot', title: '미리 챙겨 주는 AI', sub: '다가오는 일정의 날씨와 준비물을 알아서 알려 줘요.' },
+  { icon: 'album', title: '사진 일기', sub: '하루를 사진과 글로 남겨요.' },
 ];
 
 /** 처음 화면: 무엇을 하는 서비스인지 세 줄로 보여 주고 카카오로 시작한다 */
@@ -110,7 +110,7 @@ export function JoinView() {
   const nameInput = (
     <>
       <input className="name-input" placeholder="내 이름" aria-label="내 이름" maxLength={20} value={name} onChange={(e) => setName(e.target.value)} />
-      <p className="fine left">함께 쓰는 사람에게 이 이름으로 보여요.</p>
+      <p className="fine left">달력과 알림에 이 이름으로 보여요. 나중에 바꿀 수 있어요.</p>
     </>
   );
 
@@ -167,7 +167,7 @@ export function JoinView() {
         {step === 'choose' ? (
           <>
             <h1>어떻게 시작할까요?</h1>
-            <p className="hint">캘린더 하나를 두 사람이 함께 써요. 한 사람이 만들고, 다른 사람은 초대 코드로 들어와요.</p>
+            <p className="hint">처음이면 새 캘린더를 만들어 바로 써요. 누가 초대해 줬다면 받은 코드로 들어가요.</p>
             {nameInput}
             <button
               type="button"
@@ -176,17 +176,17 @@ export function JoinView() {
               onClick={() =>
                 void act(
                   () => repo.createCouple(name.trim()),
-                  // 초대 코드를 모르는 예전 서버에서는 바로 달력으로
-                  () => go(repo.coupleInfo().multi ? '/invite' : '/', true),
+                  // 혼자 바로 쓴다. 함께 쓸 사람은 원할 때 설정 → 함께 쓸 사람 초대하기
+                  () => go('/', true),
                 )
               }
             >
               <b>새 캘린더 만들기</b>
-              <small>내가 먼저 만들고 초대 코드를 보내요.</small>
+              <small>혼자 바로 시작해요. 같이 쓸 사람은 나중에 초대해도 돼요.</small>
             </button>
             <button type="button" className="choice" disabled={busy} onClick={() => setStep('join')}>
               <b>초대 코드로 들어가기</b>
-              <small>초대한 사람에게 받은 코드 {INVITE_LENGTH}자리를 넣어요.</small>
+              <small>초대받았다면 받은 코드 {INVITE_LENGTH}자리를 넣어요.</small>
             </button>
           </>
         ) : (

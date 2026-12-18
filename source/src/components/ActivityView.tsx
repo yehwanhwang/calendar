@@ -94,7 +94,7 @@ export function ActivityView() {
         <p className="empty">
           {partner
             ? `아직 알림이 없어요. ${partner.name}님이 일정을 추가하거나 댓글을 남기면 여기에 최신순으로 쌓여요.`
-            : '아직 알림이 없어요. 함께 쓸 사람이 들어와 일정을 바꾸거나 댓글을 달면 여기에 쌓여요.'}
+            : '아직 알림이 없어요. 한 사람을 초대해 같이 쓰면, 그 사람이 바꾼 일정과 댓글이 여기에 쌓여요.'}
           {!partner && !isDemo && repo.coupleInfo().multi && (
             <>
               <br />

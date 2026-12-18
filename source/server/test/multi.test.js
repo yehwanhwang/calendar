@@ -79,6 +79,14 @@ describe('여러 커플 서버', () => {
     expect(Date.parse(made.couple.inviteExpiresAt) - Date.parse('2026-12-12T00:00:00Z')).toBe(7 * DAY);
     expect((await s.call('createCouple', a)).error).toBe('already_in_couple');
 
+    // 혼자 바로 쓰게: 처음에는 내 이름 카테고리와 할 일만, '함께'는 두 번째 사람이 들어올 때
+    expect((await s.call('sync', a)).data.changes.categories.map((c) => [c.name, c.owner, c.kind]).sort()).toEqual(
+      [
+        ['사용자1', 'a', 'event'],
+        ['할 일', 'both', 'todo'],
+      ].sort(),
+    );
+
     const b = await s.login(2);
     const joined = (await s.call('joinCouple', b, { code: made.couple.inviteCode.toLowerCase(), name: '지수' })).data;
     expect(joined.member).toMatchObject({ userId: 'k1002', role: 'b', name: '지수' });

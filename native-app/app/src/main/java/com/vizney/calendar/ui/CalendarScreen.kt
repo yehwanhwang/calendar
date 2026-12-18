@@ -885,7 +885,8 @@ private fun CategoryFilter(s: Snapshot) {
     val p = LocalPalette.current
     Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
         Text("내 달력에 보일 카테고리", style = T.sans(17.sp, FontWeight.Bold))
-        Text("가려도 ${s.partnerCall} 달력에는 그대로 보여요.", style = T.small, color = p.muted)
+        val alone = rememberAlone(s)
+        Text(if (alone) "끈 카테고리는 달력에서 가려져요." else "가려도 ${s.partnerCall} 달력에는 그대로 보여요.", style = T.small, color = p.muted)
         Spacer(Modifier.height(12.dp))
         for (c in s.sortedCategories.filter { !it.isTodo }) {
             val on = c.id !in s.hidden
@@ -903,7 +904,8 @@ private fun CategoryFilter(s: Snapshot) {
                 )
             }
         }
-        // 할 일: 기본은 내 것만. 상대 할 일도 볼지 여기서 고른다.
+        // 할 일: 기본은 내 것만. 상대 할 일도 볼지 여기서 고른다(혼자일 때는 없음).
+        if (!alone) {
         Spacer(Modifier.height(10.dp))
         Divider()
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -921,6 +923,7 @@ private fun CategoryFilter(s: Snapshot) {
                 },
                 colors = SwitchDefaults.colors(checkedTrackColor = p.ink, checkedThumbColor = p.onInk, uncheckedTrackColor = p.soft, uncheckedBorderColor = p.faint, uncheckedThumbColor = p.faint),
             )
+        }
         }
     }
 }

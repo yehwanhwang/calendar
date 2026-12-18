@@ -117,7 +117,7 @@ fun DiaryScreen() {
             Column(Modifier.fillMaxWidth().padding(vertical = 80.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("아직 일기가 없어요", style = T.sans(17.sp, FontWeight.Bold))
                 Spacer(Modifier.height(6.dp))
-                Text("오늘 함께한 사진 한 장부터 남겨 보세요.", style = T.body, color = p.muted)
+                Text("오늘 사진 한 장부터 남겨 보세요.", style = T.body, color = p.muted)
                 Spacer(Modifier.height(20.dp))
                 Pill("첫 일기 쓰기", filled = true) { Nav.push(Screen.DiaryWrite()) }
             }
