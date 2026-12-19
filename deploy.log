@@ -1,0 +1,44 @@
+result=success run=94 sha=c50dd931fdbe50749e8ad38b6bba1a2cbd57d94d mode=deploy
+주소: https://calendar-api.yehwan-hwang.workers.dev
+----- 오류로 보이는 줄
+----- 끝부분
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90m/home/runner/work/calendar/calendar/source[39m
+
+ [32m✓[39m server/test/prep.test.js [2m([22m[2m12 tests[22m[2m)[22m[90m 129[2mms[22m[39m
+ [32m✓[39m server/test/multi.test.js [2m([22m[2m18 tests[22m[2m)[22m[90m 134[2mms[22m[39m
+ [32m✓[39m server/test/freetime.test.js [2m([22m[2m19 tests[22m[2m)[22m[90m 133[2mms[22m[39m
+ [32m✓[39m server/test/anniversary.test.js [2m([22m[2m14 tests[22m[2m)[22m[90m 149[2mms[22m[39m
+ [32m✓[39m server/test/ai-keys.test.js [2m([22m[2m13 tests[22m[2m)[22m[90m 63[2mms[22m[39m
+ [32m✓[39m server/test/server.test.js [2m([22m[2m14 tests[22m[2m)[22m[33m 792[2mms[22m[39m
+ [32m✓[39m server/test/ai.test.js [2m([22m[2m10 tests[22m[2m)[22m[90m 18[2mms[22m[39m
+ [32m✓[39m server/test/migrate.test.js [2m([22m[2m2 tests[22m[2m)[22m[90m 126[2mms[22m[39m
+ [32m✓[39m server/test/ai-service.test.js [2m([22m[2m2 tests[22m[2m)[22m[90m 20[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m9 passed[39m[22m[90m (9)[39m
+[2m      Tests [22m [1m[32m104 passed[39m[22m[90m (104)[39m
+[2m   Start at [22m 03:17:33
+[2m   Duration [22m 3.01s[2m (transform 450ms, setup 0ms, collect 4.00s, tests 1.56s, environment 2ms, prepare 803ms)[22m
+
+Listing buckets...
+name:           calendar-photos
+creation_date:  2026-12-12T05:49:10.136Z
+사진 버킷 있음
+Total Upload: 1662.85 KiB / gzip: 313.90 KiB
+Worker Startup Time: 65 ms
+Your Worker has access to the following bindings:
+Binding                                                      Resource                  
+env.DIRECTORY (Directory)                                    Durable Object            
+env.COUPLE (Couple)                                          Durable Object            
+env.PHOTOS (calendar-photos)                                 R2 Bucket                 
+env.KAKAO_REST_KEY ("3dca290e0e34042661571dc38722abde")      Environment Variable      
+env.KAKAO_APP_ID ("1683142")                                 Environment Variable      
+env.SITE_URL ("https://calendar.vizney.com/")                Environment Variable      
+
+Uploaded calendar-api (3.90 sec)
+Deployed calendar-api triggers (0.61 sec)
+  https://calendar-api.yehwan-hwang.workers.dev
+  schedule: 0 18 * * *
+  schedule: 0 11 * * 4
+  schedule: 0 0 * * *
+Current Version ID: 1965d1c1-86ae-4760-9360-96607eadc722
