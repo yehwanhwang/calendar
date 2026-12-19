@@ -1,7 +1,7 @@
 // 사람마다 AI 키(Claude 또는 ChatGPT): 키 고르기, ChatGPT 요청 모양, 동기화에 안 나감, 짝 해제 때 지움
 import { describe, expect, it } from 'vitest';
 import { memoryService } from '../memory-service.js';
-import { aiJson, aiText, providerOfKey, strictOk, stripLinks, withSharedKey } from '../ai.js';
+import { AI_GUIDE_MAX, aiGuideFor, aiJson, aiText, providerOfKey, strictOk, stripLinks, withGuide, withSharedKey } from '../ai.js';
 
 const SITE = 'https://calendar.example/';
 const CLAUDE_KEY = `sk-ant-api03-${'a'.repeat(40)}`;
@@ -240,6 +240,63 @@ describe('사람마다 AI 키', () => {
     expect(JSON.stringify(store.rows('aikeys'))).toContain(GPT_KEY);
     expect((await s.call('leaveCouple', a, {})).ok).toBe(true);
     expect(JSON.stringify(store.rows('aikeys'))).not.toContain(GPT_KEY);
+  });
+});
+
+describe('내 AI 지침', () => {
+  it('지침은 내 요청의 시스템 프롬프트 끝에 붙고, 짝 요청·동기화에는 없다', async () => {
+    const s = setup({ ANTHROPIC_API_KEY: 'sk-ant-shared' });
+    const { a, b } = await couple(s);
+    const guide = '반말로 짧게 답해 줘. 나는 등산을 좋아해.';
+    expect((await s.call('setAiGuide', a, { guide: 'x'.repeat(AI_GUIDE_MAX + 1) })).error).toBe('bad_input:guide');
+    const st = (await s.call('setAiGuide', a, { guide: `  ${guide}  ` })).data;
+    expect(st).toMatchObject({ guide, key: null });
+
+    await s.call('parseEventDraft', a, { text: '15일 2시 치과' });
+    const sysA = JSON.stringify(s.calls.at(-1).body.system);
+    expect(sysA).toContain(guide);
+    expect(sysA.indexOf('사용자가 적어 둔 지침')).toBeGreaterThan(100); // 기능 안내문 뒤에
+
+    await s.call('parseEventDraft', b, { text: '15일 2시 치과' });
+    expect(JSON.stringify(s.calls.at(-1).body.system)).not.toContain(guide);
+    expect((await s.call('aiStatus', b)).data.guide).toBe('');
+    const all = JSON.stringify([(await s.call('sync', b)).data, (await s.call('exportData', b)).data]);
+    expect(all).not.toContain(guide);
+
+    // 키를 넣고 지워도 지침은 남고, 지침을 지우면 줄도 없어진다
+    await s.call('setAiKey', a, { key: GPT_KEY });
+    await s.call('setAiKey', a, { key: '' });
+    expect((await s.call('aiStatus', a)).data.guide).toBe(guide);
+    expect((await s.call('setAiGuide', a, { guide: '' })).data.guide).toBe('');
+    const [{ store }] = [...s.couples.values()];
+    expect(store.rows('aikeys').filter((r) => !r.deleted && r.data).length).toBe(0);
+  });
+
+  it('함께 받는 말(cron)에는 AI 를 켠 사람들 지침을 A·B 로 모은다', () => {
+    const rows = { aikeys: { u1: { guide: '반말로' }, u2: { guide: '짧게' } } };
+    const ms = [
+      { userId: 'u1', prefs: { aiConsent: 'x' } },
+      { userId: 'u2', prefs: { aiConsent: 'x' } },
+    ];
+    const ctx = { live: () => ms.map((data) => ({ data })), data: (t, id) => rows[t]?.[id] ?? null };
+    expect(aiGuideFor(ctx, ms[0])).toBe('반말로');
+    const both = aiGuideFor(ctx);
+    expect(both).toContain('[A 의 지침]\n반말로');
+    expect(both).toContain('[B 의 지침]\n짧게');
+    ms[1].prefs = {}; // AI 를 끈 사람 지침은 빼고
+    expect(aiGuideFor(ctx)).toContain('[A 의 지침]');
+    expect(aiGuideFor(ctx)).not.toContain('짧게');
+    ms.pop(); // 혼자면 이름표 없이
+    expect(aiGuideFor(ctx)).toBe('반말로');
+  });
+
+  it('withGuide: 지침이 없으면 그대로, 있으면 형식이 먼저라는 말과 함께 끝에', () => {
+    expect(withGuide('안내', '')).toBe('안내');
+    expect(withGuide('안내', '  ')).toBe('안내');
+    const t = withGuide('안내', '존댓말');
+    expect(t.startsWith('안내')).toBe(true);
+    expect(t).toContain('<지침>\n존댓말\n</지침>');
+    expect(t).toContain('위가 먼저');
   });
 });
 

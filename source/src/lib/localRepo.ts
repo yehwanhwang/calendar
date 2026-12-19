@@ -641,10 +641,11 @@ export const localRepo: Repo = {
       changed('members');
       return { name: bot.name, avatar: bot.avatar } as T;
     }
-    if (fn === 'aiStatus' || fn === 'setAiKey') {
-      // 미리보기: 키는 이 기기에만 끝 네 글자 흉내로 둔다(서버로 보내지 않는다)
+    if (fn === 'aiStatus' || fn === 'setAiKey' || fn === 'setAiGuide') {
+      // 미리보기: 키는 이 기기에만 끝 네 글자 흉내로 둔다(서버로 보내지 않는다). 지침도 이 기기에만
       const k = 'couple-calendar-demo-aikey';
-      const cur = JSON.parse(localStorage.getItem(k) ?? '{}') as { provider?: string; hint?: string };
+      const cur = JSON.parse(localStorage.getItem(k) ?? '{}') as { provider?: string; hint?: string; guide?: string };
+      if (fn === 'setAiGuide') cur.guide = String(p.guide ?? '').trim().slice(0, 1000);
       if (fn === 'setAiKey') {
         const key = String(p.key ?? '').trim();
         if (key && !/^sk-[A-Za-z0-9_-]{20,}$/.test(key)) throw new Error('Claude 키(sk-ant-…)나 ChatGPT 키(sk-…)를 그대로 붙여 넣어 주세요.');
@@ -652,7 +653,7 @@ export const localRepo: Repo = {
         else (delete cur.provider, delete cur.hint);
       }
       localStorage.setItem(k, JSON.stringify(cur));
-      return { ready: true, consent: true, key: cur.provider ? { provider: cur.provider, hint: cur.hint } : null, shared: true } as T;
+      return { ready: true, consent: true, key: cur.provider ? { provider: cur.provider, hint: cur.hint } : null, shared: true, guide: cur.guide ?? '' } as T;
     }
     if (fn === 'addPrepItems') {
       const data = load();

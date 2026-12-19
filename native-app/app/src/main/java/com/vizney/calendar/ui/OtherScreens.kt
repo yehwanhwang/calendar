@@ -560,15 +560,19 @@ fun SettingsScreen() {
         BotDialog(
             bot,
             alone,
+            guide = aiStatus?.guide,
             onDismiss = { botEditing = false },
             onPhoto = { botEditing = false; choosePhoto(forBot = true) },
             onReset = {
                 botEditing = false
                 scope.launch { try { setBotProfile(avatar = null, resetAvatar = true) } catch (e: Exception) { Repo.emitError(e.message ?: "다시 해 주세요.") } }
             },
-        ) { name ->
+        ) { name, guide ->
             botEditing = false
             if (name != bot.name) scope.launch { try { setBotProfile(name = name) } catch (e: Exception) { Repo.emitError(e.message ?: "다시 해 주세요.") } }
+            if (guide != null && guide != (aiStatus?.guide ?: "")) scope.launch {
+                try { aiStatus = saveAiGuide(guide) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Repo.emitError(e.message ?: "다시 해 주세요.") }
+            }
         }
     }
     if (keyOpen) AiKeyDialog(aiStatus ?: AiStatus(), onDismiss = { keyOpen = false }) { aiStatus = it }
@@ -763,17 +767,23 @@ private suspend fun setBotProfile(name: String? = null, avatar: com.vizney.calen
     Repo.pull()
 }
 
-/** 대화 속 AI: 프사(바꾸기·기본 로봇으로)와 이름 */
+/**
+ * 대화 속 AI: 프사(바꾸기·기본 로봇으로)와 이름(둘에게 같게), 내 지침(나만, 서버 setAiGuide).
+ * 지침은 손댔을 때만 저장한다(아직 못 불러온 사이에 빈 값으로 지우지 않게). onSave(이름, 지침|null)
+ */
 @Composable
-private fun BotDialog(bot: com.vizney.calendar.domain.BotProfile, alone: Boolean, onDismiss: () -> Unit, onPhoto: () -> Unit, onReset: () -> Unit, onSave: (String) -> Unit) {
+private fun BotDialog(bot: com.vizney.calendar.domain.BotProfile, alone: Boolean, guide: String?, onDismiss: () -> Unit, onPhoto: () -> Unit, onReset: () -> Unit, onSave: (String, String?) -> Unit) {
     val p = LocalPalette.current
     var text by remember { mutableStateOf(bot.name) }
+    var guideText by remember { mutableStateOf(guide ?: "") }
+    var guideTouched by remember { mutableStateOf(false) }
+    LaunchedEffect(guide) { if (!guideTouched && guide != null) guideText = guide }
     val max = com.vizney.calendar.domain.BotProfile.NAME_MAX
     AlertDialog(
         onDismissRequest = onDismiss, containerColor = p.bg,
         title = { Text("대화 속 AI", style = T.sans(18.sp, FontWeight.Bold)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Box(Modifier.clip(CircleShape).clickable(onClickLabel = "AI 프사 바꾸기", onClick = onPhoto)) { BotAvatar(bot.avatar?.t, 56.dp) }
                     Column {
@@ -788,9 +798,17 @@ private fun BotDialog(bot: com.vizney.calendar.domain.BotProfile, alone: Boolean
                     modifier = Modifier.fillMaxWidth().border(1.dp, p.line, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
                 )
                 Text(if (alone) "일정 대화와 알림에서 이 이름·프사로 보여요." else "일정 대화와 알림에서 이 이름·프사로 보여요. 둘 중 누가 바꿔도 둘에게 같게 보여요.", style = T.small, color = p.muted)
+                Text("내 지침", style = T.sans(15.sp, FontWeight.Bold), color = p.ink, modifier = Modifier.padding(top = 6.dp))
+                BasicTextField(
+                    guideText, { guideText = it.take(AI_GUIDE_MAX); guideTouched = true },
+                    textStyle = T.sans(16.sp).copy(color = p.ink), cursorBrush = SolidColor(p.ink), minLines = 3, maxLines = 8,
+                    decorationBox = { inner -> Box { if (guideText.isEmpty()) Text("AI 가 따랐으면 하는 것\n예) 짧게 반말로. 산·캠핑을 좋아해요.", style = T.sans(16.sp), color = p.faint); inner() } },
+                    modifier = Modifier.fillMaxWidth().border(1.dp, p.line, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                )
+                Text(if (alone) "AI 가 답할 때 이 지침을 따라요. 말투나 좋아하는 것을 적어 두세요." else "AI 가 답할 때 이 지침을 따라요. 말투나 좋아하는 것을 적어 두세요. 상대방에게는 보이지 않아요.", style = T.small, color = p.muted)
             }
         },
-        confirmButton = { TextButton({ onSave(text.trim()) }) { Text("완료", style = T.label, color = p.ink) } },
+        confirmButton = { TextButton({ onSave(text.trim(), if (guideTouched) guideText.trim() else null) }) { Text("완료", style = T.label, color = p.ink) } },
         dismissButton = { TextButton(onDismiss) { Text("취소", style = T.label, color = p.muted) } },
     )
 }
