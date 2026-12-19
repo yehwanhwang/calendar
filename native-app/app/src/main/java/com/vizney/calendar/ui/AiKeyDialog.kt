@@ -54,6 +54,8 @@ data class AiStatus(
     val provider: String? = null,
     val hint: String = "",
     val shared: Boolean = false,
+    /** 내 AI 지침(나만 보인다, 서버 setAiGuide) */
+    val guide: String = "",
 ) {
     val label: String get() = provider?.let { "${providerName(it)} $hint" } ?: "없음"
 
@@ -69,10 +71,17 @@ data class AiStatus(
                 provider = key?.get("provider")?.jsonPrimitive?.contentOrNull,
                 hint = str(key?.get("hint")) ?: "",
                 shared = bool(o["shared"]),
+                guide = str(o["guide"]) ?: "",
             )
         }
     }
 }
+
+/** 내 AI 지침 최대 글자 수(서버 AI_GUIDE_MAX 와 같게) */
+const val AI_GUIDE_MAX = 1000
+
+/** 내 AI 지침 저장(빈 글이면 지운다) */
+suspend fun saveAiGuide(guide: String): AiStatus = AiStatus.of(Repo.callFn("setAiGuide", buildJsonObject { put("guide", guide.trim()) }))
 
 fun providerName(p: String) = if (p == "openai") "ChatGPT" else "Claude"
 

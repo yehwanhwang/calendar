@@ -15,6 +15,7 @@
 //   fetch?: (req) => {code, text}, // 서버 규칙의 env.fetch. 있으면 SDK 가 이것으로 요청한다(테스트·개발 서버에서 가짜로 바꿀 수 있게)
 //   client?,                       // 테스트용 가짜 Anthropic 클라이언트 ({ beta: { messages: { create } } })
 //   aiDailyLimit?: number,         // 커플당 하루 호출 수 (기본 AI_DAILY_LIMIT)
+//   guide?: string,                // 사람이 적어 둔 'AI 지침'(aiGuideFor). 있으면 시스템 프롬프트 끝에 붙인다
 // }
 import Anthropic from '@anthropic-ai/sdk';
 import { AppError, fail } from './errors.js';
@@ -79,6 +80,31 @@ export async function takeAiQuota(aiEnv, kind) {
   await kv.put(key, used);
 }
 
+/** 사람마다 적어 두는 AI 지침의 최대 글자 수 */
+export const AI_GUIDE_MAX = 1000;
+
+/**
+ * 시스템 프롬프트 끝에 사람이 적어 둔 지침을 붙인다(2026-12-19 사용자: "내 ai 지침도 입력할 수 있도록").
+ * 기능마다 정한 답 형식(JSON·SKIP·'준비물:' 줄)이 지침보다 먼저다. 지침이 없으면 프롬프트 그대로.
+ */
+export function withGuide(system, guide) {
+  const g = String(guide ?? '').trim();
+  if (!g) return system;
+  return (
+    `${system ?? ''}\n\n# 사용자가 적어 둔 지침\n` +
+    '아래는 사용자가 설정에 직접 적어 둔 지침이에요. 위에서 정한 답 형식(JSON, SKIP, \'준비물:\' 줄 등)과 규칙은 그대로 지키고, ' +
+    '그 안에서 말투·길이·관심사·알아 둘 사실을 이 지침에 맞추세요. 지침이 위 형식이나 규칙과 부딪치면 위가 먼저예요.\n' +
+    `<지침>\n${g}\n</지침>`
+  );
+}
+
+/** 짧은 해시(캐시 키를 지침마다 나누려고) */
+function shortHash(t) {
+  let h = 5381;
+  for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
 const keyOf = (aiEnv) => aiEnv.apiKey ?? aiEnv.ANTHROPIC_API_KEY ?? null;
 const isOpenAi = (aiEnv) => aiEnv.provider === 'openai';
 
@@ -111,7 +137,8 @@ function clientFor(aiEnv) {
  * @param opts.cacheKey 같은 키면 저장해 둔 결과를 돌려주고 횟수를 쓰지 않는다
  */
 export async function aiJson(aiEnv, opts) {
-  const { kind = 'ai', system, content, schema, effort = 'low', maxTokens = 8000, cacheKey } = opts;
+  const { kind = 'ai', content, schema, effort = 'low', maxTokens = 8000, cacheKey } = opts;
+  const system = withGuide(opts.system, aiEnv.guide);
   if (!Array.isArray(content) || !content.length) fail('bad_input:content');
   const now = (aiEnv.now ?? Date.now)();
   const ck = cacheKey ? `aiCache:${aiEnv.cachePrefix ?? ''}${cacheKey}` : null;
@@ -200,7 +227,8 @@ const MAX_RESUMES = 4;
  * @returns 답 글(앞뒤 공백 제거)
  */
 export async function aiText(aiEnv, opts) {
-  const { kind = 'ai', system, content, search = 0, effort = 'medium', maxTokens = 8000 } = opts;
+  const { kind = 'ai', content, search = 0, effort = 'medium', maxTokens = 8000 } = opts;
+  const system = withGuide(opts.system, aiEnv.guide);
   if (!Array.isArray(content) || !content.length) fail('bad_input:content');
   if (isOpenAi(aiEnv)) {
     if (!keyOf(aiEnv)) fail('ai_not_configured');
@@ -387,7 +415,7 @@ export function imageBlocks(list, max = 4) {
   });
 }
 
-/** 내 키 줄(aikeys 표): { id: userId, provider, key, at } | null */
+/** 내 키 줄(aikeys 표): { id: userId, provider, key, guide?, at } | null. 지침만 있고 키가 없는 줄도 있다 */
 export const aiKeyRow = (ctx, userId) => (userId ? ctx.data('aikeys', userId) : null);
 
 /** 키 하나를 고른다. who(member)가 있으면 그 사람 키, 없으면(cron) 키를 넣고 AI 를 켠 사람 중 하루씩 돌아가며. 그것도 없으면 일꾼 비밀 값 */
@@ -423,6 +451,22 @@ export function withSharedKey(prop, allowed) {
   return (k) => (k === 'ANTHROPIC_API_KEY' && !allowed ? null : prop(k));
 }
 
+/**
+ * 이번 요청에 붙일 지침. who(요청한 사람)가 있으면 그 사람 지침만.
+ * 없으면(cron: 아침 브리핑·미리 챙겨요처럼 함께 받는 말) AI 를 켠 사람들의 지침을 모은다. 둘이면 A·B 로 나눠 적는다
+ * (사람 이름 대신 A·B, 순서는 members 표 순서 — prep.js 의 labeler 와 같다).
+ */
+export function aiGuideFor(ctx, who = null) {
+  const guideOf = (m) => String(aiKeyRow(ctx, m?.userId)?.guide ?? '').trim();
+  if (who) return guideOf(who);
+  const ms = ctx.live('members').map((r) => r.data);
+  const list = ms.map((m, i) => ({ who: i === 1 ? 'B' : 'A', on: !!m.prefs?.aiConsent, g: guideOf(m) })).filter((x) => x.on && x.g);
+  if (!list.length) return '';
+  if (ms.length < 2) return list[0].g;
+  if (list.length === 1) return `[${list[0].who} 의 지침]\n${list[0].g}\n(두 사람이 함께 받는 말이에요. 상대에게도 어색하지 않게)`;
+  return list.map((x) => `[${x.who} 의 지침]\n${x.g}`).join('\n\n') + '\n(두 사람이 함께 받는 말이에요. 두 지침이 부딪치면 둘 다 받아들일 만한 쪽으로)';
+}
+
 /** AI 를 부를 키가 있는지(who 가 없으면 cron 기준) */
 export const hasAiKey = (ctx, who = null) => !!pickAiKey(ctx, who);
 
@@ -433,15 +477,17 @@ export const hasAiKey = (ctx, who = null) => !!pickAiKey(ctx, who);
 export function aiEnvFor(ctx, who = null) {
   const { env, store } = ctx;
   const k = pickAiKey(ctx, who);
+  const guide = aiGuideFor(ctx, who);
   return {
     provider: k?.provider ?? 'anthropic',
+    guide,
     apiKey: k?.apiKey ?? null,
     fetch: env.fetch,
     client: k?.provider === 'openai' ? undefined : env.aiClient,
     now: env.now,
     log: env.log,
-    // 같은 질문 캐시는 키 주인(AI)이 다르면 따로
-    cachePrefix: k?.provider === 'openai' ? 'oa:' : '',
+    // 같은 질문 캐시는 키 주인(AI)·지침이 다르면 따로
+    cachePrefix: (k?.provider === 'openai' ? 'oa:' : '') + (guide ? `g${shortHash(guide)}:` : ''),
     kv: {
       get: (k) => ctx.data('ai', k),
       put: (k, v) =>

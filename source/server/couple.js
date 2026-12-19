@@ -23,7 +23,7 @@ export const ROLES = ['a', 'b'];
 const WHO = ['both', ...ROLES];
 const EMOJI = ['❤️', '👍', '😂', '😮', '😢'];
 /** trash: 지운 일정·메모·일기를 30일 모아 두는 곳(동기화하지 않는다, features/trash.js)
- *  aikeys(사람마다 AI 키·나에 대해, features/ai.js)·ai(하루 횟수) 등 기능 표도 SYNCED·export 에 넣지 않는다 */
+ *  aikeys(사람마다 AI 키·AI 지침, features/ai.js)·ai(하루 횟수) 등 기능 표도 SYNCED·export 에 넣지 않는다 */
 export const TABLES = ['members', 'categories', 'events', 'comments', 'memos', 'activity', 'pushsubs', 'diary', 'trash'];
 const SYNCED = ['members', 'categories', 'events', 'comments', 'memos', 'activity', 'diary'];
 /** 사진 한 장(base64 JPEG) 최대 크기: 긴 변 2560px 사진이 넉넉히 들어간다 */

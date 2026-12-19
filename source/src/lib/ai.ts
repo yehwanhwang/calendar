@@ -27,7 +27,11 @@ export interface AiStatus {
   key?: { provider: AiProvider; hint: string } | null;
   /** 키를 안 넣은 사람도 쓰는 공용 키가 서버에 있는지 */
   shared?: boolean;
+  /** 내 AI 지침(나만 보인다, 서버 setAiGuide) */
+  guide?: string;
 }
+/** 내 AI 지침 최대 글자 수(server/ai.js AI_GUIDE_MAX 와 같게) */
+export const AI_GUIDE_MAX = 1000;
 export const AI_PROVIDER_NAME: Record<AiProvider, string> = { anthropic: 'Claude', openai: 'ChatGPT' };
 /** 키 모양으로 어느 AI 인지(서버 providerOfKey 와 같게) */
 export function providerOfKey(key: string): AiProvider | null {

@@ -9,7 +9,7 @@ import { APK_URL, appInfo, isNativeApp } from '../lib/native';
 import { isAndroid } from '../lib/device';
 import { Avatar, BackButton, Dot, Icon, Nav, Segmented, Sheet, Switch, TintButton } from './ui';
 import { NOTIFY_ITEMS, NOTIFY_ITEMS_SOLO, wantsNotify } from '../lib/notify';
-import { AI_CONSENT_TEXT, type AiStatus } from '../lib/ai';
+import { AI_CONSENT_TEXT, AI_GUIDE_MAX, type AiStatus } from '../lib/ai';
 import { AiKeySheet, aiKeyLabel } from './AiKeySheet';
 import { BOT_NAME_MAX, botProfile } from '../lib/bot';
 import { preparePhoto } from '../lib/photos';
@@ -356,7 +356,7 @@ export function SettingsView() {
       </div>
       {editing && <CategoryEditorSheet category={editing} onClose={() => setEditing(null)} />}
       {naming && me && <NameSheet current={me.name} onClose={() => setNaming(false)} />}
-      {botEditing && <BotSheet onClose={() => setBotEditing(false)} />}
+      {botEditing && <BotSheet status={aiStatus} onSaved={setAiStatus} onClose={() => setBotEditing(false)} />}
       {trashOpen && <TrashSheet onClose={() => setTrashOpen(false)} />}
       {keyOpen && <AiKeySheet status={aiStatus} onClose={() => setKeyOpen(false)} onSaved={setAiStatus} />}
     </div>
@@ -406,12 +406,21 @@ function NameSheet({ current, onClose }: { current: string; onClose: () => void 
 }
 
 
-/** 대화 속 AI 의 이름·프사 바꾸기(둘에게 같게 보인다, 서버 setBotProfile) */
-function BotSheet({ onClose }: { onClose: () => void }) {
+/**
+ * 대화 속 AI 의 이름·프사 바꾸기(둘에게 같게 보인다, 서버 setBotProfile)와 내 지침(나만, 서버 setAiGuide).
+ * 지침은 AI 가 답할 때 시스템 프롬프트 끝에 붙는다(server/ai.js withGuide).
+ */
+function BotSheet({ status, onSaved, onClose }: { status: AiStatus | null; onSaved: (st: AiStatus) => void; onClose: () => void }) {
   const { repo, reload, showToast, me, partner, alone } = useStore();
   const cur = botProfile([me, partner].filter((m): m is NonNullable<typeof m> => !!m));
   const [name, setName] = useState(cur.name);
   const [avatar, setAvatar] = useState(cur.avatar);
+  const [guide, setGuide] = useState(status?.guide ?? '');
+  const [guideTouched, setGuideTouched] = useState(false);
+  // 상태를 늦게 받아 오면 손대기 전 칸만 채운다
+  useEffect(() => {
+    if (!guideTouched && status) setGuide(status.guide ?? '');
+  }, [status, guideTouched]);
   const [busy, setBusy] = useState(false);
   const pick = async (file: File | undefined) => {
     if (!file) return;
@@ -429,8 +438,11 @@ function BotSheet({ onClose }: { onClose: () => void }) {
   const save = async () => {
     setBusy(true);
     try {
-      await repo.ai('setBotProfile', { name: name.trim(), avatar });
-      await reload('members');
+      if (name.trim() !== cur.name || avatar !== cur.avatar) {
+        await repo.ai('setBotProfile', { name: name.trim(), avatar });
+        await reload('members');
+      }
+      if (guideTouched && guide.trim() !== (status?.guide ?? '')) onSaved(await repo.ai<AiStatus>('setAiGuide', { guide: guide.trim() }));
       onClose();
     } catch (e) {
       showToast((e as Error).message);
@@ -467,6 +479,25 @@ function BotSheet({ onClose }: { onClose: () => void }) {
           </label>
         </div>
         <p className="group-foot">일정 대화와 알림에서 이 이름·프사로 보여요.{alone ? '' : ' 둘 중 누가 바꿔도 둘에게 같게 보여요.'}</p>
+      </div>
+      <div className="group-wrap">
+        <p className="group-label">내 지침</p>
+        <div className="group">
+          <div className="row-block">
+            <textarea
+              value={guide}
+              maxLength={AI_GUIDE_MAX}
+              rows={4}
+              placeholder={'AI 가 따랐으면 하는 것\n예) 짧게 반말로. 산·캠핑을 좋아해요.'}
+              aria-label="내 AI 지침"
+              onChange={(e) => {
+                setGuide(e.target.value);
+                setGuideTouched(true);
+              }}
+            />
+          </div>
+        </div>
+        <p className="group-foot">AI 가 답할 때 이 지침을 따라요. 말투나 좋아하는 것을 적어 두세요.{alone ? '' : ' 상대방에게는 보이지 않아요.'}</p>
       </div>
     </Sheet>
   );
