@@ -16,6 +16,7 @@ export const AI_ERRORS: Record<string, string> = {
   'bad_input:images': '사진은 4장까지, 한 장에 5MB 까지 보낼 수 있어요.',
   'bad_input:text': '글이 너무 길어요. 필요한 부분만 붙여 넣어 주세요.',
   'bad_input:empty': '문자를 붙여 넣거나 캡처 사진을 골라 주세요.',
+  guide_changed: '그 뒤로 지침이 바뀌어 되돌리지 못했어요. 설정 → 대화 속 AI 에서 고쳐 주세요.',
 };
 
 /** 내 AI 키(server/features/ai.js). 키 전체는 화면에 오지 않고 끝 네 글자만 */

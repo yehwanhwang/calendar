@@ -1,0 +1,104 @@
+package com.vizney.calendar.domain
+
+import java.time.Instant
+import java.time.ZoneId
+
+/** 알림 탭에서 내가 AI 와 나눈 말(서버 features/ai-chat.js 의 aiChat, 나에게만 보인다) */
+data class AiChatMsg(
+    val id: String,
+    /** "me" | "ai" */
+    val role: String,
+    val body: String,
+    val createdAt: String,
+    /** 이 답에서 내 지침에 담은 것(한 마디), 되돌렸는지 */
+    val guideNote: String? = null,
+    val guideUndone: Boolean = false,
+    /** 화면에서만: 보내는 중 / 보내지 못한 까닭 */
+    val sending: Boolean = false,
+    val failed: String? = null,
+)
+
+/** 알림 탭 줄기 한 칸 */
+sealed class TalkItem(val key: String) {
+    class Day(val label: String, k: String) : TalkItem(k)
+    object New : TalkItem("new")
+    class Ai(val a: Activity) : TalkItem(a.id)
+    class Ann(val a: Activity) : TalkItem(a.id)
+    class News(val list: MutableList<Activity>) : TalkItem("n-" + list.first().id)
+    class Chat(val m: AiChatMsg) : TalkItem("m-" + m.id)
+}
+
+/**
+ * 알림 탭 = AI 와 나누는 대화 공간(2026-12-20). 알림과 내가 AI 와 나눈 말을 시간순(오래된 것 위) 한 줄기로 엮는다.
+ * 내가 한 일은 빼고, AI 말(브리핑·미리 챙겨요·물음 답)은 말풍선, 기념일·상대 소식은 테두리 카드.
+ * 같은 사람이 같은 날 잇달아 한 같은 종류의 일은 카드 한 장으로 묶는다(댓글은 묶지 않는다).
+ * 웹 source/src/lib/talk.ts 와 같은 규칙.
+ */
+object Talk {
+    private val KST = ZoneId.of("Asia/Seoul")
+
+    private val GROUPED: Map<String, (Int) -> String> = mapOf(
+        "event_created" to { n -> "일정 ${n}개를 추가했어요" },
+        "event_updated" to { n -> "일정 ${n}개를 바꿨어요" },
+        "event_deleted" to { n -> "일정 ${n}개를 지웠어요" },
+        "checklist" to { n -> "체크리스트 ${n}곳을 바꿨어요" },
+        "reaction" to { n -> "반응 ${n}개를 남겼어요" },
+        "memo_created" to { n -> "메모 ${n}개를 추가했어요" },
+        "memo_updated" to { n -> "메모 ${n}개를 고쳤어요" },
+        "memo_deleted" to { n -> "메모 ${n}개를 지웠어요" },
+        "diary_created" to { n -> "사진 일기 ${n}개를 올렸어요" },
+        "diary_like" to { n -> "일기 ${n}개에 하트를 남겼어요" },
+    )
+
+    fun kstDay(iso: String): String = runCatching { Instant.parse(iso).atZone(KST).toLocalDate().toString() }.getOrDefault("")
+
+    fun dayLabel(d: String, today: String): String = when (d) {
+        today -> "오늘"
+        Dates.addDays(today, -1) -> "어제"
+        else -> Dates.formatDay(d, d.take(4) != today.take(4))
+    }
+
+    /** 묶인 카드에 보일 대상(같은 일정·메모·일기는 한 번만) */
+    fun targetsOf(list: List<Activity>): List<Activity> {
+        val seen = HashSet<String>()
+        return list.asReversed().filter { seen.add(it.eventId ?: it.memoId ?: it.diaryId ?: it.id) }.asReversed()
+    }
+
+    fun groupLabel(list: List<Activity>): String {
+        val n = targetsOf(list).size
+        val f = GROUPED[list.first().kind]
+        return if (n > 1 && f != null) f(n) else Labels.ACTIVITY[list.first().kind] ?: ""
+    }
+
+    fun build(activity: List<Activity>, chat: List<AiChatMsg>, meId: String?, seenAt: String, today: String = Dates.today()): List<TalkItem> {
+        data class Raw(val at: String, val a: Activity? = null, val m: AiChatMsg? = null)
+        val raw = (activity.filter { !(it.actorId != null && it.actorId == meId) }.map { Raw(it.createdAt, a = it) } + chat.map { Raw(it.createdAt, m = it) })
+            .sortedBy { it.at }
+        val out = ArrayList<TalkItem>()
+        var day = ""
+        var marked = false
+        for (r in raw) {
+            val d = kstDay(r.at)
+            if (d != day) {
+                day = d
+                out += TalkItem.Day(dayLabel(d, today), "day-$d")
+            }
+            if (!marked && seenAt.isNotEmpty() && r.a != null && r.at > seenAt) {
+                marked = true
+                out += TalkItem.New
+            }
+            if (r.m != null) { out += TalkItem.Chat(r.m); continue }
+            val a = r.a!!
+            when {
+                a.kind == "ai_ann" -> out += TalkItem.Ann(a)
+                a.kind.startsWith("ai_") -> out += TalkItem.Ai(a)
+                else -> {
+                    val last = out.lastOrNull()
+                    if (last is TalkItem.News && GROUPED.containsKey(a.kind) && last.list.first().kind == a.kind && last.list.first().actorId == a.actorId) last.list += a
+                    else out += TalkItem.News(mutableListOf(a))
+                }
+            }
+        }
+        return out
+    }
+}

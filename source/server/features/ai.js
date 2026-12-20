@@ -4,7 +4,7 @@
 // 키는 사람마다(2026-12-18 사용자): Claude(sk-ant-…) 또는 ChatGPT(sk-…) 키를 붙여 넣으면 모양으로 어느 AI 인지 안다.
 // 내 AI 지침(2026-12-19 사용자: "내 ai 지침도 입력할 수 있도록")도 같은 줄의 guide 에 둔다(짝에게 보이지 않는다).
 // 'aikeys' 표(id = userId)는 동기화·내보내기에 넣지 않고(SYNCED·export 밖), 짝에게도 화면에도 키 전체를 돌려주지 않는다.
-import { AI_GUIDE_MAX, aiKeyRow, checkAiKey, hasAiKey, providerOfKey } from '../ai.js';
+import { AI_GUIDE_MAX, aiKeyRow, checkAiKey, hasAiKey, providerOfKey, saveAiRow } from '../ai.js';
 
 const hint = (key) => `…${String(key).slice(-4)}`;
 
@@ -19,17 +19,7 @@ export default (ctx) => {
       guide: row?.guide ?? '',
     };
   };
-  const saveRow = (me, patch) => {
-    const prev = aiKeyRow(ctx, me.userId) ?? { id: me.userId, provider: null, key: null };
-    const next = { ...prev, ...patch, id: me.userId, at: ctx.nowIso() };
-    if (!next.guide) delete next.guide;
-    ctx.env.lock(() => {
-      if (!next.key && !next.guide) ctx.store.remove('aikeys', me.userId);
-      // 요약 칸에는 키를 적지 않는다
-      else ctx.store.put('aikeys', me.userId, next, `${me.role} ${next.provider ?? '-'}`);
-      ctx.store.flush();
-    });
-  };
+  const saveRow = (me, patch) => saveAiRow(ctx, me, patch);
 
   return {
     fns: {
