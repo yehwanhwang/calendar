@@ -56,6 +56,7 @@ private val TEXT = mapOf(
     "ai_busy" to "AI가 바빠요. 잠시 뒤에 다시 해 주세요.",
     "ai_refused" to "이 내용은 AI가 읽지 못했어요.",
     "ai_failed" to "AI가 답을 만들지 못했어요. 다시 해 주세요.",
+    "guide_changed" to "그 뒤로 지침이 바뀌어 되돌리지 못했어요. 설정 → 대화 속 AI 에서 고쳐 주세요.",
 )
 
 fun errorText(code: String): String = TEXT[code]

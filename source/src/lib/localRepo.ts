@@ -655,6 +655,34 @@ export const localRepo: Repo = {
       localStorage.setItem(k, JSON.stringify(cur));
       return { ready: true, consent: true, key: cur.provider ? { provider: cur.provider, hint: cur.hint } : null, shared: true, guide: cur.guide ?? '' } as T;
     }
+    if (fn === 'aiChat' || fn === 'askAi' || fn === 'undoAiGuide') {
+      // 미리보기: 알림 탭 AI 대화를 이 기기에만 흉내 낸다(실제 서버는 AI 가 읽고 답하며 지침에 담는다)
+      const k = 'couple-calendar-demo-aichat';
+      const list = JSON.parse(localStorage.getItem(k) ?? '[]') as Array<{ id: string; role: 'me' | 'ai'; body: string; createdAt: string; guide?: { note: string; undone: boolean } }>;
+      const save = () => localStorage.setItem(k, JSON.stringify(list.slice(-100)));
+      if (fn === 'aiChat') return { list } as T;
+      if (fn === 'undoAiGuide') {
+        const r = list.find((x) => x.id === p.id);
+        if (!r?.guide) throw new Error('not_found');
+        r.guide.undone = true;
+        save();
+        return { reply: r } as T;
+      }
+      const body = String(p.text ?? '').trim().slice(0, 500);
+      await new Promise((ok) => setTimeout(ok, 900));
+      const lasting = /앞으로|다음부터|항상|늘|짧게|빼|말고/.test(body);
+      const mine = { id: String(p.id), role: 'me' as const, body, createdAt: stamp() };
+      const reply = {
+        id: `${String(p.id)}-r`,
+        role: 'ai' as const,
+        body: lasting ? '알겠어요. 다음 브리핑부터 그렇게 할게요.' : '미리보기라 흉내만 내요. 실제로는 일정과 브리핑을 읽고 답해요.',
+        createdAt: stamp(),
+        ...(lasting ? { guide: { note: body.slice(0, 20), undone: false } } : {}),
+      };
+      list.push(mine, reply);
+      save();
+      return { mine, reply } as T;
+    }
     if (fn === 'addPrepItems') {
       const data = load();
       const c = data.comments.find((x) => x.id === p.commentId);

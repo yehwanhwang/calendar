@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { go, useStore, withNim } from '../store';
 import type { Activity } from '../lib/types';
-import { ACTIVITY_LABEL, isAiActivity } from '../lib/types';
+import { ACTIVITY_LABEL } from '../lib/types';
 import { botProfile } from '../lib/bot';
-import { addDays, formatDay, nowTimeKST, todayKST } from '../lib/dates';
+import { formatDay, newId, nowTimeKST, todayKST } from '../lib/dates';
 import { isDemo } from '../lib/config';
 import { enablePush, pushState, type PushResult } from '../lib/push';
-import { BotAvatar } from './BotAvatar';
-import { Avatar, Icon, Nav, SettingsButton } from './ui';
+import type { AiStatus } from '../lib/ai';
+import { buildTalk, groupLabel, targetsOf, type AiChatMsg } from '../lib/talk';
+import { BotAvatar, Face } from './BotAvatar';
+import { Icon, Nav, SettingsButton } from './ui';
 
 const PUSH_TEXT: Partial<Record<PushResult, string>> = {
   'no-key': '서버에 알림 키가 아직 없어요. 시트의 Apps Script 에서 setup 을 한 번 실행해 주세요.',
@@ -17,48 +19,70 @@ const PUSH_TEXT: Partial<Record<PushResult, string>> = {
   'not-ready': '이 앱은 아직 알림을 받을 수 없어요. 앱 새 버전을 받아 주세요.',
 };
 
-function when(a: Activity, today: string): string {
-  const t = Date.parse(a.createdAt);
+function when(iso: string, today: string): string {
+  const t = Date.parse(iso);
   const mins = Math.floor((Date.now() - t) / 60_000);
   if (todayKST(t) === today) {
     if (mins < 1) return '방금';
     if (mins < 60) return `${mins}분 전`;
-    if (mins < 6 * 60) return `${Math.floor(mins / 60)}시간 전`;
   }
   return nowTimeKST(t);
 }
 
-/** 알림: AI 가 남긴 것(아침 브리핑·챙겨 준 말·기념일)과 함께 쓰는 사람이 바꾼 것들을 최신순으로 */
+/**
+ * 알림 = AI 와 나누는 대화 공간(2026-12-20 사용자: "알림 창 자체가 하나의 대화 공간이 되는 방식은 어때?").
+ * 오래된 것이 위, 새것이 아래. AI 가 남긴 말(아침 브리핑·미리 챙겨요·물음 답)은 왼쪽 말풍선, 상대 소식·기념일은 테두리 작은 카드,
+ * 내가 AI 에게 한 말은 오른쪽(나에게만 보인다). 아래 입력 칸에서 브리핑에 답하거나 묻고, 앞으로도 지킬 말은 AI 가 내 지침에 담는다.
+ * 줄기 규칙은 src/lib/talk.ts.
+ */
 export function ActivityView() {
-  const { activity, me, partner, alone, members, events, memos, diary, markActivitySeen, repo } = useStore();
+  const { activity, me, partner, alone, members, events, memos, diary, markActivitySeen, repo, showToast } = useStore();
   const bot = useMemo(() => botProfile(members), [members]);
+  const botName = bot.name || 'AI';
   const aiOn = !!me?.prefs?.aiConsent;
   const [push, setPush] = useState(() => (isDemo ? 'on' : pushState()));
   const [pushNote, setPushNote] = useState('');
   const today = todayKST();
-  // 이번에 열었을 때 기준으로 새 알림을 표시해 둔다
+  // 이번에 열었을 때 기준으로 '새 알림' 줄을 둔다
   const seenBefore = useRef(me?.prefs.seenAt ?? '');
+  const [chat, setChat] = useState<AiChatMsg[]>([]);
+  const [status, setStatus] = useState<AiStatus | null>(null);
+  const [text, setText] = useState('');
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const stick = useRef(true);
 
   useEffect(() => {
     markActivitySeen();
   }, [activity, markActivitySeen]);
 
+  // 내가 AI 와 나눈 말·AI 를 부를 수 있는지는 열 때 한 번 받아 온다(옛 서버면 조용히 비운다)
+  useEffect(() => {
+    let live = true;
+    repo
+      .ai<{ list: AiChatMsg[] }>('aiChat')
+      .then((r) => live && setChat(r.list ?? []))
+      .catch(() => {});
+    repo
+      .ai<AiStatus>('aiStatus')
+      .then((st) => live && setStatus(st))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [repo]);
+
   const eventIds = useMemo(() => new Set(events.map((e) => e.id)), [events]);
   const memoIds = useMemo(() => new Set(memos.map((m) => m.id)), [memos]);
   const diaryIds = useMemo(() => new Set(diary.map((d) => d.id)), [diary]);
+  const items = useMemo(() => buildTalk(activity, chat, me?.userId, seenBefore.current, today), [activity, chat, me?.userId, today]);
+  const waiting = chat.some((m) => m.sending);
 
-  const groups = useMemo(() => {
-    const out: Array<{ label: string; list: Activity[] }> = [];
-    const yesterday = addDays(today, -1);
-    for (const a of activity) {
-      const d = todayKST(Date.parse(a.createdAt));
-      const label = d === today ? '오늘' : d === yesterday ? '어제' : formatDay(d, d.slice(0, 4) !== today.slice(0, 4));
-      const last = out[out.length - 1];
-      if (last && last.label === label) last.list.push(a);
-      else out.push({ label, list: [a] });
-    }
-    return out;
-  }, [activity, today]);
+  // 처음과 새 말이 붙을 때 맨 아래로(위로 올려 읽는 중이면 그대로)
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [items, waiting]);
 
   const turnOnPush = async () => {
     try {
@@ -70,8 +94,8 @@ export function ActivityView() {
     }
   };
 
+  const linked = (a: Activity) => (a.eventId && eventIds.has(a.eventId)) || (a.memoId && memoIds.has(a.memoId)) || (a.diaryId && diaryIds.has(a.diaryId));
   const open = (a: Activity) => {
-    // 브리핑은 그 날 달력으로, 기념일 알림은 기념일 제안 화면으로
     if (a.kind === 'ai_brief') go(a.eventDate ? `/?d=${a.eventDate}` : '/');
     else if (a.kind === 'ai_ann' && a.eventId && eventIds.has(a.eventId)) go(`/anniversary?e=${a.eventId}${a.eventDate ? `&d=${a.eventDate}` : ''}`);
     else if (a.eventId && eventIds.has(a.eventId)) go(`/event/${a.eventId}${a.eventDate ? `?d=${a.eventDate}` : ''}`);
@@ -79,8 +103,177 @@ export function ActivityView() {
     else if (a.diaryId && diaryIds.has(a.diaryId)) go(`/diary?open=${a.diaryId}`);
   };
 
+  const ask = useCallback(
+    async (id: string, body: string) => {
+      stick.current = true;
+      setChat((list) => [...list.filter((m) => m.id !== id), { id, role: 'me', body, createdAt: list.find((m) => m.id === id)?.createdAt ?? new Date().toISOString(), sending: true }]);
+      try {
+        const r = await repo.ai<{ mine: AiChatMsg; reply: AiChatMsg }>('askAi', { id, text: body });
+        setChat((list) => [...list.filter((m) => m.id !== id && m.id !== r.reply.id), r.mine, r.reply]);
+      } catch (e) {
+        setChat((list) => list.map((m) => (m.id === id ? { ...m, sending: false, failed: (e as Error).message } : m)));
+      }
+    },
+    [repo],
+  );
+
+  const send = () => {
+    const body = text.trim();
+    if (!body || waiting) return;
+    setText('');
+    void ask(newId(), body);
+  };
+
+  const undo = async (m: AiChatMsg) => {
+    try {
+      const r = await repo.ai<{ reply: AiChatMsg }>('undoAiGuide', { id: m.id });
+      setChat((list) => list.map((x) => (x.id === m.id ? r.reply : x)));
+      showToast('담기 전 지침으로 되돌렸어요.');
+    } catch (e) {
+      showToast((e as Error).message);
+    }
+  };
+
+  // 입력 칸: AI 를 켜고 부를 키가 있어야 쓴다. 아니면 켜는 길 하나만
+  const canAsk = aiOn && status?.ready !== false;
+  const hint = alone || !partner ? '브리핑에 답하거나 물어보기' : 'AI 에게 답하기 (나만 보여요)';
+
+  const aiBubble = (a: Activity) => {
+    const day = a.eventDate ? (a.eventDate === today ? '오늘' : formatDay(a.eventDate)) : '';
+    const target = a.kind === 'ai_brief' ? `${day || '오늘'} 달력 보기` : linked(a) ? a.title : '';
+    return (
+      <li key={a.id} className="theirs side first talk-ai">
+        <BotAvatar photo={bot.avatar} size={30} />
+        <div className="side-col">
+          <span className="author">
+            <b>{botName}</b> · {ACTIVITY_LABEL[a.kind]}
+          </span>
+          <div className={`bubble ${a.kind === 'ai_brief' ? 'brief' : ''}`}>{a.detail}</div>
+          <span className="talk-under">
+            {target && (
+              <button type="button" className="talk-link" onClick={() => open(a)}>
+                {target}
+                <Icon name="right" size={12} weight={2.2} />
+              </button>
+            )}
+            <span className="stamp">{when(a.createdAt, today)}</span>
+          </span>
+        </div>
+      </li>
+    );
+  };
+
+  const newsCard = (list: Activity[], key: string) => {
+    const a = list[list.length - 1];
+    const actor = members.find((m) => m.userId === a.actorId);
+    const name = actor?.name ?? '상대';
+    const targets = targetsOf(list);
+    const single = targets.length === 1;
+    const quote = a.kind === 'comment' || a.kind === 'diary_comment' ? `“${a.detail}”` : a.kind === 'reaction' && single ? a.detail.replace(/^(\S+) (.+)$/, '$1 “$2”') : '';
+    const where = single && a.title ? `${a.title}${a.eventDate ? ` · ${formatDay(a.eventDate)}` : ''}` : '';
+    const canOpen = single && !!linked(a);
+    const inner = (
+      <>
+        <Face name={name} photo={actor?.avatar ?? null} size={26} />
+        <span className="news-main">
+          <span className="news-line">
+            <b>{withNim(name)}</b>이 {groupLabel(list, ACTIVITY_LABEL[a.kind])}
+          </span>
+          {quote && <span className="news-quote">{quote}</span>}
+          {where && (
+            <span className="news-where">
+              {where}
+              {!linked(a) && !a.kind.endsWith('deleted') && ' · 지금은 없어요'}
+            </span>
+          )}
+          {!single && (
+            <span className="news-chips">
+              {targets.slice(0, 4).map((t) => (
+                <button type="button" key={t.id} className="talk-link" disabled={!linked(t)} onClick={() => open(t)}>
+                  {t.title || '제목 없음'}
+                </button>
+              ))}
+              {targets.length > 4 && <span className="news-where">외 {targets.length - 4}개</span>}
+            </span>
+          )}
+        </span>
+        <span className="stamp">{when(a.createdAt, today)}</span>
+      </>
+    );
+    return (
+      <li key={key} className="talk-news">
+        {canOpen ? (
+          <button type="button" className="news-card" onClick={() => open(a)}>
+            {inner}
+          </button>
+        ) : (
+          <div className="news-card">{inner}</div>
+        )}
+      </li>
+    );
+  };
+
+  const annCard = (a: Activity) => (
+    <li key={a.id} className="talk-news">
+      <button type="button" className="news-card" disabled={!(a.eventId && eventIds.has(a.eventId))} onClick={() => open(a)}>
+        <span className="bot-ava ann" aria-hidden="true">
+          <Icon name="heart" size={14} />
+        </span>
+        <span className="news-main">
+          <span className="news-line">
+            <b>{a.title}</b>
+          </span>
+          {a.detail && <span className="news-quote">{a.detail}</span>}
+        </span>
+        <span className="stamp">{when(a.createdAt, today)}</span>
+      </button>
+    </li>
+  );
+
+  const chatRow = (m: AiChatMsg) =>
+    m.role === 'me' ? (
+      <li key={m.id} className="mine">
+        <div className="bubble">{m.body}</div>
+        {m.failed ? (
+          <span className="stamp talk-failed">
+            {m.failed}{' '}
+            <button type="button" className="talk-retry" onClick={() => void ask(m.id, m.body)}>
+              다시 보내기
+            </button>
+          </span>
+        ) : (
+          <span className="stamp">{m.sending ? '보내는 중' : when(m.createdAt, today)}</span>
+        )}
+      </li>
+    ) : (
+      <li key={m.id} className="theirs side talk-ai">
+        <BotAvatar photo={bot.avatar} size={30} />
+        <div className="side-col">
+          <div className="bubble">{m.body}</div>
+          {m.guide && (
+            <span className="talk-guide">
+              {m.guide.undone ? (
+                '지침에 담았다가 되돌렸어요'
+              ) : (
+                <>
+                  <Icon name="check" size={12} weight={2.4} />
+                  <span>
+                    내 지침에 담았어요 · {m.guide.note}
+                    <button type="button" className="talk-retry" onClick={() => void undo(m)}>
+                      되돌리기
+                    </button>
+                  </span>
+                </>
+              )}
+            </span>
+          )}
+        </div>
+      </li>
+    );
+
+  const empty = items.length === 0;
   return (
-    <div className="screen">
+    <div className="screen ai-talk">
       <Nav right={<SettingsButton />} />
       <h1 className="large-title">알림</h1>
 
@@ -97,91 +290,91 @@ export function ActivityView() {
         </div>
       )}
 
-      {activity.length === 0 && (
-        <p className="empty">
-          {!alone && partner
-            ? `아직 알림이 없어요. ${partner.name}님이 일정을 추가하거나 댓글을 남기면 여기에 최신순으로 쌓여요.`
-            : aiOn
-              ? '아직 알림이 없어요. 일정이 있는 날 아침에 AI 가 오늘 브리핑을 남겨요. 미리 챙겨 주는 말과 기념일도 여기에 모여요.'
-              : 'AI 를 켜면 일정이 있는 날 아침마다 오늘 브리핑이 여기에 쌓여요. 미리 챙겨 주는 말과 기념일도 모여요.'}
-          {(alone || !partner) && !aiOn && (
-            <>
-              <br />
-              <button type="button" className="tint-btn bold" onClick={() => go('/settings')}>
-                설정에서 AI 켜기
-              </button>
-            </>
-          )}
-        </p>
-      )}
-
-      {groups.map((g) => (
-        <section key={g.label} className="act-group">
-          <h2>{g.label}</h2>
-          <ul className="act-list">
-            {g.list.map((a) => {
-              if (isAiActivity(a)) {
-                const isNew = a.createdAt > seenBefore.current;
-                const linked = a.kind === 'ai_brief' || Boolean(a.eventId && eventIds.has(a.eventId));
-                const day = a.eventDate ? formatDay(a.eventDate) : '';
+      <div
+        className="talk-scroll"
+        ref={scrollRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        }}
+      >
+        {empty ? (
+          <p className="empty">
+            {aiOn
+              ? alone || !partner
+                ? '일정이 있는 날 아침에 AI 가 오늘 브리핑을 남겨요. 아래 칸에서 브리핑에 답하거나 무엇이든 물어보세요.'
+                : `일정이 있는 날 아침 브리핑과 ${withNim(partner.name)}의 소식이 여기에 쌓여요. 아래 칸에서 AI 에게 물어볼 수도 있어요.`
+              : alone || !partner
+                ? 'AI 를 켜면 일정이 있는 날 아침마다 오늘 브리핑이 여기에 쌓여요. 미리 챙겨 주는 말과 기념일도 모여요.'
+                : `${withNim(partner.name)}이 일정을 추가하거나 댓글을 남기면 여기에 쌓여요.`}
+          </p>
+        ) : (
+          <ul className="bubbles talk">
+            {items.map((it) => {
+              if (it.type === 'day')
                 return (
-                  <li key={a.id}>
-                    <button type="button" className={`act-row ai ${isNew ? 'unread' : ''}`} disabled={!linked} onClick={() => open(a)}>
-                      {isNew && <span className="new-dot" aria-label="새 알림" />}
-                      <BotAvatar photo={bot.avatar} size={36} />
-                      <span className="act-main">
-                        <span className="act-line">
-                          {/* 기념일 알림은 AI 를 꺼도 오는 것이라 이름 없이 제목만 */}
-                          {a.kind === 'ai_ann' ? <b>{a.title}</b> : <><b>{bot.name || 'AI'}</b> {ACTIVITY_LABEL[a.kind]}</>}
-                        </span>
-                        {a.detail && <span className={`act-quote ${a.kind === 'ai_brief' ? 'full' : 'more'}`}>{a.detail}</span>}
-                        <span className="act-target">
-                          {a.kind === 'ai_brief' || a.kind === 'ai_ann' ? day : `${a.title}${day ? ` · ${day}` : ''}`}
-                          {!linked && ' · 지금은 없어요'}
-                        </span>
-                      </span>
-                      <span className="act-time">{when(a, today)}</span>
-                    </button>
+                  <li key={it.key} className="talk-day">
+                    {it.label}
                   </li>
                 );
-              }
-              const actor = members.find((m) => m.userId === a.actorId);
-              const isMe = a.actorId === me?.userId;
-              const who = isMe ? '내가' : `${withNim(actor?.name ?? '상대')}이`;
-              const isNew = !isMe && a.createdAt > seenBefore.current;
-              const linked = (a.eventId && eventIds.has(a.eventId)) || (a.memoId && memoIds.has(a.memoId)) || (a.diaryId && diaryIds.has(a.diaryId));
-              const gone = !linked && !a.kind.endsWith('deleted');
-              const quote = a.kind === 'comment' || a.kind === 'diary_comment' ? `“${a.detail}”` : a.kind === 'reaction' ? a.detail.replace(/^(\S+) (.+)$/, '$1 “$2”') : '';
-              const target = a.eventId
-                ? `${a.title}${a.eventDate ? ` · ${formatDay(a.eventDate)}` : ''}${a.kind === 'checklist' && a.detail ? ` · ${a.detail}` : ''}`
-                : a.diaryId && a.eventDate
-                  ? `${a.title} · ${formatDay(a.eventDate)}`
-                  : a.title;
-              return (
-                <li key={a.id}>
-                  <button type="button" className={`act-row ${isNew ? 'unread' : ''}`} disabled={!linked} onClick={() => open(a)}>
-                    {isNew && <span className="new-dot" aria-label="새 알림" />}
-                    <Avatar mine={isMe} name={isMe ? (me?.name ?? '나') : (actor?.name ?? '?')} />
-                    <span className="act-main">
-                      <span className="act-line">
-                        <b>{who}</b> {ACTIVITY_LABEL[a.kind]}
-                      </span>
-                      {quote && <span className="act-quote">{quote}</span>}
-                      <span className="act-target">
-                        {target}
-                        {gone && ' · 지금은 없어요'}
-                      </span>
-                    </span>
-                    <span className="act-time">{when(a, today)}</span>
-                  </button>
-                </li>
-              );
+              if (it.type === 'new')
+                return (
+                  <li key={it.key} className="talk-new">
+                    새 알림
+                  </li>
+                );
+              if (it.type === 'ai') return aiBubble(it.a);
+              if (it.type === 'ann') return annCard(it.a);
+              if (it.type === 'news') return newsCard(it.list, it.key);
+              return chatRow(it.m);
             })}
+            {waiting && (
+              <li className="theirs side talk-ai">
+                <BotAvatar photo={bot.avatar} size={30} />
+                <div className="side-col">
+                  <div className="bubble">
+                    <span className="typing">•••</span>
+                  </div>
+                </div>
+              </li>
+            )}
           </ul>
-        </section>
-      ))}
+        )}
+      </div>
 
-      {activity.length > 0 && <p className="group-foot">{alone ? '설정 → 알림 받기에서 끈 것은 여기에 보이지 않아요.' : '알림을 끈 카테고리와 설정 → 알림 받기에서 끈 것은 여기에 보이지 않아요.'}</p>}
+      {canAsk ? (
+        <div className="composer talk-composer">
+          <div className="composer-field">
+            <textarea
+              ref={inputRef}
+              rows={1}
+              maxLength={500}
+              placeholder={hint}
+              aria-label={hint}
+              enterKeyHint="send"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                // 엔터로 보내기, Shift+엔터는 줄 바꿈. 한글 조합 중 엔터는 글자 확정이라 넘긴다
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                  e.preventDefault();
+                  send();
+                }
+              }}
+            />
+            <button type="button" className="send" disabled={!text.trim() || waiting} onClick={send} aria-label="보내기">
+              <Icon name="arrowUp" size={18} weight={2.6} />
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="talk-off">
+          <span>{aiOn ? '내 AI 키를 넣으면 여기서 AI 에게 답하고 물어볼 수 있어요' : 'AI 를 켜면 아침 브리핑을 받고 여기서 물어볼 수 있어요'}</span>
+          <button type="button" className="pill-btn" onClick={() => go('/settings')}>
+            {aiOn ? '키 넣기' : '켜기'}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

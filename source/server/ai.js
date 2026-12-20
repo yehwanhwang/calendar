@@ -467,6 +467,21 @@ export function aiGuideFor(ctx, who = null) {
   return list.map((x) => `[${x.who} 의 지침]\n${x.g}`).join('\n\n') + '\n(두 사람이 함께 받는 말이에요. 두 지침이 부딪치면 둘 다 받아들일 만한 쪽으로)';
 }
 
+/**
+ * 내 aikeys 줄을 고친다(키·지침). 키도 지침도 없으면 줄을 지운다. 요약 칸에는 키를 적지 않는다.
+ * patch: { provider?, key?, guide? }
+ */
+export function saveAiRow(ctx, me, patch) {
+  const prev = aiKeyRow(ctx, me.userId) ?? { id: me.userId, provider: null, key: null };
+  const next = { ...prev, ...patch, id: me.userId, at: ctx.nowIso() };
+  if (!next.guide) delete next.guide;
+  ctx.env.lock(() => {
+    if (!next.key && !next.guide) ctx.store.remove('aikeys', me.userId);
+    else ctx.store.put('aikeys', me.userId, next, `${me.role} ${next.provider ?? '-'}`);
+    ctx.store.flush();
+  });
+}
+
 /** AI 를 부를 키가 있는지(who 가 없으면 cron 기준) */
 export const hasAiKey = (ctx, who = null) => !!pickAiKey(ctx, who);
 

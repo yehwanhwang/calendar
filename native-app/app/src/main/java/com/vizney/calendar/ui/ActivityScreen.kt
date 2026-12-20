@@ -1,0 +1,384 @@
+package com.vizney.calendar.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.vizney.calendar.data.Repo
+import com.vizney.calendar.data.Snapshot
+import com.vizney.calendar.domain.Activity
+import com.vizney.calendar.domain.AiChatMsg
+import com.vizney.calendar.domain.Dates
+import com.vizney.calendar.domain.Labels
+import com.vizney.calendar.domain.Talk
+import com.vizney.calendar.domain.TalkItem
+import com.vizney.calendar.ui.theme.LocalPalette
+import com.vizney.calendar.ui.theme.T
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import java.util.UUID
+
+// ---- 알림 탭 = AI 와 나누는 대화 공간 (2026-12-20, 웹 src/components/ActivityView.tsx) ----
+// 사용자: "알림 창 자체가 하나의 대화 공간이 되는 방식은 어때?" 오래된 것이 위, 새것이 아래(대화처럼).
+// AI 말(브리핑·미리 챙겨요·물음 답)은 왼쪽 말풍선, 상대 소식·기념일은 테두리 작은 카드, 내가 한 일은 뺀다.
+// 아래 입력 칸에서 AI 에게 답하거나 묻는다(서버 askAi, 나에게만 보인다). 앞으로도 지킬 말은 AI 가 내 지침에 담고 '되돌리기'를 보인다.
+
+private fun chatOf(e: JsonElement?): AiChatMsg? {
+    val o = e as? JsonObject ?: return null
+    fun str(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
+    val g = o["guide"] as? JsonObject
+    return AiChatMsg(
+        id = str("id") ?: return null,
+        role = str("role") ?: "ai",
+        body = str("body") ?: "",
+        createdAt = str("createdAt") ?: Dates.nowIso(),
+        guideNote = (g?.get("note") as? JsonPrimitive)?.contentOrNull,
+        guideUndone = (g?.get("undone") as? JsonPrimitive)?.booleanOrNull ?: false,
+    )
+}
+
+@Composable
+fun ActivityScreen() {
+    val p = LocalPalette.current
+    val snap by Repo.data.collectAsState()
+    val s = snap ?: return
+    val scope = rememberCoroutineScope()
+    // '새 알림' 줄은 이번에 열기 전 본 시각 기준
+    val seen = remember { s.me?.prefs?.seenAt ?: "" }
+    val alone = rememberAlone(s)
+    val aiOn = s.me?.prefs?.aiConsent != null
+    val chat = remember { mutableStateListOf<AiChatMsg>() }
+    var ready by remember { mutableStateOf<Boolean?>(null) }
+    var draft by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        try {
+            val list = (Repo.callFn("aiChat") as? JsonObject)?.get("list") as? JsonArray
+            chat.clear(); list?.mapNotNull { chatOf(it) }?.let { chat.addAll(it) }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+        try { ready = loadAiStatus().ready } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+    }
+    val activity = remember(s.activity, s.me?.prefs?.notify) { s.shownActivity.sortedByDescending { it.createdAt }.take(200) }
+    LaunchedEffect(activity.firstOrNull()?.id) { Repo.markActivitySeen() }
+    val items = remember(activity, chat.toList()) { Talk.build(activity, chat.toList(), s.userId, seen) }
+    val waiting = chat.any { it.sending }
+    val list = rememberLazyListState()
+    // 대화처럼 아래부터(reverseLayout: 0번 = 가장 새것). 새 말이 붙으면 맨 아래로
+    LaunchedEffect(items.size, waiting) { if (items.isNotEmpty()) list.animateScrollToItem(0) }
+
+    fun ask(id: String, body: String) {
+        val at = chat.firstOrNull { it.id == id }?.createdAt ?: Dates.nowIso()
+        chat.removeAll { it.id == id }
+        chat += AiChatMsg(id, "me", body, at, sending = true)
+        scope.launch {
+            try {
+                val r = Repo.callFn("askAi", buildJsonObject { put("id", id); put("text", body) }) as? JsonObject
+                val mine = chatOf(r?.get("mine"))
+                val reply = chatOf(r?.get("reply"))
+                chat.removeAll { it.id == id || it.id == reply?.id }
+                listOfNotNull(mine, reply).let { chat.addAll(it) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                val i = chat.indexOfFirst { it.id == id }
+                if (i >= 0) chat[i] = chat[i].copy(sending = false, failed = e.message ?: "보내지 못했어요")
+            }
+        }
+    }
+    fun undo(m: AiChatMsg) = scope.launch {
+        try {
+            val r = chatOf((Repo.callFn("undoAiGuide", buildJsonObject { put("id", m.id) }) as? JsonObject)?.get("reply"))
+            val i = chat.indexOfFirst { it.id == m.id }
+            if (r != null && i >= 0) chat[i] = r
+            Repo.emitError("담기 전 지침으로 되돌렸어요.")
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { Repo.emitError(e.message ?: "다시 해 주세요.") }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        TabHeader("알림")
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (items.isEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        when {
+                            aiOn && (alone || s.partner == null) -> "일정이 있는 날 아침에 AI 가 오늘 브리핑을 남겨요. 아래 칸에서 브리핑에 답하거나 무엇이든 물어보세요."
+                            aiOn -> "일정이 있는 날 아침 브리핑과 ${s.partnerCall}의 소식이 여기에 쌓여요. 아래 칸에서 AI 에게 물어볼 수도 있어요."
+                            alone || s.partner == null -> "AI 를 켜면 일정이 있는 날 아침마다 오늘 브리핑이 여기에 쌓여요. 미리 챙겨 주는 말과 기념일도 모여요."
+                            else -> "${s.partnerCall}이 일정을 바꾸거나 댓글을 달면 여기에 쌓여요."
+                        },
+                        style = T.body, color = p.muted, textAlign = TextAlign.Center,
+                    )
+                }
+            } else LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true, contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
+                if (waiting) item(key = "typing") { AiLine(s, first = true, label = null) { Bubble("•••", muted = true) } }
+                items(items.asReversed(), key = { it.key }) { it ->
+                    when (it) {
+                        is TalkItem.Day -> Text(it.label, style = T.sans(12.sp), color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp))
+                        TalkItem.New -> NewLine()
+                        is TalkItem.Ai -> AiActivity(it.a, s)
+                        is TalkItem.Ann -> AnnCard(it.a, s)
+                        is TalkItem.News -> NewsCard(it.list, s)
+                        is TalkItem.Chat -> ChatLine(it.m, s, onRetry = { ask(it.m.id, it.m.body) }, onUndo = { undo(it.m) })
+                    }
+                }
+            }
+        }
+        // 입력 칸: AI 를 켜고 부를 키가 있어야 쓴다. 아니면 켜는 길 하나만
+        if (aiOn && ready != false) {
+            Divider()
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BasicTextField(
+                    draft, { if (it.length <= 500) draft = it },
+                    textStyle = T.body.copy(color = p.ink),
+                    cursorBrush = SolidColor(p.ink),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    maxLines = 5,
+                    modifier = Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(23.dp)).border(1.5.dp, p.ink, RoundedCornerShape(23.dp)).padding(horizontal = 18.dp, vertical = 12.dp),
+                    decorationBox = { inner -> Box { if (draft.isEmpty()) Text(if (alone || s.partner == null) "브리핑에 답하거나 물어보기" else "AI 에게 답하기 (나만 보여요)", style = T.body, color = p.muted, maxLines = 1); inner() } },
+                )
+                val can = draft.isNotBlank() && !waiting
+                Box(
+                    Modifier.size(46.dp).clip(CircleShape).background(if (can) p.ink else p.faint)
+                        .clickable(enabled = can, onClickLabel = "보내기") { val t = draft.trim(); draft = ""; ask(UUID.randomUUID().toString(), t) },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Ic.send, "보내기", tint = p.onInk, modifier = Modifier.size(20.dp)) }
+            }
+        } else {
+            Divider()
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(if (aiOn) "내 AI 키를 넣으면 여기서 AI 에게 답하고 물어볼 수 있어요" else "AI 를 켜면 아침 브리핑을 받고 여기서 물어볼 수 있어요", style = T.small, color = p.muted, modifier = Modifier.weight(1f))
+                Pill(if (aiOn) "키 넣기" else "켜기", filled = true) { Nav.push(Screen.Settings) }
+            }
+        }
+    }
+}
+
+private fun open(a: Activity, s: Snapshot) {
+    when {
+        a.kind == "ai_brief" -> Nav.goHome(a.eventDate)
+        a.kind == "ai_ann" && a.eventId != null && a.eventDate != null && s.events.containsKey(a.eventId) -> Nav.push(Screen.AnniversaryDetail(a.eventId, a.eventDate))
+        a.eventId != null && s.events.containsKey(a.eventId) -> Nav.push(Screen.Event(a.eventId, a.eventDate))
+        a.memoId != null && s.memos.containsKey(a.memoId) -> Nav.push(Screen.MemoEdit(a.memoId))
+        a.diaryId != null && s.diary.containsKey(a.diaryId) -> Nav.push(Screen.DiaryPost(a.diaryId))
+        else -> Repo.emitError("지워졌거나 찾을 수 없어요.")
+    }
+}
+
+private fun linked(a: Activity, s: Snapshot) =
+    (a.eventId != null && s.events.containsKey(a.eventId)) || (a.memoId != null && s.memos.containsKey(a.memoId)) || (a.diaryId != null && s.diary.containsKey(a.diaryId))
+
+/** 날짜 줄이 따로 있어 시각만('오후 3:31') */
+private fun timeOf(iso: String): String {
+    val st = Dates.stamp(iso)
+    return if (st.startsWith("오전") || st.startsWith("오후")) st else st.substringAfter(' ')
+}
+
+@Composable
+private fun NewLine() {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.weight(1f).height(1.dp).background(p.red.copy(alpha = 0.4f)))
+        Text("새 알림", style = T.sans(12.sp, FontWeight.Bold), color = p.red)
+        Box(Modifier.weight(1f).height(1.dp).background(p.red.copy(alpha = 0.4f)))
+    }
+}
+
+/** 왼쪽 AI 줄: 로봇 프사 + (이름 · 종류) + 내용 */
+@Composable
+private fun AiLine(s: Snapshot, first: Boolean, label: String?, content: @Composable () -> Unit) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 40.dp, top = if (first) 10.dp else 3.dp, bottom = 3.dp), verticalAlignment = Alignment.Top) {
+        if (first) BotAvatar(s.bot.avatar?.t, 30.dp) else Spacer(Modifier.width(30.dp))
+        Spacer(Modifier.width(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (label != null) Text(
+                buildString { append(s.bot.name.ifBlank { "AI" }); if (label.isNotBlank()) append(" · ").append(label) },
+                style = T.sans(12.sp), color = p.muted, modifier = Modifier.padding(horizontal = 4.dp),
+            )
+            content()
+        }
+    }
+}
+
+@Composable
+private fun Bubble(text: String, mine: Boolean = false, outlined: Boolean = false, muted: Boolean = false) {
+    val p = LocalPalette.current
+    val shape = if (mine) RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp) else RoundedCornerShape(6.dp, 18.dp, 18.dp, 18.dp)
+    Text(
+        text,
+        style = T.body.copy(lineHeight = 22.sp),
+        color = if (mine) p.onInk else if (muted) p.muted else p.ink,
+        modifier = Modifier.widthIn(max = 290.dp).clip(shape)
+            .then(if (mine) Modifier.background(p.ink) else if (outlined) Modifier.border(1.dp, p.line, shape) else Modifier.background(p.soft))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    )
+}
+
+@Composable
+private fun LinkChip(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, p.line, RoundedCornerShape(14.dp)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 11.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = T.sans(12.5.sp), color = if (enabled) p.ink else p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
+        if (enabled) Icon(Ic.chevron, null, tint = p.ink, modifier = Modifier.padding(start = 2.dp).size(12.dp))
+    }
+}
+
+/** AI 가 남긴 말(브리핑·미리 챙겨요·물음 답): 말풍선 + 아래 작은 단추(달력·일정 방) */
+@Composable
+private fun AiActivity(a: Activity, s: Snapshot) {
+    val p = LocalPalette.current
+    val brief = a.kind == "ai_brief"
+    AiLine(s, first = true, label = Labels.ACTIVITY[a.kind] ?: "") {
+        Bubble(a.detail, outlined = brief)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val day = a.eventDate?.let { if (it == Dates.today()) "오늘" else Dates.formatDay(it) } ?: "오늘"
+            if (brief) LinkChip("$day 달력 보기") { open(a, s) }
+            else if (linked(a, s)) LinkChip(a.title) { open(a, s) }
+            Text(timeOf(a.createdAt), style = T.sans(11.sp), color = p.muted)
+        }
+    }
+}
+
+/** 테두리 작은 카드(상대 소식·기념일) */
+@Composable
+private fun Card(onClick: (() -> Unit)?, content: @Composable RowScope.() -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(14.dp)
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clip(shape).border(1.dp, p.line, shape).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            content = content,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NewsCard(list: List<Activity>, s: Snapshot) {
+    val p = LocalPalette.current
+    val a = list.last()
+    val targets = Talk.targetsOf(list)
+    val single = targets.size == 1
+    val quote = when {
+        a.kind == "comment" || a.kind == "diary_comment" -> "“${a.detail}”"
+        a.kind == "reaction" && single -> a.detail
+        else -> ""
+    }
+    Card(if (single && linked(a, s)) ({ open(a, s) }) else null) {
+        Avatar(s.nameOf(a.actorId), filled = false, size = 26.dp, photo = s.avatarOf(a.actorId))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("${s.nameOf(a.actorId)}님이 ${Talk.groupLabel(list)}", style = T.sans(13.5.sp), color = p.muted)
+            if (quote.isNotBlank()) Text(quote, style = T.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (single && a.title.isNotBlank()) Text(
+                a.title + (a.eventDate?.let { " · " + Dates.formatDay(it) } ?: "") + if (!linked(a, s) && !a.kind.endsWith("deleted")) " · 지금은 없어요" else "",
+                style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (!single) FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 3.dp)) {
+                for (t in targets.take(4)) LinkChip(t.title.ifBlank { "제목 없음" }, enabled = linked(t, s)) { open(t, s) }
+                if (targets.size > 4) Text("외 ${targets.size - 4}개", style = T.small, color = p.muted)
+            }
+        }
+        Text(timeOf(a.createdAt), style = T.sans(11.sp), color = p.muted)
+    }
+}
+
+/** 기념일 알림(AI 를 꺼도 온다): 하트 + 제목 */
+@Composable
+private fun AnnCard(a: Activity, s: Snapshot) {
+    val p = LocalPalette.current
+    Card(if (a.eventId != null && s.events.containsKey(a.eventId)) ({ open(a, s) }) else null) {
+        Box(Modifier.size(26.dp).clip(CircleShape).border(1.5.dp, p.ink, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Ic.heart, null, tint = p.ink, modifier = Modifier.size(13.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(a.title, style = T.bodyBold)
+            if (a.detail.isNotBlank()) Text(a.detail, style = T.body, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        }
+        Text(timeOf(a.createdAt), style = T.sans(11.sp), color = p.muted)
+    }
+}
+
+/** 알림 탭에서 내가 AI 와 나눈 말 */
+@Composable
+private fun ChatLine(m: AiChatMsg, s: Snapshot, onRetry: () -> Unit, onUndo: () -> Unit) {
+    val p = LocalPalette.current
+    if (m.role == "me") {
+        Column(Modifier.fillMaxWidth().padding(start = 56.dp, end = 16.dp, top = 8.dp, bottom = 3.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Bubble(m.body, mine = true)
+            if (m.failed != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(m.failed, style = T.sans(11.sp), color = p.red, modifier = Modifier.weight(1f, fill = false))
+                Text("다시 보내기", style = T.sans(12.sp, FontWeight.Bold), color = p.ink, textDecoration = TextDecoration.Underline,
+                    modifier = Modifier.clickable(onClick = onRetry).padding(start = 8.dp, top = 4.dp, bottom = 4.dp))
+            } else Text(if (m.sending) "보내는 중" else timeOf(m.createdAt), style = T.sans(11.sp), color = p.muted, modifier = Modifier.padding(horizontal = 4.dp))
+        }
+        return
+    }
+    AiLine(s, first = true, label = null) {
+        Bubble(m.body)
+        if (m.guideNote != null) Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(start = 4.dp, top = 2.dp)) {
+            if (m.guideUndone) Text("지침에 담았다가 되돌렸어요", style = T.sans(12.5.sp), color = p.muted)
+            else {
+                Icon(Ic.check, null, tint = p.muted, modifier = Modifier.padding(top = 3.dp, end = 4.dp).size(12.dp))
+                Column {
+                    Text("내 지침에 담았어요 · ${m.guideNote}", style = T.sans(12.5.sp), color = p.muted)
+                    Text("되돌리기", style = T.sans(12.5.sp, FontWeight.Bold), color = p.ink, textDecoration = TextDecoration.Underline,
+                        modifier = Modifier.clickable(onClick = onUndo).padding(vertical = 4.dp))
+                }
+            }
+        }
+    }
+}
