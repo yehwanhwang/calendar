@@ -205,7 +205,7 @@ export function CategoryEditorSheet({ category, onClose }: { category: Category;
                 <Switch label={`${partnerName}에게 알림`} checked={c.notify} onChange={(notify) => set({ notify })} />
               </label>
             </div>
-            <p className="group-foot">끄면 이 카테고리 일정은 {partnerCall(partner?.name)}에게 폰 알림이 가지 않고 대화 탭에도 남지 않아요. 출근·운동처럼 늘 반복되는 일정에 좋아요.</p>
+            <p className="group-foot">끄면 이 카테고리 일정은 {partnerCall(partner?.name)}에게 폰 알림이 가지 않고 비서 탭에도 남지 않아요. 출근·운동처럼 늘 반복되는 일정에 좋아요.</p>
           </>
         )}
 

@@ -170,7 +170,7 @@ type Tab = 'calendar' | 'diary' | 'activity' | 'memo';
 const TABS: Array<{ id: Tab; path: string; label: string; icon: IconName }> = [
   { id: 'calendar', path: '/', label: '일정', icon: 'calendar' },
   { id: 'diary', path: '/diary', label: '일기', icon: 'album' },
-  { id: 'activity', path: '/activity', label: '대화', icon: 'bubble' },
+  { id: 'activity', path: '/activity', label: '비서', icon: 'robot' },
   { id: 'memo', path: '/memo', label: '메모', icon: 'note' },
 ];
 /** 알림 탭은 혼자 쓸 때도 있다(2026-12-18 사용자: AI 브리핑·AI 가 남긴 말이 쌓이는 곳) */

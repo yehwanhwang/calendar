@@ -315,7 +315,7 @@ export function ActivityView() {
   return (
     <div className="screen ai-talk">
       <Nav right={<SettingsButton />} />
-      <h1 className="large-title">대화</h1>
+      <h1 className="large-title">비서</h1>
 
       {push === 'off' && (
         <div className="push-card">

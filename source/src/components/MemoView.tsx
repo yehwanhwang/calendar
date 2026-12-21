@@ -16,7 +16,7 @@ export function MemoView({ openId }: { openId: string | null }) {
   const activeFilter = usedCats.some((c) => c.id === filter) ? filter : null;
   const shown = activeFilter ? memos.filter((m) => m.categoryId === activeFilter) : memos;
 
-  // 대화 탭에서 메모를 눌러 들어오면 바로 연다
+  // 비서 탭에서 메모를 눌러 들어오면 바로 연다
   useEffect(() => {
     if (!openId) return;
     const m = memos.find((x) => x.id === openId);
