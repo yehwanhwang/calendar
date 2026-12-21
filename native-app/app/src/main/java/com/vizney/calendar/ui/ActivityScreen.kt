@@ -130,7 +130,7 @@ fun ActivityScreen() {
     var draft by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         try {
-            val list = (Repo.callFn("aiChat") as? JsonObject)?.get("list") as? JsonArray
+            val list = (Repo.callFn("aiChat", buildJsonObject { put("shared", true) }) as? JsonObject)?.get("list") as? JsonArray
             chat.clear(); list?.mapNotNull { chatOf(it) }?.let { chat.addAll(it) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) { }
         try { ready = loadAiStatus().ready } catch (e: CancellationException) { throw e } catch (e: Exception) { }

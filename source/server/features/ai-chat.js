@@ -401,7 +401,8 @@ export default (ctx) => {
       /** aiChat() → { list }: 비서 탭에서 AI 와 나눈 말(오래된 것부터). 둘이 쓰면 상대가 나눈 말도(shared), 각 줄의 userId 가 말한 사람 */
       aiChat: async (p, who) => {
         const me = ctx.requireMember(who);
-        return { list: visible(me.userId).map((r) => shown(r, me)) };
+        // 상대가 나눈 말을 모르는 옛 화면(이 기능 전 APK)은 내 말로 그릴 수 있어 shared 를 보낸 화면에만 준다
+        return { list: (p?.shared ? visible(me.userId) : mine(me.userId)).map((r) => shown(r, me)) };
       },
 
       /**

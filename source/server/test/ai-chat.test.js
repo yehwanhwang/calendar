@@ -174,8 +174,10 @@ describe('알림 탭의 AI 대화', () => {
     const r = await s.call('askAi', a, { id: 'msg_000004', text: '더 짧게 해 줘' });
     expect(s.ai[0].system).toContain('두 사람이 같이 본다');
     expect(s.ai[0].system).toContain('지금 말하는 사람은 A');
-    expect((await s.call('aiChat', a)).data.list).toHaveLength(4);
-    const seen = (await s.call('aiChat', b)).data.list;
+    expect((await s.call('aiChat', a, { shared: true })).data.list).toHaveLength(4);
+    // 옛 화면(shared 를 안 보냄)에는 내 말만
+    expect((await s.call('aiChat', b)).data.list).toEqual([]);
+    const seen = (await s.call('aiChat', b, { shared: true })).data.list;
     expect(seen.map((m) => m.body)).toEqual(['더 짧게 해 줘', '네, 짧게 할게요.']);
     expect(seen[0]).toMatchObject({ role: 'me', shared: true, userId: r.data.mine.userId });
     expect(seen[1].guide).toBeUndefined();
@@ -227,7 +229,7 @@ describe('알림 탭의 AI 대화', () => {
     expect(news.targets).toHaveLength(2);
     // 상대에게는 보이지 않고, 다시 열어도 또 정리하지 않는다
     expect((await s.call('aiNews', b, {})).data.list).toEqual([]);
-    expect((await s.call('aiChat', b)).data.list).toEqual([]);
+    expect((await s.call('aiChat', b, { shared: true })).data.list).toEqual([]);
     s.ai.length = 0;
     expect((await s.call('aiNews', a, {})).data.list).toHaveLength(1);
     expect(s.ai).toHaveLength(0);
@@ -330,7 +332,7 @@ describe('알림 탭의 AI 대화', () => {
     expect(yoga).toMatchObject({ repeat: 'weekly', repeatDays: [2], createdBy: expect.any(String) });
     expect(s.pushes.some((m) => m.data?.title?.includes('일정을 추가했어요') || m.notification?.title?.includes('일정을 추가했어요'))).toBe(true);
     // 상대도 이 대화를 보지만, 넣은 것을 되돌리는 건 말한 사람만
-    expect((await s.call('aiChat', b)).data.list.at(-1).added.items).toHaveLength(1);
+    expect((await s.call('aiChat', b, { shared: true })).data.list.at(-1).added.items).toHaveLength(1);
     expect((await s.call('undoAiAdd', b, { id: r.data.reply.id })).error).toBe('not_found');
   });
 });

@@ -64,7 +64,7 @@ export function ActivityView() {
   useEffect(() => {
     let live = true;
     repo
-      .ai<{ list: AiChatMsg[] }>('aiChat')
+      .ai<{ list: AiChatMsg[] }>('aiChat', { shared: true })
       .then((r) => live && setChat(r.list ?? []))
       .catch(() => {});
     repo
