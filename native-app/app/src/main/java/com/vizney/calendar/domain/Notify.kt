@@ -2,7 +2,7 @@ package com.vizney.calendar.domain
 
 /**
  * 알림 받을 범위: 받는 사람이 고른다(웹 source/src/lib/notify.ts, 서버 couple.js 와 같은 규칙).
- * 끈 묶음은 폰 알림이 오지 않고 알림 탭에도 보이지 않는다. 짝이 들어옴·연결 해제 알림은 늘 온다.
+ * 끈 묶음은 폰 알림이 오지 않고 대화 탭에도 보이지 않는다. 짝이 들어옴·연결 해제 알림은 늘 온다.
  */
 object Notify {
     data class Item(val key: String, val label: String, val sub: String)

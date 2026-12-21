@@ -167,7 +167,7 @@ fun ActivityScreen() {
     }
 
     Column(Modifier.fillMaxSize()) {
-        TabHeader("알림")
+        TabHeader("대화")
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (items.isEmpty()) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -374,7 +374,7 @@ private fun AnnCard(a: Activity, s: Snapshot) {
     }
 }
 
-/** 알림 탭에서 내가 AI 와 나눈 말 */
+/** 대화 탭에서 내가 AI 와 나눈 말 */
 @Composable
 private fun ChatLine(m: AiChatMsg, s: Snapshot, onRetry: () -> Unit, onUndo: () -> Unit, onUndoAdd: () -> Unit) {
     val p = LocalPalette.current

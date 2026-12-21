@@ -3,7 +3,7 @@ package com.vizney.calendar.domain
 import java.time.Instant
 import java.time.ZoneId
 
-/** 알림 탭에서 내가 AI 와 나눈 말(서버 features/ai-chat.js 의 aiChat, 나에게만 보인다) */
+/** 대화 탭에서 내가 AI 와 나눈 말(서버 features/ai-chat.js 의 aiChat, 나에게만 보인다) */
 data class AiChatMsg(
     val id: String,
     /** "me" | "ai" */
