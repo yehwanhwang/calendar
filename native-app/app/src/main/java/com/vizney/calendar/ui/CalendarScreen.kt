@@ -7,6 +7,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.semantics.selected
 import com.vizney.calendar.domain.Marks
 import com.vizney.calendar.domain.Period
@@ -374,9 +375,17 @@ private fun MonthGrid(
                                     .combinedClickable(role = Role.Button, onLongClickLabel = "달력에 표시하기", onLongClick = { onLong(date) }) { onDay(date, has) }
                                     .semantics { contentDescription = Dates.formatDay(date) + (if (has) ", 일정 있음" else "") + marks.label(date)?.let { ", $it" }.orEmpty() },
                             ) {
+                                // 생리(사용자 '삼성 헬스 방식으로'): 기록한 날은 숫자 뒤 옅은 빨간 원, 예정일은 빨간 점선 원. 오늘(검정 원)이 이긴다
                                 Box(
                                     Modifier.align(Alignment.TopCenter).padding(top = 2.dp).size(26.dp).clip(CircleShape)
-                                        .background(if (isToday) p.ink else androidx.compose.ui.graphics.Color.Transparent),
+                                        .background(
+                                            when {
+                                                isToday -> p.ink
+                                                per == "rec" -> p.red.copy(alpha = if (inMonth) 0.22f else 0.1f)
+                                                else -> androidx.compose.ui.graphics.Color.Transparent
+                                            },
+                                        )
+                                        .then(if (per == "pred" && !isToday) Modifier.periodRing(p.red.copy(alpha = if (inMonth) 0.85f else 0.35f)) else Modifier),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     val dayNum = LocalDate.parse(date).dayOfMonth
@@ -403,15 +412,9 @@ private fun MonthGrid(
                                     Modifier.align(Alignment.BottomEnd).padding(4.dp).size(16.dp).clip(CircleShape).background(p.ink),
                                     contentAlignment = Alignment.Center,
                                 ) { Icon(Ic.check, "고름", tint = p.onInk, modifier = Modifier.size(11.dp)) }
-                                // 생리: 칸 맨 아래 빨간 줄. 이어진 날은 한 줄로 잇고(주 끝에서 끊김), 예정일은 점선
-                                if (per != null) {
-                                    val l = c > 0 && marks.period.state(Dates.addDays(date, -1)) == per
-                                    val r = c < 6 && marks.period.state(Dates.addDays(date, 1)) == per
-                                    PeriodLine(per == "pred", l, r, Modifier.align(Alignment.BottomCenter).alpha(if (inMonth) 1f else 0.4f))
-                                }
                                 // 스티커: 칸 맨 아래 가운데(여럿이면 나란히 조금 작게). 시트를 펼쳐 칸이 낮으면 점 줄에 작게
                                 if (dayStickers.isNotEmpty() && !dotsOnly) Row(
-                                    Modifier.align(Alignment.BottomCenter).padding(bottom = if (per != null) 7.dp else 3.dp).alpha(if (inMonth) 1f else 0.4f),
+                                    Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).alpha(if (inMonth) 1f else 0.4f),
                                     horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     for (e in dayStickers) Text(
@@ -483,27 +486,13 @@ private fun MonthGrid(
     }
 }
 
-/** 생리 줄: 칸 맨 아래 빨간 줄(예정일은 점선). 앞뒤 날과 이어지면 그쪽 끝을 칸 끝까지 */
-@Composable
-private fun PeriodLine(predicted: Boolean, joinLeft: Boolean, joinRight: Boolean, modifier: Modifier) {
-    val p = LocalPalette.current
-    androidx.compose.foundation.Canvas(
-        modifier.fillMaxWidth().padding(start = if (joinLeft) 0.dp else 4.dp, end = if (joinRight) 0.dp else 4.dp, bottom = 2.dp).height(3.dp),
-    ) {
-        val y = size.height / 2
-        if (predicted) {
-            drawLine(
-                p.red, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), strokeWidth = 2.dp.toPx(),
-                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())), alpha = 0.85f,
-            )
-        } else {
-            val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
-            drawRoundRect(p.red, cornerRadius = r)
-            // 이어지는 쪽은 둥글지 않게
-            if (joinLeft) drawRect(p.red, size = androidx.compose.ui.geometry.Size(size.height, size.height))
-            if (joinRight) drawRect(p.red, topLeft = androidx.compose.ui.geometry.Offset(size.width - size.height, 0f), size = androidx.compose.ui.geometry.Size(size.height, size.height))
-        }
-    }
+/** 생리 예정일: 숫자 둘레 점선 원 */
+private fun Modifier.periodRing(color: androidx.compose.ui.graphics.Color): Modifier = drawBehind {
+    val w = 1.5.dp.toPx()
+    drawCircle(
+        color, radius = size.minDimension / 2 - w / 2,
+        style = androidx.compose.ui.graphics.drawscope.Stroke(w, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.5.dp.toPx()))),
+    )
 }
 
 /** 표시하는 중 아래: 밑줄·스티커 고르기 줄 + 이 달 표시한 수 + 완료 */

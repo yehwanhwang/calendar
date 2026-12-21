@@ -75,7 +75,7 @@ export function CalendarView({
   const theirs = useMemo(() => stickersOf(theirMarks), [theirMarks]);
   const workLabel = (date: string) =>
     [mineWork.has(date) ? (alone ? myMarks?.name || '출근' : `${me?.name?.trim() || '나'} ${myMarks?.name || '출근'}`) : '', theirWork.has(date) ? `${partner?.name || '상대방'} ${theirMarks?.name || '출근'}` : ''].filter(Boolean).join(' · ');
-  // 생리 기록(표시하기의 🩸, 앱에서 넣음): 칸 맨 아래 빨간 줄, 예정일은 점선. 두 사람 기록을 합쳐 같이 본다
+  // 생리 기록(표시하기의 🩸, 앱에서 넣음): 삼성 헬스처럼 날짜 숫자에 옅은 빨간 원, 예정일은 빨간 점선 원. 두 사람 기록을 합쳐 같이 본다
   const period = useMemo(() => periodView([myMarks?.period, theirMarks?.period], today), [myMarks, theirMarks, today]);
   const periodOf = (date: string) => (period.rec.has(date) ? 'rec' : period.pred.has(date) ? 'pred' : '');
   const markLabel = (date: string) => [workLabel(date), periodLabel(period, date), dayStickers(mine, theirs, date).join(' ')].filter(Boolean).join(' ');
@@ -258,7 +258,7 @@ export function CalendarView({
                 const per = periodOf(date);
                 const cls = [
                   stickers.length ? 'has-sticker' : '',
-                  per ? 'has-period' : '',
+                  per ? `per-${per}` : '',
                   mineWork.has(date) ? 'work-me' : theirWork.has(date) ? 'work-partner' : '',
                   'day',
                   date === cursor.selected ? 'selected' : '',
@@ -290,12 +290,6 @@ export function CalendarView({
                       <span className="n">{parts(date).d}</span>
                     </span>
                     {wide && dayHol && <span className="hol-name">{dayHol.join(' · ')}</span>}
-                    {per && (
-                      <i
-                        className={`period-line ${per} ${c > 0 && date > first && periodOf(addDays(date, -1)) === per ? 'l' : ''} ${c < 6 && date < last && periodOf(addDays(date, 1)) === per ? 'r' : ''}`}
-                        aria-hidden="true"
-                      />
-                    )}
                     {lanes > 0 && stickers.length > 0 && (
                       <span className={`day-sticker n${stickers.length}`} aria-hidden="true">
                         {stickers.map((e, i) => (

@@ -5047,34 +5047,15 @@ button.news-card:disabled {
   flex: 1;
 }
 
-/* 생리 기록(2026-12-21, 시안 A): 칸 맨 아래 빨간 줄. 이어진 날은 한 줄로 잇고, 예정일은 점선. 스티커는 줄 위로 조금 비킨다 */
-.day .period-line {
-  position: absolute;
-  left: 5px;
-  right: 5px;
-  bottom: 2px;
-  height: 3px;
-  border-radius: 2px;
-  pointer-events: none;
+/* 생리 기록(2026-12-21, 사용자 '삼성 헬스 방식으로'): 날짜 숫자 뒤 옅은 빨간 원, 예정일은 빨간 점선 원.
+   오늘(검정 원)이 이긴다. 고른 날은 조금 더 진하게 */
+.day.per-rec:not(.today) .num {
+  background: color-mix(in srgb, var(--holiday) 20%, transparent);
 }
-.day .period-line.l {
-  left: 0;
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
+.day.per-rec.selected:not(.today) .num {
+  background: color-mix(in srgb, var(--holiday) 34%, transparent);
 }
-.day .period-line.r {
-  right: 0;
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-.day .period-line.rec {
-  background: var(--holiday);
-}
-.day .period-line.pred {
-  height: 2px;
-  background: repeating-linear-gradient(90deg, var(--holiday) 0 4px, transparent 4px 8px);
-  opacity: 0.8;
-}
-.day.has-period .day-sticker {
-  bottom: 7px;
+.day.per-pred:not(.today) .num {
+  outline: 1.5px dashed color-mix(in srgb, var(--holiday) 85%, transparent);
+  outline-offset: -1.5px;
 }
