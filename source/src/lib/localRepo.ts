@@ -656,12 +656,13 @@ export const localRepo: Repo = {
       localStorage.setItem(k, JSON.stringify(cur));
       return { ready: true, consent: true, key: cur.provider ? { provider: cur.provider, hint: cur.hint } : null, shared: true, guide: cur.guide ?? '' } as T;
     }
-    if (fn === 'aiChat' || fn === 'askAi' || fn === 'undoAiGuide') {
+    if (fn === 'aiChat' || fn === 'askAi' || fn === 'undoAiGuide' || fn === 'undoAiAdd') {
       // 미리보기: 알림 탭 AI 대화를 이 기기에만 흉내 낸다(실제 서버는 AI 가 읽고 답하며 지침에 담는다)
       const k = 'couple-calendar-demo-aichat';
       const list = JSON.parse(localStorage.getItem(k) ?? '[]') as Array<{ id: string; role: 'me' | 'ai'; body: string; createdAt: string; guide?: { note: string; undone: boolean } }>;
       const save = () => localStorage.setItem(k, JSON.stringify(list.slice(-100)));
       if (fn === 'aiChat') return { list } as T;
+      if (fn === 'undoAiAdd') throw new Error('not_found');
       if (fn === 'undoAiGuide') {
         const r = list.find((x) => x.id === p.id);
         if (!r?.guide) throw new Error('not_found');

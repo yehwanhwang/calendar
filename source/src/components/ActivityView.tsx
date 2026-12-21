@@ -7,7 +7,7 @@ import { formatDay, newId, nowTimeKST, todayKST } from '../lib/dates';
 import { isDemo } from '../lib/config';
 import { enablePush, pushState, type PushResult } from '../lib/push';
 import type { AiStatus } from '../lib/ai';
-import { buildTalk, groupLabel, targetsOf, type AiChatMsg } from '../lib/talk';
+import { addedLabel, buildTalk, groupLabel, targetsOf, type AiAdded, type AiChatMsg } from '../lib/talk';
 import { BotAvatar, Face } from './BotAvatar';
 import { Icon, Nav, SettingsButton } from './ui';
 
@@ -33,10 +33,11 @@ function when(iso: string, today: string): string {
  * 알림 = AI 와 나누는 대화 공간(2026-12-20 사용자: "알림 창 자체가 하나의 대화 공간이 되는 방식은 어때?").
  * 오래된 것이 위, 새것이 아래. AI 가 남긴 말(아침 브리핑·미리 챙겨요·물음 답)은 왼쪽 말풍선, 상대 소식·기념일은 테두리 작은 카드,
  * 내가 AI 에게 한 말은 오른쪽(나에게만 보인다). 아래 입력 칸에서 브리핑에 답하거나 묻고, 앞으로도 지킬 말은 AI 가 내 지침에 담는다.
+ * 말 속에 날짜가 정해진 약속·할 일이 있으면 AI 가 일정·할 일로 바로 넣고 답 아래에 보인다(누르면 그 일정·날짜, '되돌리기').
  * 줄기 규칙은 src/lib/talk.ts.
  */
 export function ActivityView() {
-  const { activity, me, partner, alone, members, events, memos, diary, markActivitySeen, repo, showToast } = useStore();
+  const { activity, me, partner, alone, members, events, memos, diary, markActivitySeen, repo, showToast, reload } = useStore();
   const bot = useMemo(() => botProfile(members), [members]);
   const botName = bot.name || 'AI';
   const aiOn = !!me?.prefs?.aiConsent;
@@ -110,11 +111,13 @@ export function ActivityView() {
       try {
         const r = await repo.ai<{ mine: AiChatMsg; reply: AiChatMsg }>('askAi', { id, text: body });
         setChat((list) => [...list.filter((m) => m.id !== id && m.id !== r.reply.id), r.mine, r.reply]);
+        // AI 가 일정·할 일을 넣었으면 달력에도 바로 보이게
+        if (r.reply.added?.items.length) await reload();
       } catch (e) {
         setChat((list) => list.map((m) => (m.id === id ? { ...m, sending: false, failed: (e as Error).message } : m)));
       }
     },
-    [repo],
+    [repo, reload],
   );
 
   const send = () => {
@@ -132,6 +135,22 @@ export function ActivityView() {
     } catch (e) {
       showToast((e as Error).message);
     }
+  };
+
+  const undoAdd = async (m: AiChatMsg) => {
+    try {
+      const r = await repo.ai<{ reply: AiChatMsg }>('undoAiAdd', { id: m.id });
+      setChat((list) => list.map((x) => (x.id === m.id ? r.reply : x)));
+      await reload();
+      showToast('넣은 것을 뺐어요.');
+    } catch (e) {
+      showToast((e as Error).message);
+    }
+  };
+
+  const openAdded = (a: AiAdded) => {
+    if (a.kind === 'event' && eventIds.has(a.eventId)) go(`/event/${a.eventId}?d=${a.date}`);
+    else go(`/?d=${a.date}`);
   };
 
   // 입력 칸: AI 를 켜고 부를 키가 있어야 쓴다. 아니면 켜는 길 하나만
@@ -267,6 +286,27 @@ export function ActivityView() {
               )}
             </span>
           )}
+          {m.added && (
+            <span className="talk-guide talk-added">
+              {m.added.undone ? (
+                '넣었다가 뺐어요'
+              ) : (
+                <>
+                  <Icon name="check" size={12} weight={2.4} />
+                  <span>
+                    {m.added.items.map((a) => (
+                      <button key={`${a.eventId}-${a.title}`} type="button" className="talk-added-item" onClick={() => openAdded(a)}>
+                        {addedLabel(a)}
+                      </button>
+                    ))}
+                    <button type="button" className="talk-retry talk-added-undo" onClick={() => void undoAdd(m)}>
+                      되돌리기
+                    </button>
+                  </span>
+                </>
+              )}
+            </span>
+          )}
         </div>
       </li>
     );
@@ -275,7 +315,7 @@ export function ActivityView() {
   return (
     <div className="screen ai-talk">
       <Nav right={<SettingsButton />} />
-      <h1 className="large-title">알림</h1>
+      <h1 className="large-title">비서</h1>
 
       {push === 'off' && (
         <div className="push-card">

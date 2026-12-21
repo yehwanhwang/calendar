@@ -945,7 +945,8 @@ export function createCoupleApp(env) {
       .catch((e) => env.log(`뒤 작업 실패 ${e && (e.code || e.stack || e.message)}`));
     if (env.defer) env.defer(run);
   };
-  const ctx = { env, store, live, data, memberOf, requireMember, partnerOf, write, queuePush, pushTo, sendPushes, newKey, nowIso, fmtDay, nim, fail, text, id, date, fileId, log, logAi, eventLog, notifies, trashFiles };
+  const ctx = { env, store, live, data, memberOf, requireMember, partnerOf, write, queuePush, pushTo, sendPushes, newKey, nowIso, fmtDay, nim, fail, text, id, date, fileId, log, logAi, eventLog, notifies, trashFiles, fns };
+  // fns: 기능이 화면 함수(saveEvent 등)를 그대로 불러 같은 규칙·알림을 타게 한다(features/ai-chat.js 의 일정·할 일 넣기)
   for (const make of FEATURES) {
     const f = make(ctx);
     if (f.onComment) commentHooks.push(f.onComment);
