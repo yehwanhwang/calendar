@@ -398,6 +398,18 @@ describe('달력에서 찍은 날(프리랜서 출근일)', () => {
     expect(() => applyMarks(m, { add: ['12/15'] }, '2026-12-12')).toThrow('bad_input:add');
   });
 
+  it('applyMarks: 생리 기록은 밑줄·스티커와 따로, 2년 남김', () => {
+    let m = applyMarks({ name: '출근', work: true, dates: ['2026-12-15'], days: { '2026-12-15': ['🍞'] } }, { periodAdd: ['2026-12-03', '2026-12-04', '2024-11-01', '2025-01-10'] }, '2026-12-12');
+    expect(m.period).toEqual(['2025-01-10', '2026-12-03', '2026-12-04']);
+    expect(m).toMatchObject({ dates: ['2026-12-15'], days: { '2026-12-15': ['🍞'] } });
+    // 밑줄·스티커만 바꿔도 생리 기록은 그대로
+    expect(applyMarks(m, { add: ['2026-12-16'] }, '2026-12-12').period).toEqual(m.period);
+    m = applyMarks(m, { periodRemove: ['2026-12-04', '2025-01-10'] }, '2026-12-12');
+    expect(m.period).toEqual(['2026-12-03']);
+    expect('period' in applyMarks(m, { periodRemove: ['2026-12-03'] }, '2026-12-12')).toBe(false);
+    expect(() => applyMarks(m, { periodAdd: ['12/03'] }, '2026-12-12')).toThrow('bad_input:periodAdd');
+  });
+
   it('applyMarks: 날짜 스티커는 하루 세 개까지, 밑줄과 따로', () => {
     let m = applyMarks({ name: '출근', work: true, dates: ['2026-12-15'] }, { set: { '2026-12-15': ['🍞'], '2026-12-16': ['🏃', '👨‍👩‍👧', '🏃'], '2025-11-01': ['🍞'] } }, '2026-12-12');
     expect(m.days).toEqual({ '2026-12-15': ['🍞'], '2026-12-16': ['🏃', '👨‍👩‍👧'] });

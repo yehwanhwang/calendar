@@ -278,7 +278,8 @@ export function seed(today = todayKST()): DemoData {
     members: [
       // 미리보기에서는 '출근'을 가려 둔 상태로 시작 — 카테고리 버튼에서 켜 볼 수 있다
       { userId: PERSON_A, role: 'a', name: '지우', prefs: { hidden: [CAT.work], seenAt: ago(160), aiConsent: ago(9000) } },
-      { userId: PERSON_B, role: 'b', name: '하늘', prefs: {} },
+      // 하늘의 생리 기록 두 번(28일 간격) → 나흘 뒤가 다음 예정일이라 달력 위 띠에도 보인다
+      { userId: PERSON_B, role: 'b', name: '하늘', prefs: { marks: { period: [-52, -51, -50, -49, -48, -24, -23, -22, -21, -20].map(d) } } },
     ],
     categories,
     events: [brunch, walk, trip, hike, recycle, grandma, met, firstTrip, dinner, friends, gym, work, ...past, ...todos],

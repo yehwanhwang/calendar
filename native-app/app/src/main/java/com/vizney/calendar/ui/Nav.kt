@@ -65,34 +65,47 @@ object Nav {
     }
 
     /**
-     * 달력에 표시하는 중: 밑줄 친 날(markWork)과 날짜 스티커(markDays). 시작할 때 내가 이미 해 둔 것으로 채운다.
-     * brush = 지금 고른 것: null 이면 밑줄, 아니면 그 스티커(마지막에 쓴 것이 남는다)
+     * 달력에 표시하는 중: 밑줄 친 날(markWork)과 날짜 스티커(markDays), 생리 기록(markPeriod). 시작할 때 내가 이미 해 둔 것으로 채운다.
+     * brush = 지금 고른 것: null 이면 밑줄, Period.BRUSH 면 생리, 아니면 그 스티커(마지막에 쓴 것이 남는다)
      */
     var marking by mutableStateOf(false)
     val markWork = mutableStateListOf<String>()
     val markDays = mutableStateMapOf<String, List<String>>()
     private var startWork: Set<String> = emptySet()
     private var startDays: Map<String, List<String>> = emptyMap()
+    val markPeriod = mutableStateListOf<String>()
+    private var startPeriod: Set<String> = emptySet()
     var brush by mutableStateOf<String?>(null)
 
     /** date 가 있으면 그날에도 고른 것을 넣는다(이미 있으면 그대로 둔다) */
-    fun startMarking(work: List<String>, days: Map<String, List<String>>, date: String?) {
+    fun startMarking(work: List<String>, days: Map<String, List<String>>, date: String?, period: List<String> = emptyList()) {
         endCopy()
-        startWork = work.toSet(); startDays = days.toMap()
+        startWork = work.toSet(); startDays = days.toMap(); startPeriod = period.toSet()
         markWork.clear(); markWork.addAll(work)
         markDays.clear(); markDays.putAll(days)
+        markPeriod.clear(); markPeriod.addAll(period)
         if (date != null && !hasMark(date)) toggleMark(date)
         sheetOpen = false
         marking = true
     }
 
-    private fun hasMark(date: String): Boolean = brush?.let { it in markDays[date].orEmpty() } ?: (date in markWork)
+    private fun hasMark(date: String): Boolean = when (val b = brush) {
+        null -> date in markWork
+        com.vizney.calendar.domain.Period.BRUSH -> date in markPeriod
+        else -> b in markDays[date].orEmpty()
+    }
 
     /** 표시 중 날짜 누르기: 고른 것이 있으면 빼고 없으면 넣는다. 스티커가 꽉 찬 날이면 false */
     fun toggleMark(date: String): Boolean {
         val b = brush
         if (b == null) {
             if (date in markWork) markWork.remove(date) else markWork.add(date)
+            return true
+        }
+        if (b == com.vizney.calendar.domain.Period.BRUSH) {
+            // 시작한 날만 누르면 평균 기간만큼 채우고, 기간 안을 누르면 거기서 끊는다
+            val next = com.vizney.calendar.domain.Period.toggle(markPeriod.toList(), date)
+            markPeriod.clear(); markPeriod.addAll(next)
             return true
         }
         val list = markDays[date].orEmpty()
@@ -108,6 +121,9 @@ object Nav {
     /** 시작 때와 달라진 밑줄: 넣을 날, 뺄 날 */
     fun workChanges(): Pair<List<String>, List<String>> = markWork.filter { it !in startWork } to startWork.filter { it !in markWork }
 
+    /** 시작 때와 달라진 생리 기록: 넣을 날, 뺄 날 */
+    fun periodChanges(): Pair<List<String>, List<String>> = markPeriod.filter { it !in startPeriod } to startPeriod.filter { it !in markPeriod }
+
     /** 시작 때와 달라진 스티커: 날짜 → 그날 스티커 전체(다 뗐으면 빈 목록) */
     fun dayChanges(): Map<String, List<String>> {
         val out = LinkedHashMap<String, List<String>>()
@@ -118,8 +134,8 @@ object Nav {
 
     fun endMarking() {
         marking = false
-        markWork.clear(); markDays.clear()
-        startWork = emptySet(); startDays = emptyMap()
+        markWork.clear(); markDays.clear(); markPeriod.clear()
+        startWork = emptySet(); startDays = emptyMap(); startPeriod = emptySet()
     }
 
     fun endCopy() {

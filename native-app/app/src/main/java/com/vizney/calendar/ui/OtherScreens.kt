@@ -395,9 +395,9 @@ fun SettingsScreen() {
             Divider()
             // 둘 다 쉬는 날은 두 사람이 있어야 뜻이 있다
             if (!alone) SettingRow(Ic.heart, "둘 다 쉬는 날", "일정을 보고 둘 다 쉬는 날을 찾아 함께 할 일을 제안해요") { Nav.push(Screen.FreeTime) }
-            SettingRow(Ic.check, "달력에 표시하기", "날짜를 길게 눌러도 돼요 · 출근은 밑줄, 스티커는 자유롭게") {
+            SettingRow(Ic.check, "달력에 표시하기", "날짜를 길게 눌러도 돼요 · 출근은 밑줄, 생리, 스티커") {
                 Nav.stack.clear(); Nav.tab = Tab.Calendar
-                Nav.startMarking(me?.prefs?.marks?.dates.orEmpty(), me?.prefs?.marks?.days.orEmpty(), null)
+                Nav.startMarking(me?.prefs?.marks?.dates.orEmpty(), me?.prefs?.marks?.days.orEmpty(), null, me?.prefs?.marks?.period.orEmpty())
             }
             SettingRow(Ic.heartLine, "기념일", if (alone) "2주 전에 일정 제안, 당일엔 축하" else "2주 전에 둘에게 맞는 일정 제안, 당일엔 축하") { Nav.push(Screen.Anniversaries) }
             Divider()
