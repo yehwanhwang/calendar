@@ -20,6 +20,8 @@ export interface AnniversaryInfo {
   together?: boolean;
   /** 매년 돌아오는 기념일이 아닌 하트 일정(알림·제안 없음) */
   star?: boolean;
+  /** 생리 예정일(일정이 아니라 표시하기의 생리 기록에서 짐작, 띠에만) */
+  period?: boolean;
 }
 
 /** 알림: 2주 전(일정 제안)과 당일(축하) 두 번만 */

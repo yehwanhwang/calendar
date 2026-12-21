@@ -160,7 +160,8 @@ data class BotProfile(val name: String, val avatar: Avatar?) {
 /**
  * 달력에 해 두는 표시 두 가지(서버 setMarks 가 저장).
  * dates = 밑줄 친 날(출근일처럼 요일이 그때그때 다른 일, 쉬는 날 찾기에 '일하는 날'로 씀),
- * days = 날짜 스티커(이모지, 하루 STICKER_MAX 개까지. 보이기만 함).
+ * days = 날짜 스티커(이모지, 하루 STICKER_MAX 개까지. 보이기만 함),
+ * period = 생리 기록.
  */
 @Serializable
 data class Marks(
@@ -168,6 +169,8 @@ data class Marks(
     val work: Boolean = true,
     val dates: List<String> = emptyList(),
     val days: Map<String, List<String>> = emptyMap(),
+    /** 생리 기록(피가 있던 날). 두 사람 달력에 같이 보이고 다음 예정일을 짐작한다(domain/Period.kt) */
+    val period: List<String> = emptyList(),
 ) {
     companion object {
         const val STICKER_MAX = 3

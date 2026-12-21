@@ -62,7 +62,7 @@ fun AnniversaryBand(items: List<Anniversary>, onClick: () -> Unit) {
     if (items.isEmpty()) return
     val p = LocalPalette.current
     val count = items.size
-    val pinned = items[0].dday == 0L
+    val pinned = items[0].dday == 0L && !items[0].period
     val ctx = LocalContext.current
     val animate = remember { animationsOn(ctx) }
     var cur by remember(count) { mutableIntStateOf(0) }
@@ -96,7 +96,7 @@ fun AnniversaryBand(items: List<Anniversary>, onClick: () -> Unit) {
         ) { x ->
             // D-day 는 늘 오른쪽 끝. 남은 자리는 이름이 먼저 쓰고, 날짜는 다 들어갈 때만 보인다.
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Ic.heart, null, tint = p.ink, modifier = Modifier.size(13.dp))
+                Icon(if (x.period) Ic.drop else Ic.heart, null, tint = p.ink, modifier = Modifier.size(13.dp))
                 Spacer(Modifier.width(7.dp))
                 LabelAndDate(x.label, Dates.formatDay(x.date), Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))

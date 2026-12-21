@@ -5046,3 +5046,16 @@ button.news-card:disabled {
 .talk-off span {
   flex: 1;
 }
+
+/* 생리 기록(2026-12-21, 사용자 '삼성 헬스 방식으로'): 날짜 숫자 뒤 옅은 빨간 원, 예정일은 빨간 점선 원.
+   오늘(검정 원)이 이긴다. 고른 날은 조금 더 진하게 */
+.day.per-rec:not(.today) .num {
+  background: color-mix(in srgb, var(--holiday) 20%, transparent);
+}
+.day.per-rec.selected:not(.today) .num {
+  background: color-mix(in srgb, var(--holiday) 34%, transparent);
+}
+.day.per-pred:not(.today) .num {
+  outline: 1.5px dashed color-mix(in srgb, var(--holiday) 85%, transparent);
+  outline-offset: -1.5px;
+}

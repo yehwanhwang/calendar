@@ -50,6 +50,7 @@ const paths = {
   ),
   arrowUp: <path d="M12 19V5M6 11l6-6 6 6" />,
   heart: <path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z" />,
+  drop: <path d="M12 3.5s-6 6.4-6 10.6a6 6 0 0 0 12 0c0-4.2-6-10.6-6-10.6z" />,
   photo: (
     <>
       <rect x="3.5" y="5" width="17" height="14" rx="2.5" />
