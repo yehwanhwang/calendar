@@ -5046,3 +5046,35 @@ button.news-card:disabled {
 .talk-off span {
   flex: 1;
 }
+
+/* 생리 기록(2026-12-21, 시안 A): 칸 맨 아래 빨간 줄. 이어진 날은 한 줄로 잇고, 예정일은 점선. 스티커는 줄 위로 조금 비킨다 */
+.day .period-line {
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  bottom: 2px;
+  height: 3px;
+  border-radius: 2px;
+  pointer-events: none;
+}
+.day .period-line.l {
+  left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.day .period-line.r {
+  right: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.day .period-line.rec {
+  background: var(--holiday);
+}
+.day .period-line.pred {
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--holiday) 0 4px, transparent 4px 8px);
+  opacity: 0.8;
+}
+.day.has-period .day-sticker {
+  bottom: 7px;
+}

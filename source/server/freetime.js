@@ -67,7 +67,10 @@ export function cleanOffPattern(p) {
 //   dates = 밑줄 친 날(프리랜서 출근일처럼 요일이 그때그때 다른 일). work 면 일하는 날로 보고,
 //           패턴이 없으면 '밑줄이 하나라도 있는 달'에서 밑줄 없는 날을 쉬는 날로 본다.
 //   days  = 날짜 스티커(이모지, 하루 STICKER_MAX 개까지). 보이기만 하고 계산에는 안 쓴다.
+//   period = 생리 기록(피가 있던 날). 기간·주기 평균으로 다음 예정일을 짐작한다(src/lib/period.ts). 2년 남긴다.
+//            두 사람 달력에 같이 보인다. AI 에는 보내지 않는다.
 export const MARK_MAX = 400;
+const PERIOD_KEEP = 731;
 export const STICKER_MAX = 3;
 
 /** 이모지 하나(또는 글자 하나)만 받는다. 아니면 bad_input:emoji */
@@ -89,8 +92,9 @@ const cleanStickers = (v) => {
 };
 
 /**
- * 표시 바꾸기. p = { add?: [날짜], remove?: [날짜], set?: { 날짜: [이모지]|null }, name?, work? }
- *   add·remove 는 밑줄(dates), set 은 그날 스티커 전체(빈 값이면 뗌). 1년 넘게 지난 날짜는 버린다.
+ * 표시 바꾸기. p = { add?: [날짜], remove?: [날짜], set?: { 날짜: [이모지]|null }, periodAdd?: [날짜], periodRemove?: [날짜], name?, work? }
+ *   add·remove 는 밑줄(dates), set 은 그날 스티커 전체(빈 값이면 뗌), periodAdd·periodRemove 는 생리 기록.
+ *   1년(생리 기록은 2년) 넘게 지난 날짜는 버린다.
  */
 export function applyMarks(prev, p, today) {
   const base = prev ?? { name: '출근', work: true, dates: [] };
@@ -120,7 +124,12 @@ export function applyMarks(prev, p, today) {
     if (!name) fail('bad_input:name');
   }
   const work = p.work === undefined ? base.work !== false : p.work !== false;
-  return { name, work, dates, days };
+  const pAdd = dateList(p.periodAdd, 'periodAdd');
+  const pRemove = new Set(dateList(p.periodRemove, 'periodRemove'));
+  const pOldest = addDays(today, -PERIOD_KEEP);
+  const period = [...new Set([...(base.period ?? []), ...pAdd])].filter((d) => !pRemove.has(d) && d >= pOldest).sort();
+  if (period.length > MARK_MAX) fail('bad_input:too_many');
+  return { name, work, dates, days, ...(period.length ? { period } : {}) };
 }
 
 /** 쉬는 날 계산에 쓸 패턴: offPattern 에 '밑줄 친 날(일하는 날)'을 얹는다 */

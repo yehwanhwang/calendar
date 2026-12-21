@@ -6,7 +6,7 @@
 //
 // 화면이 부르는 함수
 //   setOffPattern({ pattern, region?, weekly? }) → member   짐작이 틀렸을 때 고치기(null 이면 다시 짐작), 동네, 주간 알림
-//   setMarks({ add?, remove?, set?, name?, work? }) → member   달력 표시: 밑줄 친 날(add·remove, work 면 쉬는 날 계산에 '일하는 날'로)과 날짜 스티커(set: {날짜: [이모지]})
+//   setMarks({ add?, remove?, set?, name?, work? }) → member   달력 표시: 밑줄 친 날(add·remove, work 면 쉬는 날 계산에 '일하는 날'로)과 날짜 스티커(set: {날짜: [이모지]}), 생리 기록(periodAdd·periodRemove)
 //   freeDays({ from, to }) → { days, missing, patterns:{a,b}, profile }   둘 다 쉬는 날(최대 400일)
 //   askFreeTime({ q }) → { answer, picks:[{date, idea}], days, ai }     "이번 달 둘 다 쉬는 날 언제야?"
 // 서버만 부르는 함수(cron, 목 20시 KST)

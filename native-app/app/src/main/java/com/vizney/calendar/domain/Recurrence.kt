@@ -100,6 +100,8 @@ data class Anniversary(
     val label: String = event.title,
     /** 매년 돌아오는 기념일이 아닌 하트 일정(알림·제안 없음) */
     val star: Boolean = false,
+    /** 생리 예정일(일정이 아니라 표시하기의 생리 기록에서 짐작, 띠에만) */
+    val period: Boolean = false,
 ) {
     val ddayLabel get() = if (dday == 0L) "D-day" else "D-$dday"
     val title get() = label

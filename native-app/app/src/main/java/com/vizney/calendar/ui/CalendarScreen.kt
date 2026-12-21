@@ -9,6 +9,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.selected
 import com.vizney.calendar.domain.Marks
+import com.vizney.calendar.domain.Period
 import kotlin.math.roundToInt
 import kotlin.math.abs
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -149,12 +150,22 @@ fun CalendarScreen() {
     val visible = remember(s) { s.visibleEvents }
     val calEvents = remember(visible, todoId) { visible.filter { it.categoryId != todoId || todoId == null } }
     val todoLists = remember(s) { s.visibleTodoLists }
-    val anniversaries = remember(s.events, today) { bandItems(Anniversaries.upcomingDays(s.events.values, today, Anniversaries.BAND_DAYS)) }
     var showFilter by remember { mutableStateOf(false) }
     val alone = rememberAlone(s)
     // 달력 표시: 밑줄 친 날(출근 등)은 날짜 숫자 밑줄, 스티커(이모지)는 칸 맨 아래
     val myMarks = s.me?.prefs?.marks
     val partnerMarks = s.partner?.prefs?.marks
+    // 생리 기록: 칸 맨 아래 빨간 줄(예정일은 점선). 두 사람 기록을 합쳐 같이 본다. 표시하는 중이면 내 것은 고르는 중인 것
+    val myPeriod = if (Nav.marking) Nav.markPeriod.toList() else myMarks?.period.orEmpty()
+    val periodView = remember(myPeriod, partnerMarks, today) { Period.view(listOf(myPeriod, partnerMarks?.period), today) }
+    val anniversaries = remember(s.events, today, myMarks, partnerMarks) {
+        val list = Anniversaries.upcomingDays(s.events.values, today, Anniversaries.BAND_DAYS).toMutableList()
+        // 생리 예정일이 일주일 안이면 띠에 같이(하트 대신 물방울)
+        Period.band(listOf(myMarks?.period, partnerMarks?.period), today)?.let { (date, dday) ->
+            list += com.vizney.calendar.domain.Anniversary(CalEvent(id = "~period", title = "생리 예정", startDate = date), date, dday, 0, label = "생리 예정", period = true)
+        }
+        bandItems(list.sortedWith(compareBy({ it.dday }, { it.period })))
+    }
     val marks = MarkInput(
         mineWork = if (Nav.marking) Nav.markWork.toSet() else remember(myMarks) { myMarks?.dates.orEmpty().toSet() },
         theirWork = remember(partnerMarks) { partnerMarks?.dates.orEmpty().toSet() },
@@ -165,6 +176,7 @@ fun CalendarScreen() {
         // 혼자 쓸 때는 이름 없이 '출근'만
         me = if (alone) "" else s.myName,
         partner = s.partnerName,
+        period = periodView,
     )
 
     val copying = Nav.copyFrom?.let { s.events[it] }
@@ -198,7 +210,7 @@ fun CalendarScreen() {
     // 날짜를 길게 누르면 표시하기 시작(그날에도 고른 것이 들어감)
     fun longDay(date: String) {
         if (copying != null || Nav.marking) return openDay(date, true)
-        Nav.startMarking(myMarks?.dates.orEmpty(), myMarks?.days.orEmpty(), date)
+        Nav.startMarking(myMarks?.dates.orEmpty(), myMarks?.days.orEmpty(), date, myMarks?.period.orEmpty())
     }
 
     BackHandler(enabled = Nav.sheetOpen && Nav.stack.isEmpty() && copying == null && !Nav.marking) { Nav.sheetOpen = false }
@@ -216,7 +228,7 @@ fun CalendarScreen() {
             IconBtn(Ic.close, "표시 그만두기") { Nav.endMarking() }
             Column(Modifier.weight(1f)) {
                 Text("달력에 표시하기", style = T.sans(17.sp, FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("밑줄이나 스티커를 고르고 날짜를 눌러요. 다시 누르면 빠져요.", style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("밑줄·생리·스티커를 고르고 날짜를 눌러요. 다시 누르면 빠져요.", style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Text("${month.monthValue}월", style = T.num(20.sp, FontWeight.ExtraBold))
         } else if (copying != null) Row(
@@ -352,6 +364,7 @@ private fun MonthGrid(
                             val picked = Nav.copyFrom != null && date in Nav.copyPicks
                             val isSel = date == Nav.selected && Nav.copyFrom == null && !Nav.marking
                             val dayStickers = marks.stickers(date)
+                            val per = marks.period.state(date)
                             val myWork = date in marks.mineWork
                             val anyWork = myWork || date in marks.theirWork
                             Box(
@@ -390,9 +403,15 @@ private fun MonthGrid(
                                     Modifier.align(Alignment.BottomEnd).padding(4.dp).size(16.dp).clip(CircleShape).background(p.ink),
                                     contentAlignment = Alignment.Center,
                                 ) { Icon(Ic.check, "고름", tint = p.onInk, modifier = Modifier.size(11.dp)) }
+                                // 생리: 칸 맨 아래 빨간 줄. 이어진 날은 한 줄로 잇고(주 끝에서 끊김), 예정일은 점선
+                                if (per != null) {
+                                    val l = c > 0 && marks.period.state(Dates.addDays(date, -1)) == per
+                                    val r = c < 6 && marks.period.state(Dates.addDays(date, 1)) == per
+                                    PeriodLine(per == "pred", l, r, Modifier.align(Alignment.BottomCenter).alpha(if (inMonth) 1f else 0.4f))
+                                }
                                 // 스티커: 칸 맨 아래 가운데(여럿이면 나란히 조금 작게). 시트를 펼쳐 칸이 낮으면 점 줄에 작게
                                 if (dayStickers.isNotEmpty() && !dotsOnly) Row(
-                                    Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).alpha(if (inMonth) 1f else 0.4f),
+                                    Modifier.align(Alignment.BottomCenter).padding(bottom = if (per != null) 7.dp else 3.dp).alpha(if (inMonth) 1f else 0.4f),
                                     horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     for (e in dayStickers) Text(
@@ -464,6 +483,29 @@ private fun MonthGrid(
     }
 }
 
+/** 생리 줄: 칸 맨 아래 빨간 줄(예정일은 점선). 앞뒤 날과 이어지면 그쪽 끝을 칸 끝까지 */
+@Composable
+private fun PeriodLine(predicted: Boolean, joinLeft: Boolean, joinRight: Boolean, modifier: Modifier) {
+    val p = LocalPalette.current
+    androidx.compose.foundation.Canvas(
+        modifier.fillMaxWidth().padding(start = if (joinLeft) 0.dp else 4.dp, end = if (joinRight) 0.dp else 4.dp, bottom = 2.dp).height(3.dp),
+    ) {
+        val y = size.height / 2
+        if (predicted) {
+            drawLine(
+                p.red, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), strokeWidth = 2.dp.toPx(),
+                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())), alpha = 0.85f,
+            )
+        } else {
+            val r = androidx.compose.ui.geometry.CornerRadius(size.height / 2)
+            drawRoundRect(p.red, cornerRadius = r)
+            // 이어지는 쪽은 둥글지 않게
+            if (joinLeft) drawRect(p.red, size = androidx.compose.ui.geometry.Size(size.height, size.height))
+            if (joinRight) drawRect(p.red, topLeft = androidx.compose.ui.geometry.Offset(size.width - size.height, 0f), size = androidx.compose.ui.geometry.Size(size.height, size.height))
+        }
+    }
+}
+
 /** 표시하는 중 아래: 밑줄·스티커 고르기 줄 + 이 달 표시한 수 + 완료 */
 @Composable
 private fun MarkBar(month: YearMonth, saved: Map<String, List<String>>) {
@@ -474,12 +516,18 @@ private fun MarkBar(month: YearMonth, saved: Map<String, List<String>>) {
         (Marks.PRESETS + saved.values.flatten().groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key }).distinct()
     }
     val brush = Nav.brush
-    val all = (choices + listOfNotNull(brush?.takeIf { it !in choices })).distinct()
+    val all = (choices + listOfNotNull(brush?.takeIf { it !in choices && it != Period.BRUSH })).distinct()
     val ym = month.toString()
-    val inMonth = if (brush == null) Nav.markWork.count { it.startsWith(ym) } else Nav.markDays.count { it.key.startsWith(ym) && brush in it.value }
+    val isPeriod = brush == Period.BRUSH
+    val inMonth = when {
+        brush == null -> Nav.markWork.count { it.startsWith(ym) }
+        isPeriod -> Nav.markPeriod.count { it.startsWith(ym) }
+        else -> Nav.markDays.count { it.key.startsWith(ym) && brush in it.value }
+    }
     val (addWork, removeWork) = Nav.workChanges()
     val setDays = Nav.dayChanges()
-    val changed = (addWork + removeWork + setDays.keys).distinct().size
+    val (addPeriod, removePeriod) = Nav.periodChanges()
+    val changed = (addWork + removeWork + setDays.keys + addPeriod + removePeriod).distinct().size
     Column(Modifier.fillMaxWidth().background(p.bg).navigationBarsPadding()) {
         Divider()
         Row(
@@ -493,6 +541,8 @@ private fun MarkBar(month: YearMonth, saved: Map<String, List<String>>) {
                     Box(Modifier.size(13.dp, 2.dp).clip(RoundedCornerShape(1.dp)).background(p.ink))
                 }
             }
+            // 그다음: 생리(시작한 날만 누르면 평균 기간만큼 채워짐)
+            MarkChip(on = isPeriod, label = "생리 고르기", onClick = { Nav.brush = Period.BRUSH }) { Text("🩸", style = T.sans(21.sp)) }
             for (e in all) MarkChip(on = e == brush, label = "$e 고르기", onClick = { Nav.brush = e }) { Text(e, style = T.sans(21.sp)) }
             MarkChip(on = false, label = "다른 스티커", onClick = { custom = true }) { Icon(Ic.plus, null, tint = p.muted, modifier = Modifier.size(16.dp)) }
         }
@@ -501,9 +551,12 @@ private fun MarkBar(month: YearMonth, saved: Map<String, List<String>>) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("${month.monthValue}월 ${brush ?: "밑줄"} ${inMonth}일", style = T.bodyBold)
+                Text("${month.monthValue}월 ${if (isPeriod) "생리" else brush ?: "밑줄"} ${inMonth}일", style = T.bodyBold)
                 Text(
                     when {
+                        isPeriod -> Period.predict(Nav.markPeriod.toList(), Dates.today(), 1).firstOrNull()
+                            ?.let { "다음은 ${Dates.formatDay(it.start)}쯤이에요 · 두 사람 달력에 같이 보여요" }
+                            ?: "시작한 날만 누르면 ${Period.stats(Nav.markPeriod.toList()).length}일이 채워져요"
                         changed > 0 -> "${changed}일 바뀜 · 옆으로 밀면 다른 달"
                         brush == null -> "밑줄 친 날은 출근으로 계산해요"
                         else -> "스티커는 하루에 ${Marks.STICKER_MAX}개까지 붙여요"
@@ -513,7 +566,7 @@ private fun MarkBar(month: YearMonth, saved: Map<String, List<String>>) {
             }
             BigButton("완료", modifier = Modifier.padding(start = 12.dp).widthIn(min = 88.dp).height(48.dp)) {
                 if (changed > 0) {
-                    Repo.setMarks(add = addWork, remove = removeWork, set = setDays)
+                    Repo.setMarks(add = addWork, remove = removeWork, set = setDays, periodAdd = addPeriod, periodRemove = removePeriod)
                     Repo.emitError("달력 표시를 저장했어요.")
                 }
                 Nav.endMarking()
@@ -672,6 +725,7 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
                         modifier = Modifier.border(1.dp, p.ink, RoundedCornerShape(999.dp)).padding(horizontal = 7.dp, vertical = 1.dp),
                     )
                 }
+                marks.period.label(date)?.let { Text(it, style = T.sans(12.sp, FontWeight.Medium), color = p.red, maxLines = 1, softWrap = false) }
                 marks.stickers(date).takeIf { it.isNotEmpty() }?.let { Text(it.joinToString(" "), style = T.sans(16.sp), maxLines = 1, softWrap = false) }
                 Text(
                     if (open) "" else summary, style = T.sans(13.sp), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -938,6 +992,7 @@ private class MarkInput(
     val mineWork: Set<String>, val theirWork: Set<String>,
     val mine: Map<String, List<String>>, val theirs: Map<String, List<String>>,
     val myName: String, val theirName: String, val me: String, val partner: String,
+    val period: Period.View,
 ) {
     /** 그날 밑줄 한 마디: '지우 출근 · 하늘 학원' (나·짝이 아니라 각자 이름) */
     fun workLabel(date: String): String? = listOfNotNull(
@@ -951,6 +1006,7 @@ private class MarkInput(
     /** 읽어 주는 말: '지우 출근, 스티커 🍞 ❤️' */
     fun label(date: String): String? = listOfNotNull(
         workLabel(date),
+        period.label(date),
         stickers(date).takeIf { it.isNotEmpty() }?.let { "스티커 " + it.joinToString(" ") },
     ).joinToString(", ").ifEmpty { null }
 }

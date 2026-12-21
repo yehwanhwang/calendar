@@ -9,6 +9,7 @@ import type { CalEvent, Occurrence } from '../lib/types';
 import { REPEAT_LABEL } from '../lib/types';
 import { formatLunar } from '../lib/lunar';
 import { dayStickers, stickersOf } from '../lib/marks';
+import { periodBand, periodLabel, periodView } from '../lib/period';
 import { isDemo } from '../lib/config';
 import { Icon, IconBtn, SettingsButton, Sheet } from './ui';
 import { CategoryFilterSheet } from './CategoryViews';
@@ -74,7 +75,10 @@ export function CalendarView({
   const theirs = useMemo(() => stickersOf(theirMarks), [theirMarks]);
   const workLabel = (date: string) =>
     [mineWork.has(date) ? (alone ? myMarks?.name || '출근' : `${me?.name?.trim() || '나'} ${myMarks?.name || '출근'}`) : '', theirWork.has(date) ? `${partner?.name || '상대방'} ${theirMarks?.name || '출근'}` : ''].filter(Boolean).join(' · ');
-  const markLabel = (date: string) => [workLabel(date), dayStickers(mine, theirs, date).join(' ')].filter(Boolean).join(' ');
+  // 생리 기록(표시하기의 🩸, 앱에서 넣음): 칸 맨 아래 빨간 줄, 예정일은 점선. 두 사람 기록을 합쳐 같이 본다
+  const period = useMemo(() => periodView([myMarks?.period, theirMarks?.period], today), [myMarks, theirMarks, today]);
+  const periodOf = (date: string) => (period.rec.has(date) ? 'rec' : period.pred.has(date) ? 'pred' : '');
+  const markLabel = (date: string) => [workLabel(date), periodLabel(period, date), dayStickers(mine, theirs, date).join(' ')].filter(Boolean).join(' ');
 
   const first = ymd(cursor.y, cursor.m, 1);
   const last = ymd(cursor.y, cursor.m, daysInMonth(cursor.y, cursor.m));
@@ -130,7 +134,13 @@ export function CalendarView({
     [occs, weeks, gridStart, lanes, first, last, mine, theirs],
   );
   const dayOccs = useMemo(() => onDay(expandAll(calEvents, cursor.selected, cursor.selected), cursor.selected), [calEvents, cursor.selected]);
-  const anniversaries = useMemo(() => upcomingDays(visible, today, BAND_DAYS).slice(0, 5), [visible, today]);
+  const anniversaries = useMemo(() => {
+    const list = upcomingDays(visible, today, BAND_DAYS);
+    // 생리 예정일이 일주일 안이면 띠에 같이(하트 대신 물방울)
+    const pb = periodBand([myMarks?.period, theirMarks?.period], today);
+    if (pb) list.push({ event: { id: '~period', title: '생리 예정' } as CalEvent, date: pb.date, dday: pb.dday, years: 0, days: 0, kind: 'other', label: '생리 예정', key: `~period:${pb.date}`, period: true });
+    return list.sort((a, b) => a.dday - b.dday || Number(!!a.period) - Number(!!b.period)).slice(0, 5);
+  }, [visible, today, myMarks, theirMarks]);
 
   const select = (date: string) => {
     // 넓은 화면: 누르면 고르기만 하고 오른쪽에 그날 목록 (빈 날도). 일정 방이 열려 있었으면 그날 목록으로
@@ -245,8 +255,10 @@ export function CalendarView({
                 const items = lists.flatMap((e) => e.checklist);
                 const left = items.filter((x) => !x.done).length;
                 const stickers = dayStickers(mine, theirs, date);
+                const per = periodOf(date);
                 const cls = [
                   stickers.length ? 'has-sticker' : '',
+                  per ? 'has-period' : '',
                   mineWork.has(date) ? 'work-me' : theirWork.has(date) ? 'work-partner' : '',
                   'day',
                   date === cursor.selected ? 'selected' : '',
@@ -278,6 +290,12 @@ export function CalendarView({
                       <span className="n">{parts(date).d}</span>
                     </span>
                     {wide && dayHol && <span className="hol-name">{dayHol.join(' · ')}</span>}
+                    {per && (
+                      <i
+                        className={`period-line ${per} ${c > 0 && date > first && periodOf(addDays(date, -1)) === per ? 'l' : ''} ${c < 6 && date < last && periodOf(addDays(date, 1)) === per ? 'r' : ''}`}
+                        aria-hidden="true"
+                      />
+                    )}
                     {lanes > 0 && stickers.length > 0 && (
                       <span className={`day-sticker n${stickers.length}`} aria-hidden="true">
                         {stickers.map((e, i) => (
@@ -551,10 +569,10 @@ function DaySheet({
 const PEEK = 64;
 
 /** 띠·목록 앞 아이콘: 하트 하나로 통일 */
-function DayIcon() {
+function DayIcon({ a }: { a?: AnniversaryInfo }) {
   return (
     <span className="ticker-heart">
-      <Icon name="heart" size={13} filled />
+      <Icon name={a?.period ? 'drop' : 'heart'} size={13} filled />
     </span>
   );
 }
@@ -562,7 +580,7 @@ function DayIcon() {
 /** 하트 띠(기념일 + 하트 켠 일정): 가까운 순으로 4초마다 넘어가고, 오늘이 기념일이면 그것만 고정. 누르면 기념일 목록 */
 function AnniversaryTicker({ items, onOpen }: { items: AnniversaryInfo[]; onOpen: () => void }) {
   const count = items.length;
-  const pinned = items[0].dday === 0;
+  const pinned = items[0].dday === 0 && !items[0].period;
   const [s, setS] = useState({ cur: 0, prev: -1, n: 0 });
   const held = useRef(false);
 
@@ -596,7 +614,7 @@ function AnniversaryTicker({ items, onOpen }: { items: AnniversaryInfo[]; onOpen
       <span className="ticker-window">
         {prev && (
           <span key={`out-${s.n}`} className="ticker-item out">
-            <DayIcon />
+            <DayIcon a={prev} />
             <span className="tw">
               <span className="t">{text(prev)}</span>
               <span className="w">{formatDay(prev.date)}</span>
@@ -605,7 +623,7 @@ function AnniversaryTicker({ items, onOpen }: { items: AnniversaryInfo[]; onOpen
           </span>
         )}
         <span key={`in-${s.n}`} className={`ticker-item ${s.n > 0 ? 'in' : ''}`}>
-          <DayIcon />
+          <DayIcon a={cur} />
           <span className="tw">
             <span className="t">{text(cur)}</span>
             <span className="w">{formatDay(cur.date)}</span>
