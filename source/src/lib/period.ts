@@ -10,6 +10,11 @@ const LOOK = 6;
 /** 이보다 짧거나 긴 간격은 빠뜨린 기록으로 보고 주기 평균에서 뺀다 */
 const GAP_MIN = 15;
 const GAP_MAX = 60;
+/**
+ * 달력 숫자의 생리 원은 켤 때만 보인다(2026-12-21 사용자 '항상 원으로 보이면 지저분, 원할 때만').
+ * 카테고리 보기에서 켜면 prefs.hidden 에 이 값을 둔다(사람마다, 기본 꺼짐). 띠의 D-day 는 늘 보인다
+ */
+export const PERIOD_SHOW = '~period';
 /** 달력 위 띠에는 예정일이 이만큼 남았을 때부터 보인다 */
 export const PERIOD_BAND_DAYS = 7;
 

@@ -58,6 +58,8 @@ data class Session(val token: String, val userId: String, val name: String = "")
 /** 폰에 두는 사본. 서버와 같은 표 7개. */
 /** prefs.hidden 에 이 문자열이 있으면 상대 할 일도 보인다 */
 const val PARTNER_TODOS = "~partner-todos"
+/** 달력 숫자의 생리 원을 보일지(prefs.hidden 에 두는 켜짐 표시, 기본 꺼짐. 웹 PERIOD_SHOW 와 같은 값) */
+const val SHOW_PERIOD = "~period"
 
 /** 서버의 두 자리 값 짝(예전 서버는 husband/wife, 새 서버는 a/b). 화면에는 쓰지 않는다. */
 val ROLE_PAIR = mapOf("husband" to "wife", "wife" to "husband", "a" to "b", "b" to "a")
@@ -107,6 +109,9 @@ data class Snapshot(
     val canWriteTodo: Boolean get() = me != null
     /** 상대 할 일도 볼지: 서버 설정(prefs.hidden)에 표시 문자열로 둔다(서버를 바꾸지 않으려고) */
     val showPartnerTodos: Boolean get() = PARTNER_TODOS in hidden
+    val showPeriod: Boolean get() = SHOW_PERIOD in hidden
+    /** 두 사람 중 누구라도 생리 기록이 있는지 */
+    val hasPeriod: Boolean get() = members.values.any { it.prefs.marks?.period?.isNotEmpty() == true }
     /** 내 달력에 보일 할 일 목록: 기본은 내 것만 */
     val visibleTodoLists: List<CalEvent> get() {
         val todo = todoCategory?.id ?: return emptyList()

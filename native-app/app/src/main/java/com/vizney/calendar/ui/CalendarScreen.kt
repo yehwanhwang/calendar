@@ -261,7 +261,7 @@ fun CalendarScreen() {
                 if (month != YearMonth.from(LocalDate.parse(today))) Pill("오늘") { goToday() }
                 IconBtn(Ic.search, "검색") { Nav.push(Screen.Search) }
                 // 혼자 쓰고 일정 카테고리가 하나뿐이면 가릴 것이 없어 단추를 두지 않는다(가려 둔 게 남아 있으면 풀 수 있게 둔다)
-                if (!(alone && s.oneCategory) || s.hidden.any { !it.startsWith("~") }) IconBtn(Ic.layers, "카테고리 보기") { showFilter = true }
+                if (!(alone && s.oneCategory) || s.hasPeriod || s.hidden.any { !it.startsWith("~") }) IconBtn(Ic.layers, "카테고리 보기") { showFilter = true }
                 SettingsBtn()
             }
             AnniversaryBand(anniversaries) { Nav.push(Screen.Anniversaries) }
@@ -365,7 +365,8 @@ private fun MonthGrid(
                             val picked = Nav.copyFrom != null && date in Nav.copyPicks
                             val isSel = date == Nav.selected && Nav.copyFrom == null && !Nav.marking
                             val dayStickers = marks.stickers(date)
-                            val per = marks.period.state(date)
+                            // 원은 카테고리 보기에서 켰을 때(또는 표시하는 중)만. 기본 꺼짐(사용자 '원할 때만')
+                            val per = if (s.showPeriod || Nav.marking) marks.period.state(date) else null
                             val myWork = date in marks.mineWork
                             val anyWork = myWork || date in marks.theirWork
                             Box(
@@ -946,6 +947,27 @@ private fun CategoryFilter(s: Snapshot) {
                     onCheckedChange = {
                         val hidden = s.hidden.toMutableSet()
                         if (on) hidden.add(c.id) else hidden.remove(c.id)
+                        s.me?.let { me -> Repo.savePrefs(me.prefs.copy(hidden = hidden.toList())) }
+                    },
+                    colors = SwitchDefaults.colors(checkedTrackColor = p.ink, checkedThumbColor = p.onInk, uncheckedTrackColor = p.soft, uncheckedBorderColor = p.faint, uncheckedThumbColor = p.faint),
+                )
+            }
+        }
+        // 생리 기록이 있을 때만: 달력 숫자의 원은 켤 때만 보인다(기본 꺼짐, 내 달력에서만). 띠의 D-day 는 늘
+        if (s.hasPeriod) {
+            Spacer(Modifier.height(10.dp))
+            Divider()
+            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(Ic.drop, null, tint = p.red, modifier = Modifier.size(18.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("생리 날짜 보기", style = T.body)
+                    Text("달력 숫자에 원으로 보여요. 꺼도 예정일 일주일 전부터 위 띠에 떠요.", style = T.small, color = p.muted)
+                }
+                Switch(
+                    checked = s.showPeriod,
+                    onCheckedChange = { on ->
+                        val hidden = s.hidden.toMutableSet()
+                        if (on) hidden.add(com.vizney.calendar.data.SHOW_PERIOD) else hidden.remove(com.vizney.calendar.data.SHOW_PERIOD)
                         s.me?.let { me -> Repo.savePrefs(me.prefs.copy(hidden = hidden.toList())) }
                     },
                     colors = SwitchDefaults.colors(checkedTrackColor = p.ink, checkedThumbColor = p.onInk, uncheckedTrackColor = p.soft, uncheckedBorderColor = p.faint, uncheckedThumbColor = p.faint),

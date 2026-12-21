@@ -9,7 +9,7 @@ import type { CalEvent, Occurrence } from '../lib/types';
 import { REPEAT_LABEL } from '../lib/types';
 import { formatLunar } from '../lib/lunar';
 import { dayStickers, stickersOf } from '../lib/marks';
-import { periodBand, periodLabel, periodView } from '../lib/period';
+import { PERIOD_SHOW, periodBand, periodLabel, periodView } from '../lib/period';
 import { isDemo } from '../lib/config';
 import { Icon, IconBtn, SettingsButton, Sheet } from './ui';
 import { CategoryFilterSheet } from './CategoryViews';
@@ -75,9 +75,12 @@ export function CalendarView({
   const theirs = useMemo(() => stickersOf(theirMarks), [theirMarks]);
   const workLabel = (date: string) =>
     [mineWork.has(date) ? (alone ? myMarks?.name || '출근' : `${me?.name?.trim() || '나'} ${myMarks?.name || '출근'}`) : '', theirWork.has(date) ? `${partner?.name || '상대방'} ${theirMarks?.name || '출근'}` : ''].filter(Boolean).join(' · ');
-  // 생리 기록(표시하기의 🩸, 앱에서 넣음): 삼성 헬스처럼 날짜 숫자에 옅은 빨간 원, 예정일은 빨간 점선 원. 두 사람 기록을 합쳐 같이 본다
+  // 생리 기록(표시하기의 🩸, 앱에서 넣음): 삼성 헬스처럼 날짜 숫자에 옅은 빨간 원, 예정일은 빨간 점선 원. 두 사람 기록을 합쳐 같이 본다.
+  // 원은 카테고리 보기에서 켤 때만(기본 꺼짐). 띠의 D-day·하루 목록의 '생리 2일째'는 늘
   const period = useMemo(() => periodView([myMarks?.period, theirMarks?.period], today), [myMarks, theirMarks, today]);
-  const periodOf = (date: string) => (period.rec.has(date) ? 'rec' : period.pred.has(date) ? 'pred' : '');
+  const hasPeriod = !!(myMarks?.period?.length || theirMarks?.period?.length);
+  const showPeriod = hidden.has(PERIOD_SHOW);
+  const periodOf = (date: string) => (!showPeriod ? '' : period.rec.has(date) ? 'rec' : period.pred.has(date) ? 'pred' : '');
   const markLabel = (date: string) => [workLabel(date), periodLabel(period, date), dayStickers(mine, theirs, date).join(' ')].filter(Boolean).join(' ');
 
   const first = ymd(cursor.y, cursor.m, 1);
@@ -222,7 +225,7 @@ export function CalendarView({
             </button>
           )}
           {/* 일정 카테고리가 하나뿐이면 가릴 것이 없어 단추를 두지 않는다(가려 둔 게 남아 있으면 풀 수 있게 둔다) */}
-          {(!oneCategory || [...hidden].some((id) => !id.startsWith('~'))) && <IconBtn icon="layers" label="카테고리" onClick={() => setShowCats(true)} />}
+          {(!oneCategory || hasPeriod || [...hidden].some((id) => !id.startsWith('~'))) && <IconBtn icon="layers" label="카테고리" onClick={() => setShowCats(true)} />}
           {!wide && <IconBtn icon="search" label="검색" onClick={() => go('/search')} />}
           {!wide && <SettingsButton />}
         </div>
