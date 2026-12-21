@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.vizney.calendar.data.Repo
 import com.vizney.calendar.data.Snapshot
 import com.vizney.calendar.domain.Activity
+import com.vizney.calendar.domain.AiAdded
 import com.vizney.calendar.domain.AiChatMsg
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.Labels
@@ -75,11 +76,18 @@ import java.util.UUID
 // 사용자: "알림 창 자체가 하나의 대화 공간이 되는 방식은 어때?" 오래된 것이 위, 새것이 아래(대화처럼).
 // AI 말(브리핑·미리 챙겨요·물음 답)은 왼쪽 말풍선, 상대 소식·기념일은 테두리 작은 카드, 내가 한 일은 뺀다.
 // 아래 입력 칸에서 AI 에게 답하거나 묻는다(서버 askAi, 나에게만 보인다). 앞으로도 지킬 말은 AI 가 내 지침에 담고 '되돌리기'를 보인다.
+// 말 속에 날짜가 정해진 약속·할 일이 있으면 AI 가 일정·할 일로 바로 넣고 답 아래에 보인다(누르면 그 일정·날짜, '되돌리기' = undoAiAdd).
 
 private fun chatOf(e: JsonElement?): AiChatMsg? {
     val o = e as? JsonObject ?: return null
     fun str(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
     val g = o["guide"] as? JsonObject
+    val ad = o["added"] as? JsonObject
+    val added = (ad?.get("items") as? JsonArray).orEmpty().mapNotNull { x ->
+        val i = x as? JsonObject ?: return@mapNotNull null
+        fun f(k: String) = (i[k] as? JsonPrimitive)?.contentOrNull
+        AiAdded(kind = f("kind") ?: "event", eventId = f("eventId") ?: return@mapNotNull null, title = f("title") ?: "", date = f("date") ?: return@mapNotNull null, startTime = f("startTime"))
+    }
     return AiChatMsg(
         id = str("id") ?: return null,
         role = str("role") ?: "ai",
@@ -87,6 +95,8 @@ private fun chatOf(e: JsonElement?): AiChatMsg? {
         createdAt = str("createdAt") ?: Dates.nowIso(),
         guideNote = (g?.get("note") as? JsonPrimitive)?.contentOrNull,
         guideUndone = (g?.get("undone") as? JsonPrimitive)?.booleanOrNull ?: false,
+        added = added,
+        addedUndone = (ad?.get("undone") as? JsonPrimitive)?.booleanOrNull ?: false,
     )
 }
 
@@ -129,6 +139,8 @@ fun ActivityScreen() {
                 val reply = chatOf(r?.get("reply"))
                 chat.removeAll { it.id == id || it.id == reply?.id }
                 listOfNotNull(mine, reply).let { chat.addAll(it) }
+                // AI 가 일정·할 일을 넣었으면 달력에도 바로 보이게
+                if (reply?.added?.isNotEmpty() == true) Repo.pull()
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 val i = chat.indexOfFirst { it.id == id }
                 if (i >= 0) chat[i] = chat[i].copy(sending = false, failed = e.message ?: "보내지 못했어요")
@@ -141,6 +153,16 @@ fun ActivityScreen() {
             val i = chat.indexOfFirst { it.id == m.id }
             if (r != null && i >= 0) chat[i] = r
             Repo.emitError("담기 전 지침으로 되돌렸어요.")
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { Repo.emitError(e.message ?: "다시 해 주세요.") }
+    }
+
+    fun undoAdd(m: AiChatMsg) = scope.launch {
+        try {
+            val r = chatOf((Repo.callFn("undoAiAdd", buildJsonObject { put("id", m.id) }) as? JsonObject)?.get("reply"))
+            val i = chat.indexOfFirst { it.id == m.id }
+            if (r != null && i >= 0) chat[i] = r
+            Repo.pull()
+            Repo.emitError("넣은 것을 뺐어요.")
         } catch (e: CancellationException) { throw e } catch (e: Exception) { Repo.emitError(e.message ?: "다시 해 주세요.") }
     }
 
@@ -168,7 +190,7 @@ fun ActivityScreen() {
                         is TalkItem.Ai -> AiActivity(it.a, s)
                         is TalkItem.Ann -> AnnCard(it.a, s)
                         is TalkItem.News -> NewsCard(it.list, s)
-                        is TalkItem.Chat -> ChatLine(it.m, s, onRetry = { ask(it.m.id, it.m.body) }, onUndo = { undo(it.m) })
+                        is TalkItem.Chat -> ChatLine(it.m, s, onRetry = { ask(it.m.id, it.m.body) }, onUndo = { undo(it.m) }, onUndoAdd = { undoAdd(it.m) })
                     }
                 }
             }
@@ -354,7 +376,7 @@ private fun AnnCard(a: Activity, s: Snapshot) {
 
 /** 알림 탭에서 내가 AI 와 나눈 말 */
 @Composable
-private fun ChatLine(m: AiChatMsg, s: Snapshot, onRetry: () -> Unit, onUndo: () -> Unit) {
+private fun ChatLine(m: AiChatMsg, s: Snapshot, onRetry: () -> Unit, onUndo: () -> Unit, onUndoAdd: () -> Unit) {
     val p = LocalPalette.current
     if (m.role == "me") {
         Column(Modifier.fillMaxWidth().padding(start = 56.dp, end = 16.dp, top = 8.dp, bottom = 3.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -380,5 +402,24 @@ private fun ChatLine(m: AiChatMsg, s: Snapshot, onRetry: () -> Unit, onUndo: () 
                 }
             }
         }
+        if (m.added.isNotEmpty()) Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(start = 4.dp, top = 2.dp)) {
+            if (m.addedUndone) Text("넣었다가 뺐어요", style = T.sans(12.5.sp), color = p.muted)
+            else {
+                Icon(Ic.check, null, tint = p.muted, modifier = Modifier.padding(top = 5.dp, end = 4.dp).size(12.dp))
+                Column {
+                    m.added.forEach { a ->
+                        Text(a.label, style = T.sans(12.5.sp), color = p.ink, modifier = Modifier.clickable { openAdded(a, s) }.padding(vertical = 2.dp))
+                    }
+                    Text("되돌리기", style = T.sans(12.5.sp, FontWeight.Bold), color = p.ink, textDecoration = TextDecoration.Underline,
+                        modifier = Modifier.clickable(onClick = onUndoAdd).padding(vertical = 4.dp))
+                }
+            }
+        }
     }
+}
+
+/** AI 가 넣은 것 누르기: 일정은 일정 방, 할 일은 그 날 달력 */
+private fun openAdded(a: AiAdded, s: Snapshot) {
+    if (a.kind == "event" && s.events.containsKey(a.eventId)) Nav.push(Screen.Event(a.eventId, a.date))
+    else Nav.goHome(a.date)
 }

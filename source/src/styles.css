@@ -4951,6 +4951,23 @@ a.row:active,
   flex: none;
   margin-top: 3px;
 }
+/* AI 가 넣은 일정·할 일: 줄마다 하나, 누르면 그 일정·날짜로 */
+.talk-added > span {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+.talk-added-item {
+  text-align: left;
+  font-size: 12.5px;
+  color: var(--label);
+  padding: 1px 0;
+}
+.talk-added .talk-added-undo {
+  margin-left: 0;
+  margin-top: 2px;
+}
 .talk-retry {
   margin-left: 6px;
   font-size: 12.5px;

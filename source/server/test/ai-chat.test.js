@@ -70,7 +70,8 @@ async function couple(s) {
 
 const json = (v) => ({ content: [{ type: 'text', text: JSON.stringify(v) }] });
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
-const answer = (over) => json({ reply: '', needSearch: false, focus: '', saveGuide: false, newGuide: '', guideNote: '', ...over });
+const answer = (over) => json({ reply: '', needSearch: false, focus: '', saveGuide: false, newGuide: '', guideNote: '', adds: [], ...over });
+const add = (over) => ({ kind: 'event', title: '', date: '', endDate: '', startTime: '', endTime: '', repeat: 'none', category: '', memo: '', ...over });
 
 async function solo(s) {
   const a = await s.login(1);
@@ -186,5 +187,72 @@ describe('알림 탭의 AI 대화', () => {
     await s.call('setAiGuide', a, { guide: '짧게, 반말로' });
     expect((await s.call('undoAiGuide', a, { id: r.data.reply.id })).error).toBe('guide_changed');
     expect(await guideOf(s, a)).toBe('짧게, 반말로');
+  });
+
+  it('말 속 날짜가 정해진 할 일·일정은 알아서 넣고(할 일/일정 구분), 되돌리면 뺀다', async () => {
+    const s = setup();
+    const { a, cat } = await solo(s);
+    await s.call('setAiConsent', a, { on: true });
+    s.queue.push(
+      answer({
+        reply: '3월 21일 할 일에 수영 재등록을 넣어 뒀어요.',
+        adds: [add({ kind: 'todo', title: '수영 재등록', date: '2027-03-21' })],
+      }),
+    );
+    const r = await s.call('askAi', a, { id: 'msg_000001', text: '수영 3개월치 했으니까 3월 21일에 재등록하라고 알려줘' });
+    expect(r.error).toBeUndefined();
+    expect(r.data.reply.guide).toBeUndefined();
+    expect(r.data.reply.added).toMatchObject({ items: [{ kind: 'todo', title: '수영 재등록', date: '2027-03-21' }], undone: false });
+    // AI 에 보낸 것: 카테고리와 기본 카테고리, 할 일/일정 넣는 규칙
+    expect(s.ai[0].messages[0].content[0].text).toContain('[카테고리] 일정 (기본: 일정)');
+    expect(s.ai[0].system).toContain("= 'todo'");
+    let synced = (await s.call('sync', a)).data.changes;
+    const todoCat = synced.categories.find((c) => c.kind === 'todo');
+    const list = synced.events.find((e) => e.categoryId === todoCat.id && e.startDate === '2027-03-21');
+    expect(list.checklist.map((c) => c.text)).toEqual(['수영 재등록']);
+
+    // 같은 날 같은 할 일은 다시 넣지 않고, 일정은 시간·카테고리와 함께 넣는다
+    s.queue.push(
+      answer({
+        reply: '넣어 뒀어요.',
+        adds: [add({ kind: 'todo', title: '수영  재등록', date: '2027-03-21' }), add({ title: '치과', date: '2026-12-23', startTime: '14:00', endTime: '13:00', memo: '스케일링' })],
+      }),
+    );
+    const r2 = await s.call('askAi', a, { id: 'msg_000002', text: '모레 2시 치과 예약했어' });
+    expect(r2.data.reply.added.items).toEqual([{ kind: 'event', eventId: expect.any(String), title: '치과', date: '2026-12-23', startTime: '14:00' }]);
+    synced = (await s.call('sync', a)).data.changes;
+    const dentist = synced.events.find((e) => e.title === '치과');
+    expect(dentist).toMatchObject({ categoryId: cat, startDate: '2026-12-23', endDate: '2026-12-23', startTime: '14:00', endTime: null, memo: '스케일링', repeat: 'none' });
+    expect(synced.events.find((e) => e.id === list.id).checklist).toHaveLength(1);
+
+    // 되돌리기: 일정은 지우고, 할 일은 그 줄만 빼고 비면 목록째 지운다
+    expect((await s.call('undoAiAdd', a, { id: r2.data.reply.id })).data.reply.added.undone).toBe(true);
+    expect((await s.call('undoAiAdd', a, { id: r.data.reply.id })).data.reply.added.undone).toBe(true);
+    const after = (await s.call('sync', a)).data.changes.events;
+    expect(after.find((e) => e.title === '치과')).toBeUndefined();
+    expect(after.find((e) => e.id === list.id)).toBeUndefined();
+    expect((await s.call('aiChat', a)).data.list.find((m) => m.id === r.data.reply.id).added.undone).toBe(true);
+  });
+
+  it('날짜가 이상하거나 이름이 없으면 넣지 않고, 둘이 쓰면 내 카테고리에 넣고 상대에게 알린다', async () => {
+    const s = setup();
+    const { a, b } = await couple(s);
+    await s.call('setAiConsent', a, { on: true });
+    s.queue.push(
+      answer({
+        reply: '넣었어요.',
+        adds: [add({ title: '', date: '2026-12-20' }), add({ title: '여행', date: '2026-02-30' }), add({ title: '요가', date: '2026-12-22', startTime: '19:00', repeat: 'weekly' })],
+      }),
+    );
+    s.pushes.length = 0;
+    const r = await s.call('askAi', a, { id: 'msg_000001', text: '화요일마다 저녁 7시 요가 시작해' });
+    expect(r.data.reply.added.items.map((x) => x.title)).toEqual(['요가']);
+    const { categories, events } = (await s.call('sync', b)).data.changes;
+    const yoga = events.find((e) => e.title === '요가');
+    expect(categories.find((c) => c.id === yoga.categoryId).owner).toBe('a');
+    expect(yoga).toMatchObject({ repeat: 'weekly', repeatDays: [2], createdBy: expect.any(String) });
+    expect(s.pushes.some((m) => m.data?.title?.includes('일정을 추가했어요') || m.notification?.title?.includes('일정을 추가했어요'))).toBe(true);
+    // 상대는 내 답의 넣은 것을 되돌릴 수 없다
+    expect((await s.call('undoAiAdd', b, { id: r.data.reply.id })).error).toBe('not_found');
   });
 });

@@ -14,9 +14,25 @@ export interface AiChatMsg {
   createdAt: string;
   /** 이 답에서 내 지침에 담은 것 */
   guide?: { note: string; undone: boolean };
+  /** 이 답에서 AI 가 넣은 일정·할 일(2026-12-21) */
+  added?: { items: AiAdded[]; undone: boolean };
   /** 화면에서만: 보내는 중 / 보내지 못함 */
   sending?: boolean;
   failed?: string;
+}
+
+/** AI 가 대화에서 넣은 일정·할 일 하나 */
+export interface AiAdded {
+  kind: 'event' | 'todo';
+  eventId: string;
+  title: string;
+  date: string;
+  startTime?: string;
+}
+
+/** '할 일 · 3월 21일 (일) 수영 재등록', '일정 · 12월 23일 (수) 14:00 치과' */
+export function addedLabel(a: AiAdded): string {
+  return `${a.kind === 'todo' ? '할 일' : '일정'} · ${formatDay(a.date)}${a.startTime ? ` ${a.startTime}` : ''} ${a.title}`;
 }
 
 export type TalkItem =

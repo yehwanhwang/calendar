@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Activity } from './types';
-import { buildTalk, groupLabel, targetsOf } from './talk';
+import { addedLabel, buildTalk, groupLabel, targetsOf } from './talk';
 
 const act = (over: Partial<Activity>): Activity => ({ id: Math.random().toString(36).slice(2), kind: 'event_created', actorId: 'B', eventId: null, memoId: null, title: '', detail: '', eventDate: null, createdAt: '2026-12-19T12:00:00Z', ...over });
 
@@ -50,5 +50,10 @@ describe('알림 탭 대화 줄기', () => {
     const last = news[3].type === 'news' ? news[3].list : [];
     expect(targetsOf(last)).toHaveLength(1);
     expect(groupLabel(last, '일정을 바꿨어요')).toBe('일정을 바꿨어요');
+  });
+
+  it('AI 가 넣은 일정·할 일 한 줄 (앱 AiAdded.label 과 같다)', () => {
+    expect(addedLabel({ kind: 'todo', eventId: 'e1', title: '수영 재등록', date: '2027-03-21' })).toBe('할 일 · 3월 21일 (일) 수영 재등록');
+    expect(addedLabel({ kind: 'event', eventId: 'e2', title: '치과', date: '2026-12-23', startTime: '14:00' })).toBe('일정 · 12월 23일 (수) 14:00 치과');
   });
 });

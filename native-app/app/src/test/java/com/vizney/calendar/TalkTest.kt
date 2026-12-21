@@ -1,6 +1,7 @@
 package com.vizney.calendar
 
 import com.vizney.calendar.domain.Activity
+import com.vizney.calendar.domain.AiAdded
 import com.vizney.calendar.domain.AiChatMsg
 import com.vizney.calendar.domain.Talk
 import com.vizney.calendar.domain.TalkItem
@@ -54,5 +55,11 @@ class TalkTest {
         assertEquals("일정 2개를 추가했어요", Talk.groupLabel(news[0].list))
         assertEquals(1, Talk.targetsOf(news[3].list).size)
         assertEquals("일정을 바꿨어요", Talk.groupLabel(news[3].list))
+    }
+
+    @Test
+    fun aiAddedLabel() {
+        assertEquals("할 일 · 3월 21일 (일) 수영 재등록", AiAdded("todo", "e1", "수영 재등록", "2027-03-21").label)
+        assertEquals("일정 · 12월 23일 (수) 14:00 치과", AiAdded("event", "e2", "치과", "2026-12-23", "14:00").label)
     }
 }

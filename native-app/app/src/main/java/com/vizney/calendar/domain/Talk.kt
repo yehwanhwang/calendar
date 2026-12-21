@@ -13,10 +13,26 @@ data class AiChatMsg(
     /** 이 답에서 내 지침에 담은 것(한 마디), 되돌렸는지 */
     val guideNote: String? = null,
     val guideUndone: Boolean = false,
+    /** 이 답에서 AI 가 넣은 일정·할 일(2026-12-21), 뺐는지 */
+    val added: List<AiAdded> = emptyList(),
+    val addedUndone: Boolean = false,
     /** 화면에서만: 보내는 중 / 보내지 못한 까닭 */
     val sending: Boolean = false,
     val failed: String? = null,
 )
+
+/** AI 가 대화에서 넣은 일정·할 일 하나(서버 askAi 의 reply.added.items) */
+data class AiAdded(
+    /** "event" | "todo" */
+    val kind: String,
+    val eventId: String,
+    val title: String,
+    val date: String,
+    val startTime: String? = null,
+) {
+    /** '할 일 · 3월 21일 (일) 수영 재등록', '일정 · 12월 23일 (수) 14:00 치과' (웹 talk.ts 의 addedLabel) */
+    val label: String get() = "${if (kind == "todo") "할 일" else "일정"} · ${Dates.formatDay(date)}${startTime?.let { " $it" } ?: ""} $title"
+}
 
 /** 알림 탭 줄기 한 칸 */
 sealed class TalkItem(val key: String) {
