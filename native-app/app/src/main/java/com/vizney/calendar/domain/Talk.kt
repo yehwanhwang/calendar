@@ -3,10 +3,10 @@ package com.vizney.calendar.domain
 import java.time.Instant
 import java.time.ZoneId
 
-/** 비서 탭에서 내가 AI 와 나눈 말(서버 features/ai-chat.js 의 aiChat, 나에게만 보인다) */
+/** 비서 탭에서 AI 와 나눈 말(서버 features/ai-chat.js 의 aiChat). 2026-12-21부터 둘이 같이 본다(상대가 나눈 말도 온다) */
 data class AiChatMsg(
     val id: String,
-    /** "me" | "ai" */
+    /** "me"(사람이 한 말, 누가 했는지는 userId) | "ai"(그 답) */
     val role: String,
     val body: String,
     val createdAt: String,
@@ -19,7 +19,15 @@ data class AiChatMsg(
     /** 화면에서만: 보내는 중 / 보내지 못한 까닭 */
     val sending: Boolean = false,
     val failed: String? = null,
-)
+    /** 말한 사람(답이면 물은 사람). 옛 서버는 없다(= 나) */
+    val userId: String? = null,
+    val shared: Boolean = false,
+) {
+    fun isMine(meId: String?): Boolean = userId == null || userId == meId
+}
+
+/** AI 가 정리한 상대 소식(서버 aiNews, 받는 사람에게만). ids = 정리한 알림, targets = 단추로 보일 알림 */
+data class AiNews(val id: String, val body: String, val ids: List<String>, val targets: List<String>, val createdAt: String)
 
 /** AI 가 대화에서 넣은 일정·할 일 하나(서버 askAi 의 reply.added.items) */
 data class AiAdded(
@@ -42,6 +50,8 @@ sealed class TalkItem(val key: String) {
     class Ann(val a: Activity) : TalkItem(a.id)
     class News(val list: MutableList<Activity>) : TalkItem("n-" + list.first().id)
     class Chat(val m: AiChatMsg) : TalkItem("m-" + m.id)
+    /** AI 가 정리한 상대 소식: 정리한 알림은 groups 로 접어 둔다('하나씩 보기') */
+    class Digest(val n: AiNews, val groups: List<List<Activity>>, val count: Int, val targets: List<Activity>) : TalkItem("d-" + n.id)
 }
 
 /**
@@ -86,9 +96,29 @@ object Talk {
         return if (n > 1 && f != null) f(n) else Labels.ACTIVITY[list.first().kind] ?: ""
     }
 
-    fun build(activity: List<Activity>, chat: List<AiChatMsg>, meId: String?, seenAt: String, today: String = Dates.today()): List<TalkItem> {
-        data class Raw(val at: String, val a: Activity? = null, val m: AiChatMsg? = null)
-        val raw = (activity.filter { !(it.actorId != null && it.actorId == meId) }.map { Raw(it.createdAt, a = it) } + chat.map { Raw(it.createdAt, m = it) })
+    /** 상대 소식 카드: 같은 사람이 잇달아 한 같은 종류는 한 장 */
+    fun groupNews(list: List<Activity>): List<List<Activity>> {
+        val out = ArrayList<MutableList<Activity>>()
+        for (a in list) {
+            val last = out.lastOrNull()
+            if (last != null && GROUPED.containsKey(a.kind) && last.first().kind == a.kind && last.first().actorId == a.actorId) last += a
+            else out += mutableListOf(a)
+        }
+        return out
+    }
+
+    /**
+     * @param news AI 가 정리한 상대 소식(2026-12-21). 정리한 알림은 줄기에서 빼고 그 정리 안에 접어 둔다.
+     * 상대가 AI 에게 한 말도 '새 알림' 줄의 기준이 된다(내 말은 아님).
+     */
+    fun build(activity: List<Activity>, chat: List<AiChatMsg>, meId: String?, seenAt: String, today: String = Dates.today(), news: List<AiNews> = emptyList()): List<TalkItem> {
+        data class Raw(val at: String, val a: Activity? = null, val m: AiChatMsg? = null, val n: AiNews? = null)
+        val shown = activity.filter { !(it.actorId != null && it.actorId == meId) }
+        val byId = shown.associateBy { it.id }
+        // 한 알림이 두 정리에 들었으면 나중 정리에 둔다
+        val owner = HashMap<String, String>()
+        for (n in news.sortedBy { it.createdAt }) for (id in n.ids) owner[id] = n.id
+        val raw = (shown.filter { !owner.containsKey(it.id) }.map { Raw(it.createdAt, a = it) } + news.map { Raw(it.createdAt, n = it) } + chat.map { Raw(it.createdAt, m = it) })
             .sortedBy { it.at }
         val out = ArrayList<TalkItem>()
         var day = ""
@@ -99,11 +129,19 @@ object Talk {
                 day = d
                 out += TalkItem.Day(dayLabel(d, today), "day-$d")
             }
-            if (!marked && seenAt.isNotEmpty() && r.a != null && r.at > seenAt) {
+            val fresh = r.a != null || r.n != null || (r.m != null && r.m.role == "me" && !r.m.isMine(meId))
+            if (!marked && seenAt.isNotEmpty() && fresh && r.at > seenAt) {
                 marked = true
                 out += TalkItem.New
             }
             if (r.m != null) { out += TalkItem.Chat(r.m); continue }
+            if (r.n != null) {
+                val n = r.n
+                val list = n.ids.filter { owner[it] == n.id }.mapNotNull { byId[it] }
+                val targets = n.targets.mapNotNull { id -> byId[id] ?: activity.firstOrNull { it.id == id } }
+                out += TalkItem.Digest(n, groupNews(list), list.size, targets)
+                continue
+            }
             val a = r.a!!
             when {
                 a.kind == "ai_ann" -> out += TalkItem.Ann(a)

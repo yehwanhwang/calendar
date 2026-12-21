@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Activity } from './types';
-import { addedLabel, buildTalk, groupLabel, targetsOf } from './talk';
+import { addedLabel, buildTalk, groupLabel, isMineMsg, targetsOf } from './talk';
 
 const act = (over: Partial<Activity>): Activity => ({ id: Math.random().toString(36).slice(2), kind: 'event_created', actorId: 'B', eventId: null, memoId: null, title: '', detail: '', eventDate: null, createdAt: '2026-12-19T12:00:00Z', ...over });
 
@@ -55,5 +55,37 @@ describe('알림 탭 대화 줄기', () => {
   it('AI 가 넣은 일정·할 일 한 줄 (앱 AiAdded.label 과 같다)', () => {
     expect(addedLabel({ kind: 'todo', eventId: 'e1', title: '수영 재등록', date: '2027-03-21' })).toBe('할 일 · 3월 21일 (일) 수영 재등록');
     expect(addedLabel({ kind: 'event', eventId: 'e2', title: '치과', date: '2026-12-23', startTime: '14:00' })).toBe('일정 · 12월 23일 (수) 14:00 치과');
+  });
+
+  it('AI 가 정리한 상대 소식은 그 알림들 자리에 하나로, 정리한 알림은 접어 두고 같은 종류는 묶는다', () => {
+    const list = buildTalk(
+      [
+        act({ id: 'old', kind: 'comment', detail: '전에 본 말', createdAt: '2026-12-21T01:00:00Z' }),
+        act({ id: 'e1', eventId: 'x1', title: '등산', createdAt: '2026-12-21T10:00:00Z' }),
+        act({ id: 'e2', eventId: 'x2', title: '치과', createdAt: '2026-12-21T10:01:00Z' }),
+        act({ id: 'c1', kind: 'comment', eventId: 'x2', detail: '같이 갈래?', createdAt: '2026-12-21T10:02:00Z' }),
+        act({ id: 'mine', actorId: 'A', createdAt: '2026-12-21T10:03:00Z' }),
+      ],
+      [
+        { id: 'p1', role: 'me', userId: 'B', shared: true, body: '정상 추워?', createdAt: '2026-12-21T09:00:00Z' },
+        { id: 'p1-r', role: 'ai', userId: 'B', shared: true, body: '영하 6도예요.', createdAt: '2026-12-21T09:00:05Z' },
+      ],
+      'A',
+      '2026-12-21T05:00:00Z',
+      '2026-12-21',
+      [{ id: 'n1', body: '등산과 치과를 넣었어요.', ids: ['e1', 'e2', 'c1'], targets: ['e2', 'e1'], createdAt: '2026-12-21T10:02:00Z' }],
+    );
+    const shape = list.map((x) => (x.type === 'digest' ? `digest:${x.list.map((g) => g.map((a) => a.id).join('+')).join(',')}:${x.targets.map((a) => a.id)}` : x.type === 'news' ? `news:${x.list.map((a) => a.id)}` : x.type === 'chat' ? `chat:${x.m.id}` : x.type));
+    // 상대가 AI 에게 한 말도 '새 알림' 뒤로
+    expect(shape).toEqual(['day', 'news:old', 'new', 'chat:p1', 'chat:p1-r', 'digest:e1+e2,c1:e2,e1']);
+    const d = list.find((x) => x.type === 'digest');
+    expect(d?.type === 'digest' && d.count).toBe(3);
+  });
+
+  it('내가 AI 에게 한 말은 새 알림이 아니고, 옛 서버 말(userId 없음)은 내 말로 본다', () => {
+    const list = buildTalk([], [{ id: 'm', role: 'me', body: '안녕', createdAt: '2026-12-21T10:00:00Z' }], 'A', '2026-12-21T05:00:00Z', '2026-12-21');
+    expect(list.map((x) => x.type)).toEqual(['day', 'chat']);
+    expect(isMineMsg({ id: 'm', role: 'me', body: '', createdAt: '' }, 'A')).toBe(true);
+    expect(isMineMsg({ id: 'm', role: 'me', userId: 'B', body: '', createdAt: '' }, 'A')).toBe(false);
   });
 });

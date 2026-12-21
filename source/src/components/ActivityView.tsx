@@ -7,7 +7,7 @@ import { formatDay, newId, nowTimeKST, todayKST } from '../lib/dates';
 import { isDemo } from '../lib/config';
 import { enablePush, pushState, type PushResult } from '../lib/push';
 import type { AiStatus } from '../lib/ai';
-import { addedLabel, buildTalk, groupLabel, targetsOf, type AiAdded, type AiChatMsg } from '../lib/talk';
+import { addedLabel, buildTalk, groupLabel, isMineMsg, targetsOf, type AiAdded, type AiChatMsg, type AiNews } from '../lib/talk';
 import { BotAvatar, Face } from './BotAvatar';
 import { Icon, Nav, SettingsButton } from './ui';
 
@@ -32,7 +32,8 @@ function when(iso: string, today: string): string {
 /**
  * 알림 = AI 와 나누는 대화 공간(2026-12-20 사용자: "알림 창 자체가 하나의 대화 공간이 되는 방식은 어때?").
  * 오래된 것이 위, 새것이 아래. AI 가 남긴 말(아침 브리핑·미리 챙겨요·물음 답)은 왼쪽 말풍선, 상대 소식·기념일은 테두리 작은 카드,
- * 내가 AI 에게 한 말은 오른쪽(나에게만 보인다). 아래 입력 칸에서 브리핑에 답하거나 묻고, 앞으로도 지킬 말은 AI 가 내 지침에 담는다.
+ * 내가 AI 에게 한 말은 오른쪽, 상대가 AI 에게 한 말은 왼쪽(2026-12-21부터 둘이 같이 본다). 아래 입력 칸에서 브리핑에 답하거나 묻고, 앞으로도 지킬 말은 AI 가 내 지침에 담는다.
+ * 상대가 한 일이 둘 이상 쌓였으면 열 때 AI 가 정리한 말풍선 하나로 보이고, 원래 카드는 '하나씩 보기'로 펼친다(서버 aiNews).
  * 말 속에 날짜가 정해진 약속·할 일이 있으면 AI 가 일정·할 일로 바로 넣고 답 아래에 보인다(누르면 그 일정·날짜, '되돌리기').
  * 줄기 규칙은 src/lib/talk.ts.
  */
@@ -47,6 +48,8 @@ export function ActivityView() {
   // 이번에 열었을 때 기준으로 '새 알림' 줄을 둔다
   const seenBefore = useRef(me?.prefs.seenAt ?? '');
   const [chat, setChat] = useState<AiChatMsg[]>([]);
+  const [news, setNews] = useState<AiNews[]>([]);
+  const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
   const [status, setStatus] = useState<AiStatus | null>(null);
   const [text, setText] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -61,12 +64,17 @@ export function ActivityView() {
   useEffect(() => {
     let live = true;
     repo
-      .ai<{ list: AiChatMsg[] }>('aiChat')
+      .ai<{ list: AiChatMsg[] }>('aiChat', { shared: true })
       .then((r) => live && setChat(r.list ?? []))
       .catch(() => {});
     repo
       .ai<AiStatus>('aiStatus')
       .then((st) => live && setStatus(st))
+      .catch(() => {});
+    // 상대 소식 정리: 이번에 열기 전에 본 뒤로 쌓인 것만(정리하는 동안은 카드로 보이다가 바뀐다)
+    repo
+      .ai<{ list: AiNews[] }>('aiNews', { since: seenBefore.current })
+      .then((r) => live && setNews(r.list ?? []))
       .catch(() => {});
     return () => {
       live = false;
@@ -76,14 +84,14 @@ export function ActivityView() {
   const eventIds = useMemo(() => new Set(events.map((e) => e.id)), [events]);
   const memoIds = useMemo(() => new Set(memos.map((m) => m.id)), [memos]);
   const diaryIds = useMemo(() => new Set(diary.map((d) => d.id)), [diary]);
-  const items = useMemo(() => buildTalk(activity, chat, me?.userId, seenBefore.current, today), [activity, chat, me?.userId, today]);
+  const items = useMemo(() => buildTalk(activity, chat, me?.userId, seenBefore.current, today, news), [activity, chat, me?.userId, today, news]);
   const waiting = chat.some((m) => m.sending);
 
   // 처음과 새 말이 붙을 때 맨 아래로(위로 올려 읽는 중이면 그대로)
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items, waiting]);
+  }, [items, waiting, unfolded]);
 
   const turnOnPush = async () => {
     try {
@@ -155,7 +163,7 @@ export function ActivityView() {
 
   // 입력 칸: AI 를 켜고 부를 키가 있어야 쓴다. 아니면 켜는 길 하나만
   const canAsk = aiOn && status?.ready !== false;
-  const hint = alone || !partner ? '브리핑에 답하거나 물어보기' : 'AI 에게 답하기 (나만 보여요)';
+  const hint = alone || !partner ? '브리핑에 답하거나 물어보기' : 'AI 에게 말하기 · 둘이 같이 봐요';
 
   const aiBubble = (a: Activity) => {
     const day = a.eventDate ? (a.eventDate === today ? '오늘' : formatDay(a.eventDate)) : '';
@@ -249,8 +257,58 @@ export function ActivityView() {
     </li>
   );
 
-  const chatRow = (m: AiChatMsg) =>
-    m.role === 'me' ? (
+  const digest = (key: string, n: AiNews, groups: Activity[][], count: number, targets: Activity[]) => {
+    const open_ = !!unfolded[n.id];
+    return (
+      <li key={key} className="talk-digest">
+        <ul className="bubbles talk talk-digest-in">
+          <li className="theirs side first talk-ai">
+            <BotAvatar photo={bot.avatar} size={30} />
+            <div className="side-col">
+              <span className="author">
+                <b>{botName}</b> · {partner ? `${withNim(partner.name)} 소식` : '상대방 소식'}
+              </span>
+              <div className="bubble">{n.body}</div>
+              <span className="talk-under">
+                {targets.map((t) => (
+                  <button type="button" key={t.id} className="talk-link" disabled={!linked(t)} onClick={() => open(t)}>
+                    {t.title || '제목 없음'}
+                    <Icon name="right" size={12} weight={2.2} />
+                  </button>
+                ))}
+                <span className="stamp">{when(n.createdAt, today)}</span>
+              </span>
+              {count > 0 && (
+                <button type="button" className="talk-fold" aria-expanded={open_} onClick={() => setUnfolded((u) => ({ ...u, [n.id]: !open_ }))}>
+                  {open_ ? '접기' : `하나씩 보기 ${count}`}
+                  <Icon name={open_ ? 'up' : 'down'} size={12} weight={2.2} />
+                </button>
+              )}
+            </div>
+          </li>
+          {open_ && groups.map((g) => newsCard(g, `d-${g[0].id}`))}
+        </ul>
+      </li>
+    );
+  };
+
+  const chatRow = (m: AiChatMsg) => {
+    const mine = isMineMsg(m, me?.userId);
+    const who = mine ? null : members.find((x) => x.userId === m.userId);
+    if (m.role === 'me' && !mine)
+      return (
+        <li key={m.id} className="theirs side first talk-ai talk-partner">
+          <Face name={who?.name ?? '상대'} photo={who?.avatar ?? null} size={30} />
+          <div className="side-col">
+            <span className="author">
+              <b>{who?.name ?? '상대방'}</b>
+            </span>
+            <div className="bubble">{m.body}</div>
+            <span className="stamp">{when(m.createdAt, today)}</span>
+          </div>
+        </li>
+      );
+    return m.role === 'me' ? (
       <li key={m.id} className="mine">
         <div className="bubble">{m.body}</div>
         {m.failed ? (
@@ -299,9 +357,11 @@ export function ActivityView() {
                         {addedLabel(a)}
                       </button>
                     ))}
-                    <button type="button" className="talk-retry talk-added-undo" onClick={() => void undoAdd(m)}>
-                      되돌리기
-                    </button>
+                    {mine && (
+                      <button type="button" className="talk-retry talk-added-undo" onClick={() => void undoAdd(m)}>
+                        되돌리기
+                      </button>
+                    )}
                   </span>
                 </>
               )}
@@ -310,6 +370,7 @@ export function ActivityView() {
         </div>
       </li>
     );
+  };
 
   const empty = items.length === 0;
   return (
@@ -366,6 +427,7 @@ export function ActivityView() {
               if (it.type === 'ai') return aiBubble(it.a);
               if (it.type === 'ann') return annCard(it.a);
               if (it.type === 'news') return newsCard(it.list, it.key);
+              if (it.type === 'digest') return digest(it.key, it.n, it.list, it.count, it.targets);
               return chatRow(it.m);
             })}
             {waiting && (

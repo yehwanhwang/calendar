@@ -2,7 +2,12 @@
 // 아침 브리핑·미리 챙겨 준 말이 쌓이는 알림 탭 맨 아래 입력 칸에서 AI 에게 답하거나 묻는다.
 // - 답한 말 가운데 앞으로도 지킬 바람("일정 나열 말고 짧게")은 AI 가 골라 내 AI 지침(aikeys.guide, PR 54)에 합쳐 담는다.
 //   담았을 때만 답 아래 '내 지침에 담았어요 · 되돌리기'가 보이고, 되돌리면 담기 전 지침으로 돌아간다.
-// - 대화는 사람마다 따로(상대에게 안 보임). 'aichat' 표는 동기화·내보내기 밖(aikeys 와 같다). 화면이 aiChat 으로 받아 간다.
+// - 대화는 둘이 같이 본다(2026-12-21 사용자: "AI 같이 쓰는 데 대화를 한 쪽에서만 보니까 어색해"). 둘이 쓰는 동안 남긴 말에 shared 를 붙이고,
+//   그 전에 '나만 보여요'로 쓴 말(shared 없음)은 계속 쓴 사람에게만 보인다. 지침에 담았다는 줄은 말한 사람에게만, 상대가 AI 와 말해도 폰 알림은 없다.
+//   'aichat' 표는 동기화·내보내기 밖(aikeys 와 같다). 화면이 aiChat 으로 받아 간다.
+// - 상대 소식 정리(aiNews, 2026-12-21 사용자: "상대방이 바꾼 일정이나 댓글 등 알림 항목들도 AI가 설명해주는 방식, 너무 자잘하지 않게"):
+//   비서 탭을 열 때 상대가 한 일이 NEWS_MIN 개 이상 새로 쌓였으면 AI 가 두세 문장으로 정리해 받는 사람에게만 남긴다(role 'news').
+//   화면은 정리한 알림을 접어 두고 '하나씩 보기'로 펼친다. AI 를 껐거나 키가 없으면 지금처럼 카드.
 // - 바뀌는 사실(날씨·영업 시간)을 묻는 말이면 웹 검색으로 한 번 더 찾아 답한다.
 // - 일정·할 일 넣기(2026-12-21 사용자: "일정과 할 일을 상황에 맞춰서 알아서 추가해줘"): 넣어 달라거나 그날 알려 달라는 말,
 //   말 속에 날짜가 정해진 새 약속·해야 할 일이 있으면 AI 가 일정(시간 있는 약속)인지 할 일(그날 처리할 일)인지 골라 바로 넣는다.
@@ -11,6 +16,7 @@ import { addDays, parts, weekday, WEEKDAYS } from '../../src/lib/dates.ts';
 import { expandAll } from '../../src/lib/recurrence.ts';
 import { AI_GUIDE_MAX, aiEnvFor, aiGuideFor, aiJson, aiText, hasAiKey, requireAiConsent, saveAiRow } from '../ai.js';
 import { kstToday } from './prep.js';
+import { notifyGroupOf, wantsNotify } from '../../src/lib/notify.ts';
 
 /** 대화 한 줄 최대 글자 수 */
 export const AI_CHAT_MAX = 500;
@@ -27,11 +33,52 @@ const SEARCHES = 3;
 /** 한 번에 넣는 일정·할 일 수 */
 const MAX_ADDS = 5;
 const ADD_REPEATS = ['none', 'weekly', 'monthly', 'yearly'];
+/** 이만큼 쌓여야 AI 가 상대 소식을 정리한다(하나뿐이면 카드로 충분) */
+export const NEWS_MIN = 2;
+/** 정리할 상대 소식을 찾는 기간과 한 번에 읽는 수 */
+const NEWS_DAYS = 3;
+const NEWS_MAX = 40;
+/** 정리 단추로 보일 대상 수 */
+const NEWS_TARGETS = 3;
+/** 상대가 남긴 말(댓글)도 정리에 넣는다(시안 Ⓐ). false 면 댓글은 카드로 따로(시안 Ⓑ) */
+export const NEWS_QUOTES = true;
+const QUOTE_KINDS = ['comment', 'diary_comment'];
 
 const dayText = (d) => {
   const { m, d: dd } = parts(d);
   return `${m}월 ${dd}일(${WEEKDAYS[weekday(d)]})`;
 };
+
+const NEWS_LABEL = {
+  event_created: '일정을 추가',
+  event_updated: '일정을 바꿈',
+  event_deleted: '일정을 지움',
+  checklist: '준비물·체크리스트를 바꿈',
+  comment: '일정 대화방에 말을 남김',
+  reaction: '대화에 반응을 남김',
+  memo_created: '메모를 추가',
+  memo_updated: '메모를 고침',
+  memo_deleted: '메모를 지움',
+  diary_created: '사진 일기를 올림',
+  diary_like: '일기에 하트를 남김',
+  diary_comment: '사진 일기에 댓글을 남김',
+};
+
+const NEWS_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['text', 'targets'],
+  properties: {
+    text: { type: 'string' },
+    targets: { type: 'array', items: { type: 'integer' } },
+  },
+};
+
+const NEWS_SYSTEM = `너는 두 사람이 함께 쓰는 캘린더 앱의 AI 야. 앱의 비서 탭에서, 상대가 최근에 캘린더에서 한 일을 받는 사람에게 짧게 정리해 알려 준다.
+- text: 친근한 해요체 1~3문장, 마크다운·목록·이모지 없이. 주어(상대의 이름이나 '상대가')는 쓰지 않는다. 화면 위에 이미 '○○님 소식'이라고 보인다. 예) '토요일 중미산 등산을 넣고 준비물에 아이젠·장갑을 적었어요. 치과는 23일 오후 2시로 옮겼어요.'
+- 받는 사람이 알아야 할 것 위주로: 새로 생기거나 날짜·시간이 바뀐 일정, 지운 일정, 받는 사람에게 묻거나 부탁하는 말(따옴표로 짧게 그대로). 체크 하나·반응·하트 같은 자잘한 것은 합쳐서 한마디로 줄이거나 뺀다.
+- 같은 일정을 여러 번 바꾼 것은 마지막 모습으로 한 번만. 일정의 [지금] 값이 있으면 그 날짜·시간으로 말한다. 받은 정보에 없는 것은 지어내지 않는다.
+- targets: 받는 사람이 눌러 볼 만한 줄의 번호(가장 중요한 것부터, 최대 ${NEWS_TARGETS}개). 지운 일정은 넣지 않는다.`;
 
 const AI_KIND = { ai_brief: '아침 브리핑', ai_prep: '미리 챙겨 준 말', ai_answer: '일정 대화의 물음에 한 답', ai_ann: '기념일 알림' };
 
@@ -89,24 +136,33 @@ const SEARCH_SYSTEM = `너는 캘린더 앱의 AI 야. 이 사람이 비서 탭�
 - 친근한 해요체, 마크다운·목록·이모지·링크 없이.`;
 
 const SOLO_TONE = `\n- 이 캘린더는 한 사람이 혼자 써요.`;
-const PAIR_TONE = `\n- 이 캘린더는 두 사람이 함께 써요. 이 대화는 지금 말하는 사람에게만 보인다. 브리핑은 두 사람이 같이 받는다(사람 이름 대신 A·B).`;
+const pairTone = (role) =>
+  `\n- 이 캘린더는 두 사람(A·B)이 함께 써요. 이 대화는 두 사람이 같이 본다. 지금 말하는 사람은 ${role}. 답은 지금 말한 사람에게 하고, [이 대화의 지난 말]에서 누가 한 말인지(A·B) 헷갈리지 않는다. [내 남은 할 일]은 지금 말하는 사람(${role})의 것. 브리핑은 두 사람이 같이 받는다(사람 이름 대신 A·B).`;
 
 export default (ctx) => {
   const { store, live, data } = ctx;
   const today = () => kstToday(ctx.env.now());
   const members = () => live('members').map((r) => r.data);
-  const mine = (userId) =>
-    live('aichat')
-      .map((r) => r.data)
-      .filter((r) => r.userId === userId)
-      .sort((x, y) => (x.createdAt < y.createdAt ? -1 : x.createdAt > y.createdAt ? 1 : 0));
+  const byTime = (x, y) => (x.createdAt < y.createdAt ? -1 : x.createdAt > y.createdAt ? 1 : 0);
+  const rows = () => live('aichat').map((r) => r.data);
+  /** 이 사람이 쓴 말과 그 답(하루 횟수 세기) */
+  const mine = (userId) => rows().filter((r) => r.userId === userId && r.role !== 'news').sort(byTime);
+  /** 이 사람에게 보이는 대화: 내 말과 그 답 + 둘이 쓰는 동안 남긴 상대의 말과 그 답(상대 소식 정리는 빼고) */
+  const visible = (userId) => rows().filter((r) => r.role !== 'news' && (r.userId === userId || r.shared)).sort(byTime);
+  /** 이 사람에게 남긴 상대 소식 정리(다 쓴 것만) */
+  const newsOf = (userId) => rows().filter((r) => r.role === 'news' && r.userId === userId && !r.pending).sort(byTime);
 
-  /** 오래된 대화를 비운다(사람마다 KEEP_ROWS 줄, KEEP_DAYS 일) */
-  function prune(userId) {
-    const list = mine(userId);
+  /** 오래된 대화를 비운다(사람마다 KEEP_ROWS 줄, 모두 KEEP_DAYS 일) */
+  function prune() {
     const cut = new Date(ctx.env.now() - KEEP_DAYS * 86400000).toISOString();
-    const drop = list.filter((r, i) => r.createdAt < cut || i < list.length - KEEP_ROWS);
-    for (const r of drop) store.remove('aichat', r.id);
+    const all = rows().sort(byTime);
+    const count = {};
+    for (let i = all.length - 1; i >= 0; i--) {
+      const r = all[i];
+      const k = `${r.userId}:${r.role === 'news' ? 'n' : 'c'}`;
+      count[k] = (count[k] ?? 0) + 1;
+      if (r.createdAt < cut || count[k] > KEEP_ROWS) store.remove('aichat', r.id);
+    }
   }
 
   /** AI 에 보낼 일정 요약: 지난 사흘 ~ 앞으로 AHEAD 일, 할 일은 내 것만 */
@@ -234,21 +290,119 @@ export default (ctx) => {
     return out;
   }
 
-  const shown = (r) => ({
+  /** 화면에 보낼 모양. 지침에 담은 줄은 말한 사람(me)에게만 */
+  const shown = (r, me) => ({
     id: r.id,
     role: r.role,
+    userId: r.userId,
     body: r.body,
     createdAt: r.createdAt,
-    ...(r.guide ? { guide: { note: r.guide.note, undone: !!r.guide.undone } } : {}),
+    ...(r.shared ? { shared: true } : {}),
+    ...(r.guide && r.userId === me.userId ? { guide: { note: r.guide.note, undone: !!r.guide.undone } } : {}),
     ...(r.added ? { added: { items: r.added.items.map(({ kind, eventId, title, date, startTime }) => ({ kind, eventId, title, date, ...(startTime ? { startTime } : {}) })), undone: !!r.added.undone } } : {}),
   });
 
+  const isoOk = (v) => typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v));
+  const hm = (iso) => new Date(Date.parse(iso) + 9 * 3600000).toISOString().slice(11, 16);
+
+  /** 아직 정리하지 않은, 이 사람이 받는 상대 소식(오래된 것부터) */
+  function pendingNews(me, partner, since) {
+    const last = rows()
+      .filter((r) => r.role === 'news' && r.userId === me.userId)
+      .reduce((m, r) => (r.upTo > m ? r.upTo : m), '');
+    const floor = [since, last, new Date(ctx.env.now() - NEWS_DAYS * 86400000).toISOString()].reduce((m, v) => (v > m ? v : m), '');
+    return live('activity')
+      .map((r) => r.data)
+      .filter((a) => a.actorId === partner.userId && a.createdAt > floor && NEWS_LABEL[a.kind] && (NEWS_QUOTES || !QUOTE_KINDS.includes(a.kind)))
+      .filter((a) => wantsNotify(me.prefs, notifyGroupOf(a.kind)))
+      .sort(byTime)
+      .slice(-NEWS_MAX);
+  }
+
+  /** AI 에게 보낼 소식 한 줄. 상대가 남긴 말은 상대도 AI 를 켰을 때만 그대로 보낸다 */
+  function newsLine(a, i, partner) {
+    const bits = [`${i + 1}. ${hm(a.createdAt)} ${NEWS_LABEL[a.kind]}`];
+    if (a.title) bits.push(`'${String(a.title).slice(0, 60)}'`);
+    if (a.eventDate) bits.push(dayText(a.eventDate));
+    const said = QUOTE_KINDS.includes(a.kind) || a.kind === 'reaction';
+    if (a.detail && (!said || partner.prefs?.aiConsent)) bits.push(`: ${String(a.detail).slice(0, 120)}`);
+    const e = a.eventId && a.kind !== 'event_deleted' ? data('events', a.eventId) : null;
+    if (e && (a.kind === 'event_updated' || a.kind === 'event_created')) {
+      const span = e.endDate && e.endDate !== e.startDate ? `${dayText(e.startDate)}~${dayText(e.endDate)}` : dayText(e.startDate);
+      bits.push(`[지금] ${span} ${e.startTime ? `${e.startTime}${e.endTime ? `–${e.endTime}` : ''}` : '종일'}${e.memo?.trim() ? ` · 메모: ${e.memo.trim().slice(0, 80)}` : ''}`);
+    }
+    return bits.join(' ');
+  }
+
   return {
     fns: {
-      /** aiChat() → { list }: 알림 탭에서 내가 AI 와 나눈 말(오래된 것부터, 나에게만) */
+      /**
+       * aiNews({ since }) → { list }: 비서 탭을 열 때 부른다. 상대가 한 일이 NEWS_MIN 개 이상 새로 쌓였으면(since = 이 탭을 열기 전에 본 시각 뒤,
+       * 지난 정리 뒤, 받는 범위 안) AI 가 두세 문장으로 정리해 남기고, 나에게 남은 정리 전부를 돌려준다.
+       * list = [{ id, role: 'news', body, ids(정리한 알림 id), targets(단추로 보일 알림 id), createdAt(정리한 마지막 알림 시각) }]
+       * AI 를 껐거나 키가 없거나 혼자면 정리하지 않는다(화면은 카드 그대로). 실패해도 오류를 내지 않는다.
+       */
+      aiNews: async (p, who) => {
+        const me = ctx.requireMember(who);
+        const out = () => ({ list: newsOf(me.userId).map((r) => ({ id: r.id, role: 'news', body: r.body, ids: r.ids, targets: r.targets ?? [], createdAt: r.createdAt })) });
+        const partner = members().find((m) => m.userId !== me.userId);
+        if (!partner || !me.prefs?.aiConsent || !hasAiKey(ctx, me)) return out();
+        const since = isoOk(p?.since) ? new Date(Date.parse(p.since)).toISOString() : '';
+        const list = pendingNews(me, partner, since);
+        if (list.length < NEWS_MIN) return out();
+        const upTo = list[list.length - 1].createdAt;
+        const nid = `news-${me.role}-${list[list.length - 1].id}`;
+        // 같이 열린 두 화면이 두 번 정리하지 않게 먼저 자리를 잡는다
+        let mine = false;
+        ctx.env.lock(() => {
+          if (data('aichat', nid)) return;
+          store.put('aichat', nid, { id: nid, userId: me.userId, role: 'news', pending: true, body: '', ids: list.map((a) => a.id), targets: [], createdAt: upTo, upTo }, `${me.role} news`);
+          store.flush();
+          mine = true;
+        });
+        if (!mine) return out();
+        try {
+          const env = aiEnvFor(ctx, me);
+          const res = await aiJson(env, {
+            kind: 'news',
+            system: NEWS_SYSTEM,
+            content: [{ type: 'text', text: `오늘: ${dayText(today())}\n\n[상대가 한 일]\n${list.map((a, i) => newsLine(a, i, partner)).join('\n')}` }],
+            schema: NEWS_SCHEMA,
+            effort: 'low',
+          });
+          const body = String(res?.text ?? '').trim().slice(0, 600);
+          if (!body) throw new Error('empty');
+          const seen = new Set();
+          const targets = (Array.isArray(res?.targets) ? res.targets : [])
+            .map((n) => list[Number(n) - 1])
+            .filter((a) => {
+              const k = a && a.kind !== 'event_deleted' ? (a.eventId ?? a.memoId ?? a.diaryId ?? a.id) : null;
+              if (!k || seen.has(k)) return false;
+              seen.add(k);
+              return true;
+            })
+            .slice(0, NEWS_TARGETS)
+            .map((a) => a.id);
+          ctx.env.lock(() => {
+            store.put('aichat', nid, { id: nid, userId: me.userId, role: 'news', body, ids: list.map((a) => a.id), targets, createdAt: upTo, upTo }, `${me.role} news`);
+            prune();
+            store.flush();
+          });
+        } catch (err) {
+          ctx.env.log?.(`상대 소식 정리 실패 ${err?.code ?? err?.message ?? err}`);
+          ctx.env.lock(() => {
+            store.remove('aichat', nid);
+            store.flush();
+          });
+        }
+        return out();
+      },
+
+      /** aiChat() → { list }: 비서 탭에서 AI 와 나눈 말(오래된 것부터). 둘이 쓰면 상대가 나눈 말도(shared), 각 줄의 userId 가 말한 사람 */
       aiChat: async (p, who) => {
         const me = ctx.requireMember(who);
-        return { list: mine(me.userId).map(shown) };
+        // 상대가 나눈 말을 모르는 옛 화면(이 기능 전 APK)은 내 말로 그릴 수 있어 shared 를 보낸 화면에만 준다
+        return { list: (p?.shared ? visible(me.userId) : mine(me.userId)).map((r) => shown(r, me)) };
       },
 
       /**
@@ -267,23 +421,24 @@ export default (ctx) => {
         const had = data('aichat', id);
         if (had && had.userId !== me.userId) ctx.fail('not_found');
         const done = data('aichat', rid);
-        if (had && done) return { mine: shown(had), reply: shown(done) };
+        if (had && done) return { mine: shown(had, me), reply: shown(done, me) };
 
         const day = today();
         if (!had) {
           const sent = mine(me.userId).filter((r) => r.role === 'me' && kstToday(Date.parse(r.createdAt)) === day).length;
           if (sent >= AI_CHAT_DAILY) ctx.fail('ai_limit');
           ctx.env.lock(() => {
-            store.put('aichat', id, { id, userId: me.userId, role: 'me', body, createdAt: ctx.nowIso() }, `${me.role} me`);
+            store.put('aichat', id, { id, userId: me.userId, role: 'me', body, createdAt: ctx.nowIso(), ...(members().length > 1 ? { shared: true } : {}) }, `${me.role} me`);
             store.flush();
           });
         }
         const said = data('aichat', id);
-        const history = mine(me.userId)
+        const solo = members().length < 2;
+        const roleOf = Object.fromEntries(members().map((m) => [m.userId, String(m.role ?? '').toUpperCase()]));
+        const history = visible(me.userId)
           .filter((r) => r.id !== id)
           .slice(-HISTORY)
-          .map((r) => `${r.role === 'me' ? '사람' : 'AI'}: ${r.body.slice(0, 300)}`);
-        const solo = members().length < 2;
+          .map((r) => `${r.role === 'me' ? (solo ? '사람' : roleOf[r.userId] || '사람') : 'AI'}: ${r.body.slice(0, 300)}`);
         const guideNow = aiGuideFor(ctx, me);
         const content = [
           {
@@ -300,7 +455,7 @@ export default (ctx) => {
         ];
         const env = aiEnvFor(ctx, me);
         // 지침은 [지금 지침]으로 따로 보냈으니 시스템 프롬프트 끝에는 붙이지 않는다(같은 말이 두 번 가지 않게)
-        const out = await aiJson({ ...env, guide: '' }, { kind: 'chat', system: CHAT_SYSTEM + (solo ? SOLO_TONE : PAIR_TONE), content, schema: CHAT_SCHEMA, effort: 'low' });
+        const out = await aiJson({ ...env, guide: '' }, { kind: 'chat', system: CHAT_SYSTEM + (solo ? SOLO_TONE : pairTone(String(me.role ?? '').toUpperCase())), content, schema: CHAT_SCHEMA, effort: 'low' });
         let reply = String(out?.reply ?? '').trim();
         if (out?.needSearch) {
           try {
@@ -329,11 +484,11 @@ export default (ctx) => {
         const items = data('aichat', rid) ? [] : await applyAdds(out?.adds, me, who, day);
         const added = items.length ? { items } : null;
         ctx.env.lock(() => {
-          store.put('aichat', rid, { id: rid, userId: me.userId, role: 'ai', body: reply, createdAt: ctx.nowIso(), replyTo: id, ...(guide ? { guide } : {}), ...(added ? { added } : {}) }, `${me.role} ai`);
-          prune(me.userId);
+          store.put('aichat', rid, { id: rid, userId: me.userId, role: 'ai', body: reply, createdAt: ctx.nowIso(), replyTo: id, ...(said.shared ? { shared: true } : {}), ...(guide ? { guide } : {}), ...(added ? { added } : {}) }, `${me.role} ai`);
+          prune();
           store.flush();
         });
-        return { mine: shown(data('aichat', id)), reply: shown(data('aichat', rid)) };
+        return { mine: shown(data('aichat', id), me), reply: shown(data('aichat', rid), me) };
       },
 
       /**
@@ -344,7 +499,7 @@ export default (ctx) => {
         const me = ctx.requireMember(who);
         const r = data('aichat', ctx.id(p.id));
         if (!r || r.userId !== me.userId || !r.guide) ctx.fail('not_found');
-        if (r.guide.undone) return { reply: shown(r) };
+        if (r.guide.undone) return { reply: shown(r, me) };
         if (aiGuideFor(ctx, me) !== r.guide.after) ctx.fail('guide_changed');
         saveAiRow(ctx, me, { guide: r.guide.before });
         const saved = { ...r, guide: { ...r.guide, undone: true } };
@@ -352,7 +507,7 @@ export default (ctx) => {
           store.put('aichat', r.id, saved, `${me.role} ai`);
           store.flush();
         });
-        return { reply: shown(saved) };
+        return { reply: shown(saved, me) };
       },
 
       /**
@@ -363,7 +518,7 @@ export default (ctx) => {
         const me = ctx.requireMember(who);
         const r = data('aichat', ctx.id(p.id));
         if (!r || r.userId !== me.userId || !r.added) ctx.fail('not_found');
-        if (r.added.undone) return { reply: shown(r) };
+        if (r.added.undone) return { reply: shown(r, me) };
         for (const a of r.added.items) {
           const e = data('events', a.eventId);
           if (!e) continue;
@@ -379,7 +534,7 @@ export default (ctx) => {
           store.put('aichat', r.id, saved, `${me.role} ai`);
           store.flush();
         });
-        return { reply: shown(saved) };
+        return { reply: shown(saved, me) };
       },
     },
   };

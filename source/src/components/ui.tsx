@@ -7,6 +7,8 @@ import type { ColorName } from '../lib/types';
 const paths = {
   left: <path d="M15 18l-6-6 6-6" />,
   right: <path d="M9 18l6-6-6-6" />,
+  up: <path d="M6 15l6-6 6 6" />,
+  down: <path d="M6 9l6 6 6-6" />,
   search: (
     <>
       <circle cx="11" cy="11" r="6.5" />

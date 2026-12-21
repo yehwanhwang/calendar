@@ -68,6 +68,8 @@ object Ic {
     val copy = line("copy", 1.8f, rrect(8f, 8f, 12f, 12f, 2f), "M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2")
     val edit = line("edit", 1.8f, "M4 20h4L19 9l-4-4L4 16v4z")
     val chevron = line("chevron", 2f, "M9 5l7 7-7 7")
+    val chevronDown = line("chevronDown", 2f, "M6 9l6 6 6-6")
+    val chevronUp = line("chevronUp", 2f, "M6 15l6-6 6 6")
     val heartLine = line("heartLine", 1.9f, "M12 21s-7.5-4.6-9.3-9.2C1.4 8.4 3.6 5 7 5c2 0 3.4 1 5 3 1.6-2 3-3 5-3 3.4 0 5.6 3.4 4.3 6.8C19.5 16.4 12 21 12 21z")
     val drop = fill("drop", "M12 3.5s-6 6.4-6 10.6a6 6 0 0 0 12 0c0-4.2-6-10.6-6-10.6z")
     val heart = fill("heart", "M12 21s-7.5-4.6-9.3-9.2C1.4 8.4 3.6 5 7 5c2 0 3.4 1 5 3 1.6-2 3-3 5-3 3.4 0 5.6 3.4 4.3 6.8C19.5 16.4 12 21 12 21z")

@@ -159,23 +159,102 @@ describe('알림 탭의 AI 대화', () => {
     expect(s.ai[1].messages[0].content[0].text).toContain('소백산 일출 시각');
   });
 
-  it('둘이 쓰면 대화는 사람마다 따로이고, 동기화에도 나오지 않는다', async () => {
+  it('둘이 쓰면 대화는 둘이 같이 보고(지침 줄은 말한 사람만), 동기화에는 나오지 않는다', async () => {
     const s = setup();
     const a = await s.login(1);
     const b = await s.login(2);
     const made = await s.call('createCouple', a, { name: '예' });
-    await s.call('joinCouple', b, { code: made.data.couple.inviteCode, name: '빵' });
+    // 혼자일 때 한 말은 나중에 들어온 사람에게 보이지 않는다
     await s.call('setAiConsent', a, { on: true });
-    s.ai.length = 0;
     s.queue.push(answer({ reply: '네.' }));
+    await s.call('askAi', a, { id: 'msg_000003', text: '혼자 한 말' });
+    await s.call('joinCouple', b, { code: made.data.couple.inviteCode, name: '빵' });
+    s.ai.length = 0;
+    s.queue.push(answer({ reply: '네, 짧게 할게요.', saveGuide: true, newGuide: '짧게', guideNote: '짧게' }));
     const r = await s.call('askAi', a, { id: 'msg_000004', text: '더 짧게 해 줘' });
-    expect(s.ai[0].system).toContain('지금 말하는 사람에게만 보인다');
-    expect((await s.call('aiChat', a)).data.list).toHaveLength(2);
-    expect((await s.call('aiChat', b)).data.list).toHaveLength(0);
+    expect(s.ai[0].system).toContain('두 사람이 같이 본다');
+    expect(s.ai[0].system).toContain('지금 말하는 사람은 A');
+    expect((await s.call('aiChat', a, { shared: true })).data.list).toHaveLength(4);
+    // 옛 화면(shared 를 안 보냄)에는 내 말만
+    expect((await s.call('aiChat', b)).data.list).toEqual([]);
+    const seen = (await s.call('aiChat', b, { shared: true })).data.list;
+    expect(seen.map((m) => m.body)).toEqual(['더 짧게 해 줘', '네, 짧게 할게요.']);
+    expect(seen[0]).toMatchObject({ role: 'me', shared: true, userId: r.data.mine.userId });
+    expect(seen[1].guide).toBeUndefined();
+    expect(r.data.reply.guide).toBeDefined();
     expect(JSON.stringify((await s.call('sync', b)).data.changes)).not.toContain('더 짧게');
+    // 상대가 이어 물으면 AI 는 앞 대화를 누가 했는지와 함께 읽는다
+    await s.call('setAiConsent', b, { on: true });
+    s.ai.length = 0;
+    s.queue.push(answer({ reply: '좋아요.' }));
+    await s.call('askAi', b, { id: 'msg_000005', text: '나도 짧게' });
+    const sent = s.ai[0].messages[0].content[0].text;
+    expect(sent).toContain('A: 더 짧게 해 줘');
+    expect(sent).not.toContain('혼자 한 말');
+    expect(s.ai[0].system).toContain('지금 말하는 사람은 B');
     // 남의 말 id 로 되돌리기·다시 보내기 안 됨
     expect((await s.call('undoAiGuide', b, { id: r.data.reply.id })).error).toBe('not_found');
     expect((await s.call('askAi', b, { id: 'msg_000004', text: 'x' })).error).toBeDefined();
+  });
+
+  it('상대가 한 일이 둘 이상 쌓이면 비서 탭을 열 때 AI 가 정리하고, 하나뿐이거나 AI 를 껐으면 정리하지 않는다', async () => {
+    const s = setup();
+    const { a, b, cat } = await couple(s);
+    const dentist = ev({ title: '치과', categoryId: cat, startDate: '2026-12-23', endDate: '2026-12-23', startTime: '10:00' });
+    await s.call('saveEvent', b, { event: dentist });
+    // AI 를 안 켰으면 그대로
+    expect((await s.call('aiNews', a, {})).data.list).toEqual([]);
+    await s.call('setAiConsent', a, { on: true });
+    // 하나뿐이면 정리하지 않는다
+    s.ai.length = 0;
+    expect((await s.call('aiNews', a, {})).data.list).toEqual([]);
+    expect(s.ai).toHaveLength(0);
+    s.setClock('2026-12-16T00:05:00Z');
+    await s.call('saveEvent', b, { event: { ...dentist, startTime: '14:00' } });
+    await s.call('saveEvent', b, { event: ev({ title: '중미산 등산', categoryId: cat, startDate: '2026-12-26', endDate: '2026-12-26' }) });
+    await s.call('addComment', b, { id: 'cmt_000001', eventId: dentist.id, body: '같이 갈래?' });
+    s.ai.length = 0;
+    s.queue.push(json({ text: '토요일 중미산 등산을 넣었고, 치과는 23일 오후 2시로 옮기며 "같이 갈래?"라고 물었어요.', targets: [3, 1, 2, 9] }));
+    const r = await s.call('aiNews', a, {});
+    expect(s.ai).toHaveLength(1);
+    const sent = s.ai[0].messages[0].content[0].text;
+    expect(sent).toContain('중미산 등산');
+    expect(sent).toContain('[지금] 12월 23일(수) 14:00');
+    // 상대가 AI 를 켜지 않았으면 상대가 남긴 말은 AI 에 보내지 않는다
+    expect(sent).not.toContain('같이 갈래');
+    const [news] = r.data.list;
+    expect(news.body).toContain('중미산');
+    expect(news.ids.length).toBeGreaterThanOrEqual(3);
+    // 같은 일정은 단추 하나
+    expect(news.targets).toHaveLength(2);
+    // 상대에게는 보이지 않고, 다시 열어도 또 정리하지 않는다
+    expect((await s.call('aiNews', b, {})).data.list).toEqual([]);
+    expect((await s.call('aiChat', b, { shared: true })).data.list).toEqual([]);
+    s.ai.length = 0;
+    expect((await s.call('aiNews', a, {})).data.list).toHaveLength(1);
+    expect(s.ai).toHaveLength(0);
+  });
+
+  it('상대 소식 정리는 받는 범위와 이미 본 시각을 따르고, 실패하면 남기지 않는다', async () => {
+    const s = setup();
+    const { a, b, cat } = await couple(s);
+    await s.call('setAiConsent', a, { on: true });
+    await s.call('saveEvent', b, { event: ev({ title: '요가', categoryId: cat }) });
+    await s.call('saveEvent', b, { event: ev({ title: '수영', categoryId: cat }) });
+    // 이미 본 뒤라면 정리하지 않는다
+    s.ai.length = 0;
+    expect((await s.call('aiNews', a, { since: '2026-12-16T00:00:01Z' })).data.list).toEqual([]);
+    expect(s.ai).toHaveLength(0);
+    // 일정 묶음을 꺼 두었으면 정리하지 않는다
+    await s.call('savePrefs', a, { prefs: { notify: { event: false } } });
+    expect((await s.call('aiNews', a, {})).data.list).toEqual([]);
+    expect(s.ai).toHaveLength(0);
+    await s.call('savePrefs', a, { prefs: { notify: { event: true } } });
+    // AI 답이 비면 남기지 않고 다음에 다시 해 본다
+    s.queue.push(json({ text: '', targets: [] }));
+    expect((await s.call('aiNews', a, {})).data.list).toEqual([]);
+    s.queue.push(json({ text: '요가와 수영을 넣었어요.', targets: [1] }));
+    expect((await s.call('aiNews', a, {})).data.list).toHaveLength(1);
   });
 
   it('지침이 그 뒤에 또 바뀌었으면 되돌리지 않는다', async () => {
@@ -252,7 +331,8 @@ describe('알림 탭의 AI 대화', () => {
     expect(categories.find((c) => c.id === yoga.categoryId).owner).toBe('a');
     expect(yoga).toMatchObject({ repeat: 'weekly', repeatDays: [2], createdBy: expect.any(String) });
     expect(s.pushes.some((m) => m.data?.title?.includes('일정을 추가했어요') || m.notification?.title?.includes('일정을 추가했어요'))).toBe(true);
-    // 상대는 내 답의 넣은 것을 되돌릴 수 없다
+    // 상대도 이 대화를 보지만, 넣은 것을 되돌리는 건 말한 사람만
+    expect((await s.call('aiChat', b, { shared: true })).data.list.at(-1).added.items).toHaveLength(1);
     expect((await s.call('undoAiAdd', b, { id: r.data.reply.id })).error).toBe('not_found');
   });
 });

@@ -3,6 +3,7 @@ package com.vizney.calendar
 import com.vizney.calendar.domain.Activity
 import com.vizney.calendar.domain.AiAdded
 import com.vizney.calendar.domain.AiChatMsg
+import com.vizney.calendar.domain.AiNews
 import com.vizney.calendar.domain.Talk
 import com.vizney.calendar.domain.TalkItem
 import org.junit.Assert.assertEquals
@@ -22,6 +23,7 @@ class TalkTest {
             is TalkItem.Chat -> "chat:${it.m.id}"
             is TalkItem.Ann -> "ann"
             TalkItem.New -> "new"
+            is TalkItem.Digest -> "digest:${it.groups.joinToString(",") { g -> g.joinToString("+") { a -> a.id } }}:${it.targets.joinToString(",") { a -> a.id }}"
         }
     }
 
@@ -61,5 +63,34 @@ class TalkTest {
     fun aiAddedLabel() {
         assertEquals("할 일 · 3월 21일 (일) 수영 재등록", AiAdded("todo", "e1", "수영 재등록", "2027-03-21").label)
         assertEquals("일정 · 12월 23일 (수) 14:00 치과", AiAdded("event", "e2", "치과", "2026-12-23", "14:00").label)
+    }
+
+    @Test
+    fun AI_정리는_그_알림들_자리에_하나로_상대_말도_새_알림() {
+        val list = Talk.build(
+            listOf(
+                act(kind = "comment", id = "old", at = "2026-12-21T01:00:00Z"),
+                act(id = "e1", eventId = "x1", at = "2026-12-21T10:00:00Z"),
+                act(id = "e2", eventId = "x2", at = "2026-12-21T10:01:00Z"),
+                act(kind = "comment", id = "c1", eventId = "x2", at = "2026-12-21T10:02:00Z"),
+                act(id = "mine", actor = "A", at = "2026-12-21T10:03:00Z"),
+            ),
+            listOf(
+                AiChatMsg("p1", "me", "정상 추워?", "2026-12-21T09:00:00Z", userId = "B", shared = true),
+                AiChatMsg("p1-r", "ai", "영하 6도예요.", "2026-12-21T09:00:05Z", userId = "B", shared = true),
+            ),
+            "A", "2026-12-21T05:00:00Z", "2026-12-21",
+            news = listOf(AiNews("n1", "등산과 치과를 넣었어요.", listOf("e1", "e2", "c1"), listOf("e2", "e1"), "2026-12-21T10:02:00Z")),
+        )
+        assertEquals(listOf("day:오늘", "news:old", "new", "chat:p1", "chat:p1-r", "digest:e1+e2,c1:e2,e1"), show(list))
+        assertEquals(3, (list.last() as TalkItem.Digest).count)
+    }
+
+    @Test
+    fun 내_말은_새_알림이_아니고_userId_없으면_내_말() {
+        val list = Talk.build(emptyList(), listOf(AiChatMsg("m", "me", "안녕", "2026-12-21T10:00:00Z")), "A", "2026-12-21T05:00:00Z", "2026-12-21")
+        assertEquals(listOf("day:오늘", "chat:m"), show(list))
+        assertEquals(true, AiChatMsg("m", "me", "", "").isMine("A"))
+        assertEquals(false, AiChatMsg("m", "me", "", "", userId = "B").isMine("A"))
     }
 }

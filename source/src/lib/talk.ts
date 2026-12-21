@@ -2,14 +2,21 @@
 // - 내가 한 일('내가 일정을 바꿨어요')은 이미 아는 일이라 뺀다.
 // - AI 가 남긴 말(브리핑·미리 챙겨요·물음 답)은 왼쪽 말풍선, 기념일 알림과 상대 소식은 테두리 작은 카드.
 // - 같은 사람이 같은 날 잇달아 한 같은 종류의 일(일정 추가 여러 개 등)은 카드 한 장으로 묶는다. 댓글은 묶지 않는다(말이 보여야 해서).
+// - 2026-12-21: AI 대화는 둘이 같이 본다(상대가 한 말은 왼쪽에 프사·이름). 상대가 한 일이 쌓이면 AI 가 정리한 말풍선(digest)이
+//   그 알림들을 대신하고, 원래 카드는 '하나씩 보기'로 펼친다.
 // 앱은 같은 규칙을 native-app 의 domain/Talk.kt 에 둔다.
 import type { Activity, ActivityKind } from './types';
 import { addDays, formatDay, todayKST } from './dates';
 
-/** 알림 탭에서 내가 AI 와 나눈 말(서버 aiChat, 나에게만) */
+/** 비서 탭에서 AI 와 나눈 말(서버 aiChat). 둘이 쓰면 상대가 나눈 말도 온다 */
 export interface AiChatMsg {
   id: string;
+  /** 'me' = 사람이 한 말(누가 했는지는 userId), 'ai' = 그 답 */
   role: 'me' | 'ai';
+  /** 말한 사람(답이면 물은 사람). 옛 서버는 없다(= 나) */
+  userId?: string;
+  /** 둘이 같이 보는 말 */
+  shared?: boolean;
   body: string;
   createdAt: string;
   /** 이 답에서 내 지침에 담은 것 */
@@ -20,6 +27,21 @@ export interface AiChatMsg {
   sending?: boolean;
   failed?: string;
 }
+
+/** AI 가 정리한 상대 소식(서버 aiNews, 받는 사람에게만) */
+export interface AiNews {
+  id: string;
+  body: string;
+  /** 정리한 알림 id */
+  ids: string[];
+  /** 단추로 보일 알림 id */
+  targets: string[];
+  /** 정리한 마지막 알림 시각(줄기에서 이 자리에 놓인다) */
+  createdAt: string;
+}
+
+/** 이 말을 한 사람이 나인지(옛 서버는 userId 가 없어 늘 나) */
+export const isMineMsg = (m: AiChatMsg, meId: string | null | undefined): boolean => !m.userId || m.userId === meId;
 
 /** AI 가 대화에서 넣은 일정·할 일 하나 */
 export interface AiAdded {
@@ -41,7 +63,8 @@ export type TalkItem =
   | { type: 'ai'; key: string; a: Activity }
   | { type: 'ann'; key: string; a: Activity }
   | { type: 'news'; key: string; list: Activity[] }
-  | { type: 'chat'; key: string; m: AiChatMsg };
+  | { type: 'chat'; key: string; m: AiChatMsg }
+  | { type: 'digest'; key: string; n: AiNews; list: Activity[][]; count: number; targets: Activity[] };
 
 /** 여러 개를 한 카드로 묶을 수 있는 종류와 그때 문구 */
 const GROUPED: Partial<Record<ActivityKind, (n: number) => string>> = {
@@ -85,17 +108,35 @@ export function dayLabel(d: string, today: string): string {
   return formatDay(d, d.slice(0, 4) !== today.slice(0, 4));
 }
 
+/** 상대 소식을 카드로: 같은 사람이 잇달아 한 같은 종류는 한 장 */
+export function groupNews(list: Activity[]): Activity[][] {
+  const out: Activity[][] = [];
+  for (const a of list) {
+    const last = out[out.length - 1];
+    if (last && GROUPED[a.kind] && last[0].kind === a.kind && last[0].actorId === a.actorId) last.push(a);
+    else out.push([a]);
+  }
+  return out;
+}
+
 /**
  * 알림과 AI 대화를 한 줄기로.
  * @param activity 알림(받기 범위로 이미 거른 것, 순서 상관없음)
  * @param chat     내가 AI 와 나눈 말
  * @param meId     내 userId(내가 한 일은 뺀다)
- * @param seenAt   이 화면을 열기 전에 본 시각('새 알림' 줄을 그 뒤 첫 알림 앞에 둔다)
+ * @param seenAt   이 화면을 열기 전에 본 시각('새 알림' 줄을 그 뒤 첫 알림·상대 말 앞에 둔다)
+ * @param news     AI 가 정리한 상대 소식(정리한 알림은 줄기에서 빼고 그 정리 안에 접어 둔다)
  */
-export function buildTalk(activity: Activity[], chat: AiChatMsg[], meId: string | null | undefined, seenAt: string, today = todayKST()): TalkItem[] {
-  type Raw = { at: string; a?: Activity; m?: AiChatMsg };
+export function buildTalk(activity: Activity[], chat: AiChatMsg[], meId: string | null | undefined, seenAt: string, today = todayKST(), news: AiNews[] = []): TalkItem[] {
+  type Raw = { at: string; a?: Activity; m?: AiChatMsg; n?: AiNews };
+  const shown = activity.filter((a) => !(a.actorId && a.actorId === meId));
+  const byId = new Map(shown.map((a) => [a.id, a]));
+  // 한 알림이 두 정리에 들었으면(그 뒤에 또 바뀐 일정) 나중 정리에 둔다
+  const owner = new Map<string, string>();
+  for (const n of [...news].sort((x, y) => (x.createdAt < y.createdAt ? -1 : 1))) for (const id of n.ids) owner.set(id, n.id);
   const raw: Raw[] = [
-    ...activity.filter((a) => !(a.actorId && a.actorId === meId)).map((a) => ({ at: a.createdAt, a })),
+    ...shown.filter((a) => !owner.has(a.id)).map((a) => ({ at: a.createdAt, a })),
+    ...news.map((n) => ({ at: n.createdAt, n })),
     ...chat.map((m) => ({ at: m.createdAt, m })),
   ].sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : 0));
 
@@ -109,12 +150,19 @@ export function buildTalk(activity: Activity[], chat: AiChatMsg[], meId: string 
       out.push({ type: 'day', key: `day-${d}`, label: dayLabel(d, today) });
     }
     // 내가 보낸 말은 '새 알림'이 아니다
-    if (!marked && seenAt && r.a && r.at > seenAt) {
+    if (!marked && seenAt && (r.a || r.n || (r.m && r.m.role === 'me' && !isMineMsg(r.m, meId))) && r.at > seenAt) {
       marked = true;
       out.push({ type: 'new', key: 'new' });
     }
     if (r.m) {
       out.push({ type: 'chat', key: `m-${r.m.id}`, m: r.m });
+      continue;
+    }
+    if (r.n) {
+      const n = r.n;
+      const list = n.ids.filter((id) => owner.get(id) === n.id).map((id) => byId.get(id)).filter((a): a is Activity => !!a);
+      const targets = n.targets.map((id) => byId.get(id) ?? activity.find((a) => a.id === id)).filter((a): a is Activity => !!a);
+      out.push({ type: 'digest', key: `n-${n.id}`, n, list: groupNews(list), count: list.length, targets });
       continue;
     }
     const a = r.a!;

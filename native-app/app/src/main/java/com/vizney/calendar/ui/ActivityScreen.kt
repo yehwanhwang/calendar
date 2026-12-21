@@ -34,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,6 +55,7 @@ import com.vizney.calendar.data.Snapshot
 import com.vizney.calendar.domain.Activity
 import com.vizney.calendar.domain.AiAdded
 import com.vizney.calendar.domain.AiChatMsg
+import com.vizney.calendar.domain.AiNews
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.Labels
 import com.vizney.calendar.domain.Talk
@@ -77,6 +79,8 @@ import java.util.UUID
 // AI 말(브리핑·미리 챙겨요·물음 답)은 왼쪽 말풍선, 상대 소식·기념일은 테두리 작은 카드, 내가 한 일은 뺀다.
 // 아래 입력 칸에서 AI 에게 답하거나 묻는다(서버 askAi, 나에게만 보인다). 앞으로도 지킬 말은 AI 가 내 지침에 담고 '되돌리기'를 보인다.
 // 말 속에 날짜가 정해진 약속·할 일이 있으면 AI 가 일정·할 일로 바로 넣고 답 아래에 보인다(누르면 그 일정·날짜, '되돌리기' = undoAiAdd).
+// 2026-12-21: AI 대화는 둘이 같이 본다(상대가 한 말은 왼쪽에 프사·이름, 되돌리기·지침 줄은 말한 사람만).
+// 상대가 한 일이 둘 이상 쌓였으면 열 때 AI 가 정리한 말풍선 하나로(서버 aiNews), 원래 카드는 '하나씩 보기'로 펼친다.
 
 private fun chatOf(e: JsonElement?): AiChatMsg? {
     val o = e as? JsonObject ?: return null
@@ -89,6 +93,8 @@ private fun chatOf(e: JsonElement?): AiChatMsg? {
         AiAdded(kind = f("kind") ?: "event", eventId = f("eventId") ?: return@mapNotNull null, title = f("title") ?: "", date = f("date") ?: return@mapNotNull null, startTime = f("startTime"))
     }
     return AiChatMsg(
+        userId = str("userId"),
+        shared = (o["shared"] as? JsonPrimitive)?.booleanOrNull ?: false,
         id = str("id") ?: return null,
         role = str("role") ?: "ai",
         body = str("body") ?: "",
@@ -98,6 +104,13 @@ private fun chatOf(e: JsonElement?): AiChatMsg? {
         added = added,
         addedUndone = (ad?.get("undone") as? JsonPrimitive)?.booleanOrNull ?: false,
     )
+}
+
+private fun newsOf(e: JsonElement?): AiNews? {
+    val o = e as? JsonObject ?: return null
+    fun str(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
+    fun ids(k: String) = (o[k] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+    return AiNews(id = str("id") ?: return null, body = str("body") ?: return null, ids = ids("ids"), targets = ids("targets"), createdAt = str("createdAt") ?: return null)
 }
 
 @Composable
@@ -111,18 +124,25 @@ fun ActivityScreen() {
     val alone = rememberAlone(s)
     val aiOn = s.me?.prefs?.aiConsent != null
     val chat = remember { mutableStateListOf<AiChatMsg>() }
+    val news = remember { mutableStateListOf<AiNews>() }
+    val unfolded = remember { mutableStateMapOf<String, Boolean>() }
     var ready by remember { mutableStateOf<Boolean?>(null) }
     var draft by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         try {
-            val list = (Repo.callFn("aiChat") as? JsonObject)?.get("list") as? JsonArray
+            val list = (Repo.callFn("aiChat", buildJsonObject { put("shared", true) }) as? JsonObject)?.get("list") as? JsonArray
             chat.clear(); list?.mapNotNull { chatOf(it) }?.let { chat.addAll(it) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) { }
         try { ready = loadAiStatus().ready } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+        // 상대 소식 정리: 이번에 열기 전에 본 뒤로 쌓인 것만(정리하는 동안은 카드로 보이다가 바뀐다)
+        try {
+            val list = (Repo.callFn("aiNews", buildJsonObject { put("since", seen) }) as? JsonObject)?.get("list") as? JsonArray
+            news.clear(); list?.mapNotNull { newsOf(it) }?.let { news.addAll(it) }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { }
     }
     val activity = remember(s.activity, s.me?.prefs?.notify) { s.shownActivity.sortedByDescending { it.createdAt }.take(200) }
     LaunchedEffect(activity.firstOrNull()?.id) { Repo.markActivitySeen() }
-    val items = remember(activity, chat.toList()) { Talk.build(activity, chat.toList(), s.userId, seen) }
+    val items = remember(activity, chat.toList(), news.toList()) { Talk.build(activity, chat.toList(), s.userId, seen, news = news.toList()) }
     val waiting = chat.any { it.sending }
     val list = rememberLazyListState()
     // 대화처럼 아래부터(reverseLayout: 0번 = 가장 새것). 새 말이 붙으면 맨 아래로
@@ -131,7 +151,7 @@ fun ActivityScreen() {
     fun ask(id: String, body: String) {
         val at = chat.firstOrNull { it.id == id }?.createdAt ?: Dates.nowIso()
         chat.removeAll { it.id == id }
-        chat += AiChatMsg(id, "me", body, at, sending = true)
+        chat += AiChatMsg(id, "me", body, at, sending = true, userId = s.userId)
         scope.launch {
             try {
                 val r = Repo.callFn("askAi", buildJsonObject { put("id", id); put("text", body) }) as? JsonObject
@@ -191,6 +211,7 @@ fun ActivityScreen() {
                         is TalkItem.Ann -> AnnCard(it.a, s)
                         is TalkItem.News -> NewsCard(it.list, s)
                         is TalkItem.Chat -> ChatLine(it.m, s, onRetry = { ask(it.m.id, it.m.body) }, onUndo = { undo(it.m) }, onUndoAdd = { undoAdd(it.m) })
+                        is TalkItem.Digest -> Digest(it, s, expanded = unfolded[it.n.id] == true) { unfolded[it.n.id] = unfolded[it.n.id] != true }
                     }
                 }
             }
@@ -206,7 +227,7 @@ fun ActivityScreen() {
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     maxLines = 5,
                     modifier = Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(23.dp)).border(1.5.dp, p.ink, RoundedCornerShape(23.dp)).padding(horizontal = 18.dp, vertical = 12.dp),
-                    decorationBox = { inner -> Box { if (draft.isEmpty()) Text(if (alone || s.partner == null) "브리핑에 답하거나 물어보기" else "AI 에게 답하기 (나만 보여요)", style = T.body, color = p.muted, maxLines = 1); inner() } },
+                    decorationBox = { inner -> Box { if (draft.isEmpty()) Text(if (alone || s.partner == null) "브리핑에 답하거나 물어보기" else "AI 에게 말하기 · 둘이 같이 봐요", style = T.body, color = p.muted, maxLines = 1); inner() } },
                 )
                 val can = draft.isNotBlank() && !waiting
                 Box(
@@ -374,10 +395,47 @@ private fun AnnCard(a: Activity, s: Snapshot) {
     }
 }
 
-/** 비서 탭에서 내가 AI 와 나눈 말 */
+/** AI 가 정리한 상대 소식: 말풍선 + 단추 + '하나씩 보기'(원래 카드 펼치기) */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Digest(d: TalkItem.Digest, s: Snapshot, expanded: Boolean, onToggle: () -> Unit) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth()) {
+        AiLine(s, first = true, label = "${s.partnerCall} 소식") {
+            Bubble(d.n.body)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (t in d.targets) LinkChip(t.title.ifBlank { "제목 없음" }, enabled = linked(t, s)) { open(t, s) }
+                Text(timeOf(d.n.createdAt), style = T.sans(11.sp), color = p.muted, modifier = Modifier.align(Alignment.CenterVertically))
+            }
+            if (d.count > 0) Row(
+                Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = if (expanded) "접기" else "하나씩 보기", onClick = onToggle).padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(if (expanded) "접기" else "하나씩 보기 ${d.count}", style = T.sans(12.5.sp), color = p.muted)
+                Icon(if (expanded) Ic.chevronUp else Ic.chevronDown, null, tint = p.muted, modifier = Modifier.padding(start = 3.dp).size(12.dp))
+            }
+        }
+        if (expanded) for (g in d.groups) NewsCard(g, s)
+    }
+}
+
+/** 비서 탭에서 AI 와 나눈 말(둘이 같이 본다). 상대가 한 말은 왼쪽에 프사·이름 */
 @Composable
 private fun ChatLine(m: AiChatMsg, s: Snapshot, onRetry: () -> Unit, onUndo: () -> Unit, onUndoAdd: () -> Unit) {
     val p = LocalPalette.current
+    val mine = m.isMine(s.userId)
+    if (m.role == "me" && !mine) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 40.dp, top = 10.dp, bottom = 3.dp), verticalAlignment = Alignment.Top) {
+            Avatar(s.nameOf(m.userId), filled = false, size = 30.dp, photo = s.avatarOf(m.userId))
+            Spacer(Modifier.width(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(s.nameOf(m.userId), style = T.sans(12.sp, FontWeight.Bold), color = p.ink, modifier = Modifier.padding(horizontal = 4.dp))
+                Bubble(m.body)
+                Text(timeOf(m.createdAt), style = T.sans(11.sp), color = p.muted, modifier = Modifier.padding(horizontal = 4.dp))
+            }
+        }
+        return
+    }
     if (m.role == "me") {
         Column(Modifier.fillMaxWidth().padding(start = 56.dp, end = 16.dp, top = 8.dp, bottom = 3.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Bubble(m.body, mine = true)
@@ -410,7 +468,8 @@ private fun ChatLine(m: AiChatMsg, s: Snapshot, onRetry: () -> Unit, onUndo: () 
                     m.added.forEach { a ->
                         Text(a.label, style = T.sans(12.5.sp), color = p.ink, modifier = Modifier.clickable { openAdded(a, s) }.padding(vertical = 2.dp))
                     }
-                    Text("되돌리기", style = T.sans(12.5.sp, FontWeight.Bold), color = p.ink, textDecoration = TextDecoration.Underline,
+                    // 넣은 것을 되돌리는 건 말한 사람만
+                    if (mine) Text("되돌리기", style = T.sans(12.5.sp, FontWeight.Bold), color = p.ink, textDecoration = TextDecoration.Underline,
                         modifier = Modifier.clickable(onClick = onUndoAdd).padding(vertical = 4.dp))
                 }
             }

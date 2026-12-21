@@ -656,10 +656,35 @@ export const localRepo: Repo = {
       localStorage.setItem(k, JSON.stringify(cur));
       return { ready: true, consent: true, key: cur.provider ? { provider: cur.provider, hint: cur.hint } : null, shared: true, guide: cur.guide ?? '' } as T;
     }
+    if (fn === 'aiNews') {
+      // 미리보기: 하늘이 한 일을 AI 가 정리한 것처럼 흉내 낸다(실제 서버는 AI 가 읽고 두세 문장으로 정리한다)
+      const data = load();
+      const since = typeof p.since === 'string' ? p.since : '';
+      const list = data.activity.filter((a) => a.actorId === PERSON_B && a.createdAt > since && !a.kind.startsWith('ai_')).sort((x, y) => (x.createdAt < y.createdAt ? -1 : 1));
+      if (list.length < 2) return { list: [] } as T;
+      const say: Partial<Record<string, (a: Activity) => string>> = {
+        event_created: (a) => `'${a.title}' 일정을 넣었어요`,
+        event_updated: (a) => `'${a.title}' 일정을 바꿨어요`,
+        comment: (a) => `'${a.title}' 대화방에 “${a.detail}”라고 남겼어요`,
+        memo_updated: (a) => `메모 '${a.title}'를 고쳤어요`,
+        memo_created: (a) => `메모 '${a.title}'를 남겼어요`,
+      };
+      const lines = [...new Set(list.map((a) => say[a.kind]?.(a)).filter(Boolean))];
+      const body = `${lines.join('. ')}.${list.some((a) => a.kind === 'reaction') ? ' 대화에 반응도 남겼어요.' : ''}`;
+      const targets = list.filter((a) => a.eventId).slice(-2).map((a) => a.id);
+      return { list: [{ id: 'demo-news', role: 'news', body, ids: list.map((a) => a.id), targets, createdAt: list[list.length - 1].createdAt }] } as T;
+    }
     if (fn === 'aiChat' || fn === 'askAi' || fn === 'undoAiGuide' || fn === 'undoAiAdd') {
-      // 미리보기: 알림 탭 AI 대화를 이 기기에만 흉내 낸다(실제 서버는 AI 가 읽고 답하며 지침에 담는다)
-      const k = 'couple-calendar-demo-aichat';
-      const list = JSON.parse(localStorage.getItem(k) ?? '[]') as Array<{ id: string; role: 'me' | 'ai'; body: string; createdAt: string; guide?: { note: string; undone: boolean } }>;
+      // 미리보기: 알림 탭 AI 대화를 이 기기에만 흉내 낸다(실제 서버는 AI 가 읽고 답하며 지침에 담는다). 둘이 같이 보는 대화라 하늘이 물은 말도 하나 둔다
+      const k = 'couple-calendar-demo-aichat-v2';
+      const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+      const list = JSON.parse(
+        localStorage.getItem(k) ??
+          JSON.stringify([
+            { id: 'demo-chat-b1', role: 'me', userId: PERSON_B, shared: true, body: '중미산 정상 많이 추울까?', createdAt: at(50) },
+            { id: 'demo-chat-b1-r', role: 'ai', userId: PERSON_B, shared: true, body: '아침 정상은 영하 6도 안팎이고 바람이 세요. 아이젠은 꼭 챙기세요.', createdAt: at(49) },
+          ]),
+      ) as Array<{ id: string; role: 'me' | 'ai'; userId?: string; shared?: boolean; body: string; createdAt: string; guide?: { note: string; undone: boolean } }>;
       const save = () => localStorage.setItem(k, JSON.stringify(list.slice(-100)));
       if (fn === 'aiChat') return { list } as T;
       if (fn === 'undoAiAdd') throw new Error('not_found');
@@ -673,10 +698,13 @@ export const localRepo: Repo = {
       const body = String(p.text ?? '').trim().slice(0, 500);
       await new Promise((ok) => setTimeout(ok, 900));
       const lasting = /앞으로|다음부터|항상|늘|짧게|빼|말고/.test(body);
-      const mine = { id: String(p.id), role: 'me' as const, body, createdAt: stamp() };
+      const me = load().me;
+      const mine = { id: String(p.id), role: 'me' as const, userId: me, shared: true, body, createdAt: stamp() };
       const reply = {
         id: `${String(p.id)}-r`,
         role: 'ai' as const,
+        userId: me,
+        shared: true,
         body: lasting ? '알겠어요. 다음 브리핑부터 그렇게 할게요.' : '미리보기라 흉내만 내요. 실제로는 일정과 브리핑을 읽고 답해요.',
         createdAt: stamp(),
         ...(lasting ? { guide: { note: body.slice(0, 20), undone: false } } : {}),
