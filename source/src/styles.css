@@ -4979,6 +4979,27 @@ a.row:active,
 .talk-failed {
   color: var(--danger);
 }
+/* AI 가 정리한 상대 소식(2026-12-21): 말풍선 + 단추 + '하나씩 보기'로 원래 카드 펼치기 */
+.bubbles li.talk-digest {
+  align-self: stretch;
+  max-width: none;
+}
+.bubbles.talk-digest-in {
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.talk-fold {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 5px 0 0 4px;
+  font-size: 12.5px;
+  color: var(--label2);
+}
 /* 상대 소식·기념일: 말풍선이 아닌 테두리 작은 카드 */
 .bubbles li.talk-news {
   align-self: stretch;
