@@ -5,10 +5,11 @@ import { expandAll, onDay } from '../lib/recurrence';
 import { layoutWeek } from '../lib/layout';
 import { BAND_DAYS, ddayLabel, isHearted, upcomingDays, yearsAt, type AnniversaryInfo } from '../lib/anniversary';
 import { WEEKDAYS, addDays, addMonths, daysInMonth, formatDay, formatTime, parts, todayKST, weekday, ymd } from '../lib/dates';
-import type { CalEvent, Occurrence } from '../lib/types';
+import type { CalEvent, ChecklistItem, Occurrence } from '../lib/types';
 import { REPEAT_LABEL } from '../lib/types';
 import { formatLunar } from '../lib/lunar';
 import { dayStickers, stickersOf } from '../lib/marks';
+import { PARTNER_TODOS, prepTodos, type PrepTodo } from '../lib/prepTodos';
 import { PERIOD_SHOW, periodBand, periodLabel, periodView } from '../lib/period';
 import { isDemo } from '../lib/config';
 import { Icon, IconBtn, SettingsButton, Sheet } from './ui';
@@ -117,6 +118,8 @@ export function CalendarView({
     for (const e of todoLists) m.set(e.startDate, [...(m.get(e.startDate) ?? []), e]);
     return m;
   }, [todoLists]);
+  // 일정 준비물도 그날 할 일로 같이 센다(2026-12-22 사용자 '준비물도 할 일에 포함돼서 밖에서 같이 보여야')
+  const prepByDate = useMemo(() => prepTodos(calEvents, catOf, me?.role ?? null, hidden.has(PARTNER_TODOS), today), [calEvents, catOf, me?.role, hidden, today]);
   // 날짜마다 그날 일정 (칸마다 다시 세지 않게 한 번에)
   const byDate = useMemo(() => {
     const m = new Map<string, Occurrence[]>();
@@ -200,7 +203,8 @@ export function CalendarView({
   };
 
   const selectedTodos = todoByDate.get(cursor.selected) ?? [];
-  const showTodoCard = selectedTodos.length > 0 || canWriteTodo;
+  const selectedPreps = prepByDate.get(cursor.selected) ?? [];
+  const showTodoCard = selectedTodos.length > 0 || selectedPreps.length > 0 || canWriteTodo;
   const isThisYear = cursor.y === parts(today).y;
 
   return (
@@ -255,7 +259,7 @@ export function CalendarView({
                 const list = byDate.get(date) ?? [];
                 const count = list.length;
                 const lists = todoByDate.get(date) ?? [];
-                const items = lists.flatMap((e) => e.checklist);
+                const items = [...lists.flatMap((e) => e.checklist), ...(prepByDate.get(date) ?? []).map((x) => x.c)];
                 const left = items.filter((x) => !x.done).length;
                 const stickers = dayStickers(mine, theirs, date);
                 const per = periodOf(date);
@@ -300,7 +304,7 @@ export function CalendarView({
                         ))}
                       </span>
                     )}
-                    {todoCategory && items.length > 0 && (
+                    {items.length > 0 && (
                       <span className={`todo-badge ${left ? '' : 'all-done'}`} aria-hidden="true">
                         {left > 0 ? (left > 9 ? '9+' : left) : <Icon name="check" size={8} weight={2.6} />}
                       </span>
@@ -359,6 +363,7 @@ export function CalendarView({
         mark={markLabel(cursor.selected)}
         occs={dayOccs}
         todos={selectedTodos}
+        preps={selectedPreps}
         showTodoCard={showTodoCard}
       />
       )}
@@ -377,6 +382,7 @@ export function CalendarView({
               mark={markLabel(cursor.selected)}
               occs={dayOccs}
               todos={selectedTodos}
+              preps={selectedPreps}
               showTodoCard={showTodoCard}
             />
           )}
@@ -395,6 +401,7 @@ function DayPanel({
   mark,
   occs,
   todos,
+  preps,
   showTodoCard,
 }: {
   date: string;
@@ -403,9 +410,11 @@ function DayPanel({
   mark?: string;
   occs: Occurrence[];
   todos: CalEvent[];
+  /** 그날 시작하는 일정의 준비물 */
+  preps: PrepTodo[];
   showTodoCard: boolean;
 }) {
-  const items = todos.flatMap((e) => e.checklist);
+  const items = [...todos.flatMap((e) => e.checklist), ...preps.map((x) => x.c)];
   const sub = [hol?.join(' · '), mark, occs.length ? `일정 ${occs.length}개` : '', items.length ? `할 일 ${items.filter((x) => x.done).length}/${items.length}` : '']
     .filter(Boolean)
     .join(' · ');
@@ -416,7 +425,7 @@ function DayPanel({
         {sub && <p>{sub}</p>}
       </header>
       <div className="dp-body">
-        {showTodoCard && <TodoCard date={date} lists={todos} />}
+        {showTodoCard && <TodoCard date={date} lists={todos} preps={preps} />}
         {occs.length === 0 ? (
           !showTodoCard && <p className="empty-day">일정 없음</p>
         ) : (
@@ -448,6 +457,7 @@ function DaySheet({
   mark,
   occs,
   todos,
+  preps,
   showTodoCard,
 }: {
   open: boolean;
@@ -459,18 +469,21 @@ function DaySheet({
   mark?: string;
   occs: Occurrence[];
   todos: CalEvent[];
+  /** 그날 시작하는 일정의 준비물 */
+  preps: PrepTodo[];
   showTodoCard: boolean;
 }) {
   const sheetRef = useRef<HTMLElement>(null);
   const drag = useRef<{ y: number; t: number; dy: number; h: number; moved: boolean } | null>(null);
   const [dy, setDy] = useState<number | null>(null);
 
-  const items = todos.flatMap((e) => e.checklist);
+  const items = [...todos.flatMap((e) => e.checklist), ...preps.map((x) => x.c)];
   const doneText = items.length > 0 ? `할 일 ${items.filter((x) => x.done).length}/${items.length}` : '';
+  const left = items.filter((x) => !x.done).length;
   const summary = open
     ? [occs.length ? `일정 ${occs.length}개` : '일정 없음', doneText].filter(Boolean).join(' · ')
     : occs.length > 0
-      ? occs.map((o) => o.event.title).join(', ')
+      ? [occs.map((o) => o.event.title).join(', '), left ? `할 일 ${left}개` : ''].filter(Boolean).join(' · ')
       : doneText || '일정 없음';
   const countText = !open && occs.length > 1 ? `${occs.length}개` : '';
 
@@ -548,7 +561,7 @@ function DaySheet({
         </div>
       </div>
       <div className="sheet-body">
-        {showTodoCard && <TodoCard date={date} lists={todos} />}
+        {showTodoCard && <TodoCard date={date} lists={todos} preps={preps} />}
         {occs.length === 0 ? (
           !showTodoCard && <p className="empty-day">일정 없음</p>
         ) : (
@@ -724,12 +737,12 @@ function EventRow({ o, day }: { o: Occurrence; day: string }) {
   );
 }
 
-/** 그날 할 일: 미리 알림 앱처럼 동그라미를 눌러 체크하고, 바로 아래 줄에 이어서 적는다 */
-function TodoCard({ date, lists }: { date: string; lists: CalEvent[] }) {
+/** 그날 할 일: 미리 알림 앱처럼 동그라미를 눌러 체크하고, 바로 아래 줄에 이어서 적는다. 그날 일정의 준비물도 일정 이름을 달고 같이 보인다 */
+function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; preps: PrepTodo[] }) {
   const { todoCategory, canWriteTodo, saveEvent, addTodo, showToast, user, partner } = useStore();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const items = lists.flatMap((e) => e.checklist.map((c) => ({ e, c })));
+  const items: Array<{ e: CalEvent; c: ChecklistItem; occ?: Occurrence }> = [...lists.flatMap((e) => e.checklist.map((c) => ({ e, c }))), ...preps];
   const done = items.filter((x) => x.c.done).length;
 
   const toggle = async (e: CalEvent, id: string) => {
@@ -775,13 +788,13 @@ function TodoCard({ date, lists }: { date: string; lists: CalEvent[] }) {
         {items.length > 0 && (
           <span className="count">
             {done}/{items.length}
-            <Icon name="right" size={14} />
+            {lists[0] && <Icon name="right" size={14} />}
           </span>
         )}
       </button>
-      {items.map(({ e, c }) => (
+      {items.map(({ e, c, occ }) => (
         <div key={c.id} className={`todo-item ${c.done ? 'done' : ''}`}>
-          {canWriteTodo ? (
+          {canWriteTodo || occ ? (
             <button type="button" className={`circle-check ${c.done ? 'on' : ''}`} role="checkbox" aria-checked={c.done} aria-label={c.text} onClick={() => toggle(e, c.id)}>
               {c.done && <Icon name="check" size={13} weight={2.6} />}
             </button>
@@ -791,6 +804,11 @@ function TodoCard({ date, lists }: { date: string; lists: CalEvent[] }) {
             </span>
           )}
           <span className="txt">{c.text}</span>
+          {occ && (
+            <button type="button" className="todo-from" aria-label={`${e.title} 일정 열기`} onClick={() => go(`/event/${e.id}?d=${occ.date}`)}>
+              {e.title}
+            </button>
+          )}
         </div>
       ))}
       {canWriteTodo && (
