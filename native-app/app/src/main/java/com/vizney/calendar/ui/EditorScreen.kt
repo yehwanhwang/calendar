@@ -27,20 +27,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDefaults
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TimePickerDefaults
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -69,10 +59,7 @@ import com.vizney.calendar.domain.Lunar
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
 import com.vizney.calendar.ui.theme.categoryColor
-import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneOffset
 
 private fun plusHour(t: String): String {
     val x = LocalTime.parse(t)
@@ -85,7 +72,6 @@ private fun defaultStart(date: String): String {
     return if (now.hour >= 23) "23:00" else "%02d:00".format(now.hour + 1)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorScreen(screen: Screen.Editor) {
     val p = LocalPalette.current
@@ -322,62 +308,15 @@ fun EditorScreen(screen: Screen.Editor) {
     }
 
     when (picker) {
-        "startDate", "endDate" -> {
-            val cur = if (picker == "startDate") e.startDate else e.endDate
-            val state = rememberDatePickerState(initialSelectedDateMillis = LocalDate.parse(cur).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-            DatePickerDialog(
-                onDismissRequest = { picker = null },
-                confirmButton = {
-                    TextButton({
-                        state.selectedDateMillis?.let { ms ->
-                            val d = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString()
-                            if (picker == "startDate") setStartDate(d) else e = e.copy(endDate = if (d < e.startDate) e.startDate else d)
-                        }
-                        picker = null
-                    }) { Text("확인", style = T.label, color = p.ink) }
-                },
-                dismissButton = { TextButton({ picker = null }) { Text("취소", style = T.label, color = p.muted) } },
-                colors = DatePickerDefaults.colors(containerColor = p.bg),
-            ) {
-                DatePicker(
-                    state,
-                    colors = DatePickerDefaults.colors(
-                        containerColor = p.bg, selectedDayContainerColor = p.ink, selectedDayContentColor = p.onInk,
-                        todayDateBorderColor = p.ink, todayContentColor = p.ink, selectedYearContainerColor = p.ink, selectedYearContentColor = p.onInk,
-                    ),
-                )
-            }
+        "startDate", "endDate" -> DayPickerDialog(if (picker == "startDate") e.startDate else e.endDate, onDismiss = { picker = null }) { d ->
+            if (picker == "startDate") setStartDate(d) else e = e.copy(endDate = if (d < e.startDate) e.startDate else d)
         }
-        "startTime", "endTime" -> {
-            val cur = LocalTime.parse((if (picker == "startTime") e.startTime else e.endTime) ?: "10:00")
-            val state = rememberTimePickerState(cur.hour, cur.minute, is24Hour = false)
-            AlertDialog(
-                onDismissRequest = { picker = null },
-                containerColor = p.bg,
-                confirmButton = {
-                    TextButton({
-                        val t = "%02d:%02d".format(state.hour, state.minute)
-                        e = if (picker == "startTime") {
-                            val dur = if (e.startTime != null && e.endTime != null && e.startDate == e.endDate) Dates.toMin(e.endTime!!) - Dates.toMin(e.startTime!!) else 60
-                            val endMin = (Dates.toMin(t) + maxOf(dur, 0)).coerceAtMost(23 * 60 + 59)
-                            e.copy(startTime = t, endTime = if (e.startDate == e.endDate) "%02d:%02d".format(endMin / 60, endMin % 60) else e.endTime)
-                        } else e.copy(endTime = t)
-                        picker = null
-                    }) { Text("확인", style = T.label, color = p.ink) }
-                },
-                dismissButton = { TextButton({ picker = null }) { Text("취소", style = T.label, color = p.muted) } },
-                text = {
-                    TimePicker(
-                        state,
-                        colors = TimePickerDefaults.colors(
-                            clockDialColor = p.soft, selectorColor = p.ink, containerColor = p.bg,
-                            periodSelectorSelectedContainerColor = p.ink, periodSelectorSelectedContentColor = p.onInk,
-                            timeSelectorSelectedContainerColor = p.ink, timeSelectorSelectedContentColor = p.onInk,
-                            timeSelectorUnselectedContainerColor = p.soft, timeSelectorUnselectedContentColor = p.ink,
-                        ),
-                    )
-                },
-            )
+        "startTime", "endTime" -> ClockPickerDialog((if (picker == "startTime") e.startTime else e.endTime) ?: "10:00", onDismiss = { picker = null }) { t ->
+            e = if (picker == "startTime") {
+                val dur = if (e.startTime != null && e.endTime != null && e.startDate == e.endDate) Dates.toMin(e.endTime!!) - Dates.toMin(e.startTime!!) else 60
+                val endMin = (Dates.toMin(t) + maxOf(dur, 0)).coerceAtMost(23 * 60 + 59)
+                e.copy(startTime = t, endTime = if (e.startDate == e.endDate) "%02d:%02d".format(endMin / 60, endMin % 60) else e.endTime)
+            } else e.copy(endTime = t)
         }
     }
 }
