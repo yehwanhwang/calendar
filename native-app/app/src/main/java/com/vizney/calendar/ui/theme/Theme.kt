@@ -33,13 +33,15 @@ data class Palette(
     /** 상대 말풍선, 고른 날 */
     val soft: Color,
     val red: Color,
+    /** 뒤 화면 위에 뜨는 창 바탕. 어두운 화면에서는 [bg] 보다 한 단계 밝다 */
+    val raised: Color,
     /** 검정 위 글씨 (반전) */
     val onInk: Color,
     val dark: Boolean,
 )
 
-val LightPalette = Palette(Color(0xFFFFFFFF), Color(0xFF111111), Color(0xFF6B6B6B), Color(0xFFB8B8B8), Color(0xFFECECEC), Color(0xFFF2F2F2), Color(0xFFE5484D), Color(0xFFFFFFFF), false)
-val DarkPalette = Palette(Color(0xFF0B0B0B), Color(0xFFF5F5F5), Color(0xFFA3A3A3), Color(0xFF555555), Color(0xFF242424), Color(0xFF1C1C1C), Color(0xFFFF6369), Color(0xFF0B0B0B), true)
+val LightPalette = Palette(Color(0xFFFFFFFF), Color(0xFF111111), Color(0xFF6B6B6B), Color(0xFFB8B8B8), Color(0xFFECECEC), Color(0xFFF2F2F2), Color(0xFFE5484D), Color(0xFFFFFFFF), Color(0xFFFFFFFF), false)
+val DarkPalette = Palette(Color(0xFF0B0B0B), Color(0xFFF5F5F5), Color(0xFFA3A3A3), Color(0xFF555555), Color(0xFF242424), Color(0xFF1C1C1C), Color(0xFFFF6369), Color(0xFF2A2A2A), Color(0xFF0B0B0B), true)
 
 val LocalPalette = staticCompositionLocalOf { LightPalette }
 

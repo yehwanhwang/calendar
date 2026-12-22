@@ -96,6 +96,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 설정 톱니바퀴는 네 탭 모두 오른쪽 끝 같은 자리. 앱은 탭 머리 줄을 `ui/Components.kt` 의 `TabHeaderRow`·`SettingsBtn` 으로만 만든다(여백 한 곳). 웹은 `.cal-head` 를 `.nav` 와 같은 44px 줄·오른쪽 8px 로 맞춘다.
 - 오늘은 숫자를 채운 원(라이트: 검정 원·흰 글씨), 고른 날은 옅은 회색. 달 제목은 `12월`(올해가 아닐 때만 `2027년 1월`).
 - 일정 방의 '사진·동영상' 자동 모음 자리는 `source/src/lib/features.ts` 의 `SHOW_PHOTOS` 로 숨겨 두었다(대화에 직접 올리는 사진과는 다르다).
+- 앱 날짜·시각 고르기 창은 `ui/Pickers.kt` 의 `DayPickerDialog`·`ClockPickerDialog` 로만 연다(2026-12-22 사용자 '팝업창이 배경과 구분이 안 돼 확인 안 누르고 밑에 저장을 누르게 돼'). 다크에서 창 바탕은 한 단계 밝은 `p.raised`, 뒤는 더 어둡게, '확인'은 채운 버튼. 창 밖을 눌러도 닫히지 않는다(고른 날짜가 말없이 사라지지 않게).
 - 문구는 친근한 해요체.
 - 앱 아이콘(2026-12-16 사용자 선택): 먹색 그러데이션 바탕 + 흰 카드 한 장 + 먹색 하트와 달력 고리 두 개. 비상연락망(family-sos)과 같은 틀로 카드 안 기호만 다른 세트. 원본은 `native-app/art/icon-calendar.svg` 하나, `python3 native-app/tools/gen-icons.py` 로 웹 아이콘(`source/public/icons/`)과 앱 mipmap(적응형 바탕·앞그림 두 겹)을 만든다.
 

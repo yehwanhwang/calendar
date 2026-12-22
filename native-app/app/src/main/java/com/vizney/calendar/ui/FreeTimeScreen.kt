@@ -28,14 +28,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDefaults
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -68,9 +62,7 @@ import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 
 /** 서버 자리 이름: 새 서버는 a/b, 옛 데이터는 husband/wife */
 private fun seat(role: String?): String = when (role) {
@@ -311,7 +303,6 @@ private fun Card(onClick: (() -> Unit)? = null, content: @Composable () -> Unit)
 }
 
 /** 설정 → 내 쉬는 날 */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OffPatternScreen() {
     val p = LocalPalette.current
@@ -455,20 +446,7 @@ fun OffPatternScreen() {
             BigButton(if (saving) "저장하는 중…" else "저장", modifier = Modifier.fillMaxWidth(), enabled = ready) { save() }
         }
     }
-    if (pickStart) {
-        val state = rememberDatePickerState(initialSelectedDateMillis = LocalDate.parse(start).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli())
-        DatePickerDialog(
-            onDismissRequest = { pickStart = false },
-            confirmButton = {
-                TextButton({
-                    state.selectedDateMillis?.let { start = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString() }
-                    pickStart = false
-                }) { Text("확인", style = T.label, color = p.ink) }
-            },
-            dismissButton = { TextButton({ pickStart = false }) { Text("취소", style = T.label, color = p.muted) } },
-            colors = DatePickerDefaults.colors(containerColor = p.bg),
-        ) { DatePicker(state, colors = DatePickerDefaults.colors(containerColor = p.bg, selectedDayContainerColor = p.ink, selectedDayContentColor = p.onInk, todayDateBorderColor = p.ink)) }
-    }
+    if (pickStart) DayPickerDialog(start, onDismiss = { pickStart = false }) { start = it }
 }
 
 @Composable
