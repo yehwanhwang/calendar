@@ -98,10 +98,13 @@ import com.vizney.calendar.data.Repo
 import com.vizney.calendar.data.Snapshot
 import com.vizney.calendar.domain.Anniversaries
 import com.vizney.calendar.domain.CalEvent
+import com.vizney.calendar.domain.ChecklistItem
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.Holidays
 import com.vizney.calendar.domain.Layout
 import com.vizney.calendar.domain.Occurrence
+import com.vizney.calendar.domain.PrepTodo
+import com.vizney.calendar.domain.PrepTodos
 import com.vizney.calendar.domain.Recurrence
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
@@ -151,6 +154,8 @@ fun CalendarScreen() {
     val visible = remember(s) { s.visibleEvents }
     val calEvents = remember(visible, todoId) { visible.filter { it.categoryId != todoId || todoId == null } }
     val todoLists = remember(s) { s.visibleTodoLists }
+    // 일정 준비물도 그날 할 일로 같이 보인다(2026-12-22 사용자 '준비물도 할 일에 포함돼서 밖에서 같이 보여야')
+    val preps = remember(s, today) { PrepTodos.byDate(calEvents, s.categories, s.myRole, s.showPartnerTodos, today) }
     var showFilter by remember { mutableStateOf(false) }
     val alone = rememberAlone(s)
     // 달력 표시: 밑줄 친 날(출근 등)은 날짜 숫자 밑줄, 스티커(이모지)는 칸 맨 아래
@@ -278,12 +283,12 @@ fun CalendarScreen() {
             val sheetH by animateDpAsState(if (Nav.sheetOpen) (full * 0.56f) else SHEET_PEEK, tween(240), label = "sheet")
             Column(Modifier.fillMaxSize()) {
                 if (!typing) HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1) { page ->
-                    MonthGrid(monthOf(page), calEvents, todoLists, s, today, marks, ::openDay, ::longDay)
+                    MonthGrid(monthOf(page), calEvents, todoLists, preps, s, today, marks, ::openDay, ::longDay)
                 }
                 if (Nav.marking) MarkBar(month, myMarks?.days.orEmpty()) else
                 if (copying != null) CopyBar(copying) else
                 DaySheet(
-                    Nav.selected, today, calEvents, todoLists, s, marks,
+                    Nav.selected, today, calEvents, todoLists, preps[Nav.selected].orEmpty(), s, marks,
                     if (typing) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(sheetH),
                 )
             }
@@ -304,6 +309,7 @@ private fun MonthGrid(
     month: YearMonth,
     calEvents: List<CalEvent>,
     todoLists: List<CalEvent>,
+    preps: Map<String, List<PrepTodo>>,
     s: Snapshot,
     today: String,
     marks: MarkInput,
@@ -358,7 +364,7 @@ private fun MonthGrid(
                             val date = Dates.addDays(ws, c.toLong())
                             val inMonth = date.substring(0, 7) == month.toString()
                             val red = c == 0 || Holidays.isHoliday(date)
-                            val todos = todoByDate[date].orEmpty().flatMap { it.checklist }
+                            val todos = todoByDate[date].orEmpty().flatMap { it.checklist } + preps[date].orEmpty().map { it.item }
                             val left = todos.count { !it.done }
                             val has = (byDate[date] ?: 0) > 0 || todos.isNotEmpty()
                             val isToday = date == today
@@ -643,12 +649,14 @@ private fun numNudgeX(day: Int) = if (day == 1 || day in 10..19) (-0.5).dp else 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, todoLists: List<CalEvent>, s: Snapshot, marks: MarkInput, modifier: Modifier) {
+private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, todoLists: List<CalEvent>, preps: List<PrepTodo>, s: Snapshot, marks: MarkInput, modifier: Modifier) {
     val p = LocalPalette.current
     val occs = remember(calEvents, date) { Recurrence.onDay(Recurrence.expandAll(calEvents, date, date), date) }
     val lists = todoLists.filter { it.startDate == date }
-    // 완료한 할 일은 아래로 (안에서는 넣은 순서 그대로)
-    val rawTodos = lists.flatMap { e -> e.checklist.map { e to it } }
+    // 그날 일정의 준비물도 같은 목록에(오른쪽에 일정 이름, 누르면 그 일정으로)
+    val rawTodos = lists.flatMap { e -> e.checklist.map { e to it } } + preps.map { it.event to it.item }
+    val prepIds = preps.map { it.event.id }.toSet()
+    fun isPrep(e: CalEvent) = e.id in prepIds
     // 완료한 할 일은 아래로 가되, 연달아 누르는 동안은 자리를 그대로 두었다가 손을 뗀 뒤 옮긴다
     // (바로 옮기면 손가락 아래 항목이 바뀌어 다른 걸 누르게 된다)
     val doneKey = rawTodos.joinToString(",") { it.second.id + ":" + it.second.done }
@@ -658,7 +666,7 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
         settledDone = rawTodos.associate { it.second.id to it.second.done }
     }
     val todoItems = rawTodos.sortedWith(
-        compareBy({ it.first.createdBy != null && it.first.createdBy != s.userId }, { settledDone[it.second.id] ?: it.second.done }),
+        compareBy({ !isPrep(it.first) && it.first.createdBy != null && it.first.createdBy != s.userId }, { settledDone[it.second.id] ?: it.second.done }),
     )
     val holiday = Holidays.name(date)
     val commentsBy = remember(s.comments) { s.comments.values.groupingBy { it.eventId }.eachCount() }
@@ -682,6 +690,8 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
         occs.size == 1 -> occs[0].event.title
         else -> "${occs[0].event.title} 외 ${occs.size - 1}개"
     }
+    // 접어 둔 한 줄에도 남은 할 일·준비물 수 (일정 제목이 길어도 잘리지 않게 따로 그린다)
+    val leftText = todoItems.count { !it.second.done }.takeIf { it > 0 && occs.isNotEmpty() }?.let { "할 일 ${it}개" }
     Column(
         modifier.clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)).background(p.bg)
             .border(1.dp, p.line, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)),
@@ -721,6 +731,7 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
                     if (open) "" else summary, style = T.sans(13.sp), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(start = 4.dp),
                 )
+                if (!open && leftText != null) Text(leftText, style = T.sans(12.sp, FontWeight.Bold), maxLines = 1, softWrap = false)
                 IconBtn(Ic.plus, "이 날 일정 추가", size = 20.dp) { Nav.push(Screen.Editor(date = date)) }
             }
         }
@@ -741,7 +752,11 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
         item(key = "todo-head") {
             Text("할 일", style = T.sans(12.sp, FontWeight.Bold), color = p.muted, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
         }
-        items(todoItems, key = { "todo-" + it.second.id }) { (e, it) ->
+        items(todoItems, key = { "todo-" + it.first.id + it.second.id }) { (e, it) ->
+            if (isPrep(e)) {
+                PrepRow(e, it, date, Modifier.animateItem())
+                return@items
+            }
             val mine = e.createdBy == null || e.createdBy == s.userId
             val row: @Composable () -> Unit = {
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -804,7 +819,7 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
                     }
                 },
             )
-            val myTodos = todoItems.any { (e, _) -> e.createdBy == null || e.createdBy == s.userId }
+            val myTodos = todoItems.any { (e, _) -> !isPrep(e) && (e.createdBy == null || e.createdBy == s.userId) }
             when {
                 occs.isNotEmpty() && myTodos -> "일정과 할 일은 왼쪽으로 밀면 지워져요. 할 일은 눌러서 고쳐요."
                 occs.isNotEmpty() -> "일정은 왼쪽으로 밀면 지워져요."
@@ -812,6 +827,26 @@ private fun DaySheet(date: String, today: String, calEvents: List<CalEvent>, tod
                 else -> null
             }?.let { Text(it, style = T.small, color = p.faint) }
         }
+        }
+    }
+}
+
+/** 할 일 목록 속 일정 준비물 한 줄: 여기서 바로 체크하고, 글을 누르면 그 일정으로 간다. 고치기·지우기는 일정에서 */
+@Composable
+private fun PrepRow(e: CalEvent, item: ChecklistItem, date: String, modifier: Modifier) {
+    val p = LocalPalette.current
+    Row(modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        CheckBox(item.done, size = 18.dp, onClick = { Repo.toggleCheck(e.id, item.id) })
+        Row(
+            Modifier.weight(1f).heightIn(min = 44.dp).clickable(onClickLabel = "일정 열기") { Nav.push(Screen.Event(e.id, date)) },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                item.text, modifier = Modifier.weight(1f),
+                style = T.body.copy(textDecoration = if (item.done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null),
+                color = if (item.done) p.muted else p.ink,
+            )
+            Text(e.title, style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 150.dp))
         }
     }
 }
