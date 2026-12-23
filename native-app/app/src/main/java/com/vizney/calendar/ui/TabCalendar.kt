@@ -83,7 +83,7 @@ import kotlin.math.abs
 // 탭 달력(직접 만드는 달력)의 탭 줄·달력 목록·아래 칸·만들기 화면, 그리고 날짜 스티커 창.
 // 달력 칸과 막대는 CalendarScreen 의 MonthGrid 가 일정과 같은 방식으로 그린다. 웹 components/TabCalendar.tsx 와 같은 문구.
 
-/** 날짜 아래 원의 색: 생리 달력은 삼성 헬스처럼 분홍(생리)·옅은 분홍(예정)·파랑(가임기)·진한 파랑(배란일)·옅은 회색(빈 날), 체크 달력은 달력 색(상대 것은 회색) */
+/** 날짜 아래 표시(생리 달력은 원, 체크 달력은 체크)의 색: 생리 달력은 삼성 헬스처럼 분홍(생리)·옅은 분홍(예정)·파랑(가임기)·진한 파랑(배란일)·옅은 회색(빈 날), 체크 달력은 달력 색(상대 것은 회색) */
 fun dotColor(kind: String, color: String, dark: Boolean): Color = when (kind) {
     "rec" -> Color(if (dark) 0xFFF26B96 else 0xFFF0628F)
     "pred" -> Color(if (dark) 0xFF7C3A50 else 0xFFF8BFD0)
@@ -458,7 +458,7 @@ private fun TemplatePicker(screen: Screen.CalTabEdit, s: Snapshot) {
             Nav.replace(Screen.CategoryEdit(tab = true, open = screen.open))
         }
         Divider()
-        TemplateRow({ Box(Modifier.size(12.dp).clip(CircleShape).background(categoryColor("green", p.dark))) }, "체크 달력", "날짜를 두 번 눌러 체크해요. 출근·운동·약처럼") {
+        TemplateRow({ Icon(Ic.check, null, tint = categoryColor("green", p.dark), modifier = Modifier.size(20.dp)) }, "체크 달력", "날짜를 두 번 눌러 체크해요. 출근·운동·약처럼") {
             Nav.replace(Screen.CalTabEdit(open = screen.open, kind = "mark"))
         }
         Divider()

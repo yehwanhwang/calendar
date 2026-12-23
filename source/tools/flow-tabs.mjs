@@ -12,7 +12,7 @@ const ok = (c, m) => {
 const shot = async (name) => shots && (await page.screenshot({ path: `${shots}/${name}.png` }));
 const day = (n) => new Date(Date.now() + 9 * 3600000 + n * 86400000).toISOString().slice(0, 10);
 const bars = () => page.$$eval('.month-grid .bar', (l) => l.map((x) => x.textContent));
-const dots = (kind) => page.$$eval(`.month-grid .pdot.${kind}`, (l) => l.length);
+const dots = (kind) => page.$$eval(`.month-grid :is(.pdot, .pcheck).${kind}`, (l) => l.length);
 const tabs = () => page.$$eval('.cal-tabs-scroll button', (l) => l.map((x) => x.textContent).join());
 const onTab = () => page.$eval('.cal-tabs-scroll button.on', (e) => e.textContent);
 const tab = (name) => clickText('.cal-tabs-scroll button', name);
@@ -87,7 +87,7 @@ ok(!(await bars()).includes('외근'), '탭 달력에 넣은 일정은 일정 �
 // 체크 달력: 한 번 누르면 고르기만, 두 번 누르면 원이 찍히고 다시 두 번 누르면 지워진다
 await tab('운동');
 await wait();
-ok((await bars()).length === 0 && (await dots('mine')) > 0 && (await dots('theirs')) > 0, '체크 달력: 막대 없이 날짜 아래 원(내 것 + 상대 것)');
+ok((await bars()).length === 0 && (await dots('mine')) > 0 && (await dots('theirs')) > 0, '체크 달력: 막대 없이 날짜 아래 체크(내 것 + 상대 것)');
 const mine = await dots('mine');
 await page.click(`[data-date="${empty}"]`);
 await wait(500);
@@ -96,7 +96,7 @@ await page.click(`[data-date="${empty}"]`);
 await wait(500);
 ok((await dots('mine')) === mine, '천천히 다시 눌러도 찍히지 않음');
 await twice(empty);
-ok((await dots('mine')) === mine + 1, '두 번 누르면 원이 찍힘');
+ok((await dots('mine')) === mine + 1, '두 번 누르면 체크가 찍힘');
 await shot('05-원찍는달력-운동');
 await twice(empty);
 ok((await dots('mine')) === mine, '다시 두 번 누르면 지워짐');
@@ -109,7 +109,7 @@ await wait();
 ok((await dots('theirs')) === theirs, '상대 것 빼기');
 await tab('영양제');
 await wait();
-ok((await dots('mine')) > 0 && (await dots('theirs')) === 0, '함께 쓰는 달력은 원 하나');
+ok((await dots('mine')) > 0 && (await dots('theirs')) === 0, '함께 쓰는 달력은 체크 하나');
 await shot('06-원찍는달력-함께');
 
 // 생리 달력: 날짜 아래 원(생리·예정·가임기·배란일, 아무것도 없는 날은 옅은 원)

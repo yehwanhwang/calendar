@@ -374,10 +374,16 @@ export function CalendarView({
                     </span>
                     {wide && dayHol && <span className="hol-name">{dayHol.join(' · ')}</span>}
                     {dayDots && (
-                      <span className="tab-dots" aria-hidden="true">
-                        {dayDots.map((d, i) => (
-                          <i key={i} className={d ? `pdot ${d.kind} c-${d.color}` : 'pdot none'} />
-                        ))}
+                      <span className={`tab-dots ${calTab?.kind === 'mark' ? 'checks' : ''}`} aria-hidden="true">
+                        {dayDots.map((d, i) =>
+                          d && calTab?.kind === 'mark' ? (
+                            <i key={i} className={`pcheck ${d.kind} c-${d.color}`}>
+                              <Icon name="check" size={wide ? 24 : 21} weight={3} />
+                            </i>
+                          ) : (
+                            <i key={i} className={d ? `pdot ${d.kind}` : 'pdot none'} />
+                          ),
+                        )}
                       </span>
                     )}
                     {lanes > 0 && stickers.length > 0 && (

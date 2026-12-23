@@ -343,7 +343,15 @@ export function CalTabSheet({ tab, onClose, onSaved }: { tab: CalTab | null; onC
           {TEMPLATES.filter((t) => t.key !== 'period' || !calTabs.some((x) => x.kind === 'period')).map((t) => (
             <button key={t.key} type="button" className="row" onClick={() => pick(t.key)}>
               <span className={`tpl-ic ${t.key}`} aria-hidden="true">
-                {t.key === 'events' ? <Icon name="calendar" size={18} /> : <i className={t.key === 'period' ? 'pdot rec' : 'pdot mine c-green'} />}
+                {t.key === 'events' ? (
+                  <Icon name="calendar" size={18} />
+                ) : t.key === 'period' ? (
+                  <i className="pdot rec" />
+                ) : (
+                  <i className="pcheck mine c-green">
+                    <Icon name="check" size={20} weight={3} />
+                  </i>
+                )}
               </span>
               <span className="k two-line">
                 {t.name}

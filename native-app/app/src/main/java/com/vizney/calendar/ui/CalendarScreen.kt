@@ -130,9 +130,11 @@ private val BAR_H = 15.dp
 private val BAR_PITCH = 17.dp
 /** 칸 맨 아래 스티커 줄 높이(스티커가 있는 주는 막대를 이만큼 덜 그린다) */
 private val STICKER_H = 24.dp
-/** 체크 달력·생리 달력에서 칸 한가운데 원의 크기 */
+/** 생리 달력에서 칸 한가운데 원의 크기 */
 private val DOT = 13.dp
-/** 칸이 낮아 한가운데가 숫자와 겹칠 때 원을 내려 두는 자리(숫자 원 바로 아래) */
+/** 체크 달력에서 칸 한가운데 체크의 크기(2026-12-23 사용자 "표시도 체크로 바꿀까?") */
+private val CHECK = 21.dp
+/** 칸이 낮아 한가운데가 숫자와 겹칠 때 표시를 내려 두는 자리(숫자 원 바로 아래) */
 private val DOT_MIN_TOP = 32.dp
 /** 같은 날을 이 시간 안에 다시 누르면 두 번 누른 것으로 본다(원 찍기) */
 private const val DOUBLE_TAP_MS = 350L
@@ -436,13 +438,17 @@ private fun MonthGrid(
                                         },
                                     )
                                 }
-                                // 체크 달력·생리 달력: 날짜 아래, 칸 한가운데 원(2026-12-23 사용자 "원이 날짜 아래쪽으로" → "원이 칸의 중간에 찍히는 게 낫지 않을까?")
+                                // 체크 달력은 체크, 생리 달력은 원. 날짜 아래, 칸 한가운데(2026-12-23 사용자 "원이 날짜 아래쪽으로" → "원이 칸의 중간에 찍히는 게 낫지 않을까?")
                                 if (dots != null && (dayDots.isNotEmpty() || periodTab)) Row(
-                                    Modifier.align(Alignment.TopCenter).padding(top = maxOf(DOT_MIN_TOP, (rowH - DOT) / 2)).alpha(if (inMonth) 1f else 0.4f),
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    Modifier.align(Alignment.TopCenter).padding(top = if (periodTab) maxOf(DOT_MIN_TOP, (rowH - DOT) / 2) else maxOf(DOT_MIN_TOP - 3.dp, (rowH - CHECK) / 2)).alpha(if (inMonth) 1f else 0.4f),
+                                    horizontalArrangement = Arrangement.spacedBy(if (periodTab) 3.dp else 0.dp),
                                 ) {
                                     if (dayDots.isEmpty()) Box(Modifier.size(DOT).clip(CircleShape).background(dotColor("none", "", p.dark)))
-                                    for (d in dayDots) Box(Modifier.size(DOT).clip(CircleShape).background(dotColor(d.kind, d.color, p.dark)))
+                                    for (d in dayDots) {
+                                        val c = dotColor(d.kind, d.color, p.dark)
+                                        if (periodTab) Box(Modifier.size(DOT).clip(CircleShape).background(c))
+                                        else Icon(Ic.check, null, tint = c, modifier = Modifier.size(CHECK))
+                                    }
                                 }
                                 if (picked) Box(
                                     Modifier.align(Alignment.BottomEnd).padding(4.dp).size(16.dp).clip(CircleShape).background(p.ink),
