@@ -3,7 +3,7 @@ package com.vizney.calendar.domain
 import java.time.Instant
 import java.time.ZoneId
 
-/** 비서 탭에서 AI 와 나눈 말(서버 features/ai-chat.js 의 aiChat). 2026-12-21부터 둘이 같이 본다(상대가 나눈 말도 온다) */
+/** 대화 탭(예전 이름 비서·알림)에서 AI 와 나눈 말(서버 features/ai-chat.js 의 aiChat). 2026-12-21부터 둘이 같이 본다(상대가 나눈 말도 온다) */
 data class AiChatMsg(
     val id: String,
     /** "me"(사람이 한 말, 누가 했는지는 userId) | "ai"(그 답) */

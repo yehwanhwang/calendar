@@ -197,7 +197,7 @@ describe('알림 탭의 AI 대화', () => {
     expect((await s.call('askAi', b, { id: 'msg_000004', text: 'x' })).error).toBeDefined();
   });
 
-  it('상대가 한 일이 둘 이상 쌓이면 비서 탭을 열 때 AI 가 정리하고, 하나뿐이거나 AI 를 껐으면 정리하지 않는다', async () => {
+  it('상대가 한 일이 둘 이상 쌓이면 대화 탭을 열 때 AI 가 정리하고, 하나뿐이거나 AI 를 껐으면 정리하지 않는다', async () => {
     const s = setup();
     const { a, b, cat } = await couple(s);
     const dentist = ev({ title: '치과', categoryId: cat, startDate: '2026-12-23', endDate: '2026-12-23', startTime: '10:00' });

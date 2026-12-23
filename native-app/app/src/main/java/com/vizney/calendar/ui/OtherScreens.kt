@@ -119,7 +119,7 @@ fun NotifyScreen() {
                 SettingRow(null, item.label, item.sub, trailing = { BwSwitch(on) { Repo.setNotify(item.key, it) } }) { Repo.setNotify(item.key, !on) }
             }
             Text(
-                if (alone) "끈 것은 폰 알림이 오지 않고 비서 탭에도 보이지 않아요." else "끈 것은 폰 알림이 오지 않고 비서 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.",
+                if (alone) "끈 것은 폰 알림이 오지 않고 대화 탭에도 보이지 않아요." else "끈 것은 폰 알림이 오지 않고 대화 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.",
                 style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
             )
         }

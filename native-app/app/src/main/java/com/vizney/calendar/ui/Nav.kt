@@ -72,7 +72,7 @@ object Nav {
         jumpTo = fromDate
     }
 
-    /** 탭 달력을 그 날짜로 연다(비서가 넣은 날을 눌렀을 때, 띠의 생리 예정) */
+    /** 탭 달력을 그 날짜로 연다(대화 탭의 AI 가 넣은 날을 눌렀을 때, 띠의 생리 예정) */
     fun openTab(id: String, date: String? = null) {
         endCopy()
         stack.clear()

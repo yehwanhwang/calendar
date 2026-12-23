@@ -188,7 +188,7 @@ fun ActivityScreen() {
     }
 
     Column(Modifier.fillMaxSize()) {
-        TabHeader("비서")
+        TabHeader("대화")
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (items.isEmpty()) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -420,7 +420,7 @@ private fun Digest(d: TalkItem.Digest, s: Snapshot, expanded: Boolean, onToggle:
     }
 }
 
-/** 비서 탭에서 AI 와 나눈 말(둘이 같이 본다). 상대가 한 말은 왼쪽에 프사·이름 */
+/** 대화 탭에서 AI 와 나눈 말(둘이 같이 본다). 상대가 한 말은 왼쪽에 프사·이름 */
 @Composable
 private fun ChatLine(m: AiChatMsg, s: Snapshot, onRetry: () -> Unit, onUndo: () -> Unit, onUndoAdd: () -> Unit) {
     val p = LocalPalette.current
