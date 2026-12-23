@@ -178,7 +178,7 @@ export function SettingsView() {
             <Icon name="plus" size={18} weight={2.2} /> 카테고리 추가
           </button>
         </div>
-        <p className="group-foot">{alone ? '달력에서 잠깐 가리기는 달력 위 ‘카테고리’에서 해요.' : '알림을 끈 카테고리는 상대방에게 폰 알림이 가지 않고 비서 탭에도 남지 않아요. 달력에서 가리기는 달력 위 ‘카테고리’에서 각자 해요.'}</p>
+        <p className="group-foot">{alone ? '달력에서 잠깐 가리기는 달력 위 ‘카테고리’에서 해요.' : '알림을 끈 카테고리는 상대방에게 폰 알림이 가지 않고 대화 탭에도 남지 않아요. 달력에서 가리기는 달력 위 ‘카테고리’에서 각자 해요.'}</p>
 
         <CalTabsGroup />
 
@@ -210,7 +210,7 @@ export function SettingsView() {
             </label>
           ))}
         </div>
-        <p className="group-foot">{alone ? '끈 것은 폰 알림이 오지 않고 비서 탭에도 보이지 않아요.' : '끈 것은 폰 알림이 오지 않고 비서 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.'}</p>
+        <p className="group-foot">{alone ? '끈 것은 폰 알림이 오지 않고 대화 탭에도 보이지 않아요.' : '끈 것은 폰 알림이 오지 않고 대화 탭에도 보이지 않아요. 내가 고른 건 나한테만 적용돼요.'}</p>
 
         <p className="group-label">AI</p>
         <div className="group">

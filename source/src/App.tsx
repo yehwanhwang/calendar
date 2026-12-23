@@ -170,7 +170,7 @@ type Tab = 'calendar' | 'diary' | 'activity' | 'memo';
 const TABS: Array<{ id: Tab; path: string; label: string; icon: IconName }> = [
   { id: 'calendar', path: '/', label: '일정', icon: 'calendar' },
   { id: 'diary', path: '/diary', label: '일기', icon: 'album' },
-  { id: 'activity', path: '/activity', label: '비서', icon: 'assistant' },
+  { id: 'activity', path: '/activity', label: '대화', icon: 'talk' },
   { id: 'memo', path: '/memo', label: '메모', icon: 'note' },
 ];
 /** 알림 탭은 혼자 쓸 때도 있다(2026-12-18 사용자: AI 브리핑·AI 가 남긴 말이 쌓이는 곳) */
@@ -185,7 +185,7 @@ function Routes({ route, cursor, setCursor, wide }: { route: ReturnType<typeof u
   useEffect(() => {
     const d = route.query.get('d') ?? route.query.get('date') ?? (first === undefined ? takePendingDate() : null);
     if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
-      // 비서가 넣은 날을 누르면 그 탭 달력으로(tab), 그 밖에는 일정 달력으로 돌아온다
+      // 대화 탭의 AI 가 넣은 날을 누르면 그 탭 달력으로(tab), 그 밖에는 일정 달력으로 돌아온다
       const tab = (first === undefined && route.query.get('tab')) || '';
       if (d !== cursor.selected || tab !== (cursor.tab ?? '')) {
         const p = parts(d);

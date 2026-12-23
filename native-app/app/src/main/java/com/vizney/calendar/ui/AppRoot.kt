@@ -245,7 +245,7 @@ private fun BottomNav(unseen: Int) {
                     contentAlignment = Alignment.Center,
                 ) { Icon(Ic.plus, "새로 만들기", tint = p.onInk, modifier = Modifier.size(24.dp)) }
             }
-            NavItem(Ic.assistant, "비서", Tab.Activity, badge = unseen)
+            NavItem(Ic.talk, "대화", Tab.Activity, badge = unseen)
             NavItem(Ic.memo, "메모", Tab.Memo)
         }
     }
