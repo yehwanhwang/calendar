@@ -158,7 +158,7 @@ export function ActivityView() {
 
   const openAdded = (a: AiAdded) => {
     if (a.kind === 'event' && eventIds.has(a.eventId)) go(`/event/${a.eventId}?d=${a.date}`);
-    else go(`/?d=${a.date}`);
+    else go(`/?d=${a.date}${a.calId ? `&tab=${a.calId}` : ''}`);
   };
 
   // 입력 칸: AI 를 켜고 부를 키가 있어야 쓴다. 아니면 켜는 길 하나만
@@ -353,7 +353,7 @@ export function ActivityView() {
                   <Icon name="check" size={12} weight={2.4} />
                   <span>
                     {m.added.items.map((a) => (
-                      <button key={`${a.eventId}-${a.title}`} type="button" className="talk-added-item" onClick={() => openAdded(a)}>
+                      <button key={`${a.eventId}-${a.title}-${a.date}`} type="button" className="talk-added-item" onClick={() => openAdded(a)}>
                         {addedLabel(a)}
                       </button>
                     ))}

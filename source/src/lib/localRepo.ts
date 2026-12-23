@@ -5,7 +5,7 @@ import { addDays, newId, todayKST, weekday } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
 import { BOT_NAME, BOT_NAME_MAX, botProfile, worthReading } from './bot';
 
-const KEY = 'couple-calendar-demo-v8';
+const KEY = 'couple-calendar-demo-v9';
 // 예시 두 사람: 지우(만든 사람, 자리 a)·하늘(들어온 사람, 자리 b)
 const PERSON_A = 'demo-a';
 const PERSON_B = 'demo-b';
@@ -277,9 +277,9 @@ export function seed(today = todayKST()): DemoData {
     me: PERSON_A,
     members: [
       // 미리보기에서는 '출근'을 가려 둔 상태로 시작 — 카테고리 버튼에서 켜 볼 수 있다
-      { userId: PERSON_A, role: 'a', name: '지우', prefs: { hidden: [CAT.work], seenAt: ago(160), aiConsent: ago(9000) } },
+      { userId: PERSON_A, role: 'a', name: '지우', prefs: { hidden: [CAT.work], seenAt: ago(160), aiConsent: ago(9000), marks: { name: '출근', work: true, dates: [-20, -18, -15, -13, -8, -7, -5, -1, 1, 5, 6, 12, 14, 19].map(d), days: { [d(9)]: ['🏃'] } } } },
       // 하늘의 생리 기록 두 번(28일 간격) → 나흘 뒤가 다음 예정일이라 달력 위 띠에도 보인다
-      { userId: PERSON_B, role: 'b', name: '하늘', prefs: { marks: { period: [-52, -51, -50, -49, -48, -24, -23, -22, -21, -20].map(d) } } },
+      { userId: PERSON_B, role: 'b', name: '하늘', prefs: { marks: { days: { [d(3)]: ['🎂'] }, period: [-52, -51, -50, -49, -48, -24, -23, -22, -21, -20].map(d) } } },
     ],
     categories,
     events: [brunch, walk, trip, hike, recycle, grandma, met, firstTrip, dinner, friends, gym, work, ...past, ...todos],
@@ -456,6 +456,12 @@ export const localRepo: Repo = {
     const data = load();
     const m = data.members.find((x) => x.userId === data.me);
     if (m) m.prefs = { ...prefs };
+    changed('members');
+  },
+
+  async editMembers(_fn, _p, changedMembers) {
+    const data = load();
+    data.members = data.members.map((m) => changedMembers.find((c) => c.userId === m.userId) ?? m);
     changed('members');
   },
 

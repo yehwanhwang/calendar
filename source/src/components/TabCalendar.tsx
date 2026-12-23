@@ -1,0 +1,343 @@
+// 탭 달력(출근·생리·직접 만든 달력)의 탭 줄과 아래 칸, 만들기 창, 날짜 스티커 창. 달력 칸과 막대는 CalendarView 가 일정과 같은 방식으로 그린다.
+import { useMemo, useState } from 'react';
+import { PERIOD_TAB, TAB_MAX, TAB_NAME_MAX, allTabDays, countInMonth, dayGap, newTab, tabDays } from '../lib/calTabs';
+import { diffDays, formatDay, newId, parts, todayKST } from '../lib/dates';
+import { STICKER_MAX, dayStickers, stickersOf } from '../lib/marks';
+import { clearPeriod, endPeriod, extendable, periodDay, periodDayText, periodHistory, periodRuns, periodSummary, startPeriod } from '../lib/period';
+import type { CalTab } from '../lib/types';
+import { useStore } from '../store';
+import { Dot, Icon, Segmented, Sheet, TintButton } from './ui';
+
+/** 달력 위 탭: 일정 · 출근 · 생리 … */
+export function CalTabBar({ tabs, value, onChange }: { tabs: CalTab[]; value: string; onChange: (id: string) => void }) {
+  return (
+    <div className="cal-tabs" role="tablist" aria-label="달력 고르기">
+      {[{ id: '', name: '일정' }, ...tabs].map((t) => (
+        <button key={t.id} type="button" role="tab" aria-selected={value === t.id} className={value === t.id ? 'on' : ''} onClick={() => onChange(t.id)}>
+          {t.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const md = (d: string) => `${parts(d).m}월 ${parts(d).d}일`;
+const range = (a: string, b: string) => (a === b ? md(a) : a.slice(0, 7) === b.slice(0, 7) ? `${md(a)}~${parts(b).d}일` : `${md(a)}~${md(b)}`);
+
+/** 고른 날에 누구 것이 있는지, 넣고 빼는 칩 */
+export function MarkPanel({ tab, date, ym }: { tab: CalTab; date: string; ym: string }) {
+  const { me, partner, alone, setCalDays } = useStore();
+  const people = [me, alone ? null : partner].filter((m) => !!m);
+  const counts = people.map((m) => ({ m, n: countInMonth(tabDays(m.prefs, tab.id), ym) })).filter((x) => x.n > 0);
+  return (
+    <section className="tab-panel" aria-label={`${formatDay(date)} ${tab.name}`}>
+      <header>
+        <h2>{formatDay(date)}</h2>
+        <span className="tp-sub">{counts.length > 1 ? counts.map((x) => `${x.m.name} ${x.n}일`).join(' · ') : counts.length ? `이 달 ${counts[0].n}일` : ''}</span>
+      </header>
+      <div className="tp-acts">
+        {people.map((m) => {
+          const on = tabDays(m.prefs, tab.id).includes(date);
+          const name = alone ? tab.name : m.name;
+          return (
+            <button
+              key={m.userId}
+              type="button"
+              className={`tp-chip ${on ? 'on' : ''}`}
+              aria-pressed={on}
+              aria-label={`${name} ${on ? '빼기' : '넣기'}`}
+              onClick={() => setCalDays({ id: tab.id, partner: m !== me, ...(on ? { remove: [date] } : { add: [date] }) })}
+            >
+              {!on && <Icon name="plus" size={14} weight={2.4} />}
+              {name}
+              {on && <Icon name="close" size={13} weight={2.4} />}
+            </button>
+          );
+        })}
+      </div>
+      <p className="tp-hint">날짜를 누르면 {alone ? '' : '내 것이 '}들어가고, 다시 누르면 빠져요.</p>
+    </section>
+  );
+}
+
+/** 생리 달력 아래 칸: 고른 날이 주기의 어디인지, 기록 단추, 다음 예정 세 칸 */
+export function PeriodPanel({ date, wide, onPick }: { date: string; wide: boolean; onPick: (date: string) => void }) {
+  const { members, setCalDays } = useStore();
+  const [showLog, setShowLog] = useState(false);
+  const today = todayKST();
+  const days = useMemo(() => allTabDays(members, PERIOD_TAB), [members]);
+  const sum = useMemo(() => periodSummary(days, today), [days, today]);
+  const run = periodRuns(days).find((r) => r.start <= date && date <= r.end);
+  const before = run ? null : extendable(days, date);
+  /** 바뀐 기록을 넣을 날·뺄 날로 나눠 보낸다 */
+  const change = (next: string[]) => {
+    const had = new Set(days);
+    const has = new Set(next);
+    setCalDays({ id: PERIOD_TAB, add: next.filter((d) => !had.has(d)), remove: days.filter((d) => !has.has(d)) });
+  };
+  const text = periodDayText(periodDay(days, date, today));
+  const tiles = sum && [
+    { k: '다음 생리', v: sum.late ? `${sum.late}일 지남` : dayGap(sum.next, today), s: md(sum.next) },
+    { k: '배란 예정일', v: sum.ovulation ? dayGap(sum.ovulation, today) : '-', s: sum.ovulation ? md(sum.ovulation) : '' },
+    { k: '가임기', v: sum.fertile ? (sum.fertile.start <= today ? '지금' : dayGap(sum.fertile.start, today)) : '-', s: sum.fertile ? range(sum.fertile.start, sum.fertile.end) : '' },
+  ];
+  return (
+    <section className="tab-panel period" aria-label={`${formatDay(date)} 생리 기록`}>
+      <header>
+        <h2>{formatDay(date)}</h2>
+        <span className="tp-sub">{text}</span>
+      </header>
+      <div className="tp-acts">
+        {run ? (
+          <>
+            {date < run.end && (
+              <button type="button" className="tp-chip" onClick={() => change(endPeriod(days, date))}>
+                이 날 끝났어요
+              </button>
+            )}
+            <button type="button" className="tp-chip danger" onClick={() => change(clearPeriod(days, date))}>
+              기록 지우기
+            </button>
+          </>
+        ) : date <= today ? (
+          <>
+            <button type="button" className="tp-chip on" onClick={() => change(startPeriod(days, date))}>
+              이 날 시작했어요
+            </button>
+            {before && (
+              <button type="button" className="tp-chip" onClick={() => change(endPeriod(days, date))}>
+                이 날까지 했어요
+              </button>
+            )}
+          </>
+        ) : (
+          <span className="tp-hint">오늘이나 지난 날을 고르면 기록할 수 있어요.</span>
+        )}
+      </div>
+      {tiles ? (
+        <div className="tp-tiles">
+          {tiles.map((t) => (
+            <div key={t.k}>
+              <small>{t.k}</small>
+              <b>{t.v}</b>
+              <small>{t.s}</small>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="tp-hint">시작한 날을 고르고 단추를 누르면 끝나는 날까지 채워져요. 지난 기록도 넣을수록 예정일이 잘 맞아요.</p>
+      )}
+      {sum &&
+        (wide ? (
+          <PeriodLog days={days} onPick={onPick} />
+        ) : (
+          <button type="button" className="tp-log" onClick={() => setShowLog(true)}>
+            평균 주기 {sum.cycle}일 · 기간 {sum.length}일
+            <span>
+              지난 기록
+              <Icon name="right" size={14} weight={2.2} />
+            </span>
+          </button>
+        ))}
+      {showLog && (
+        <Sheet title="지난 기록" onClose={() => setShowLog(false)} left={<span />} right={<TintButton bold onClick={() => setShowLog(false)}>완료</TintButton>}>
+          <PeriodLog
+            days={days}
+            onPick={(d) => {
+              setShowLog(false);
+              onPick(d);
+            }}
+          />
+        </Sheet>
+      )}
+    </section>
+  );
+}
+
+function PeriodLog({ days, onPick }: { days: string[]; onPick: (date: string) => void }) {
+  const list = periodHistory(days);
+  const sum = periodSummary(days, todayKST());
+  const year = todayKST().slice(0, 4);
+  return (
+    <div className="group-wrap period-log">
+      {sum && (
+        <p className="group-label">
+          평균 주기 {sum.cycle}일 · 기간 {sum.length}일
+        </p>
+      )}
+      <div className="group">
+        {list.map((r) => (
+          <button key={r.start} type="button" className="row" onClick={() => onPick(r.start)}>
+            <span className="k">
+              {r.start.slice(0, 4) !== year ? `${r.start.slice(0, 4)}년 ` : ''}
+              {range(r.start, r.end)}
+            </span>
+            <span className="v">{[`${r.days}일`, r.cycle ? `주기 ${r.cycle}일` : ''].filter(Boolean).join(' · ')}</span>
+          </button>
+        ))}
+      </div>
+      <p className="group-foot">예정일·배란일·가임기는 최근 기록의 평균으로 셈한 예상이라 실제와 다를 수 있어요. 피임을 정하는 데에는 쓰지 마세요.</p>
+    </div>
+  );
+}
+
+/** 달력 만들기·이름 바꾸기·지우기(설정) */
+export function CalTabSheet({ tab, onClose }: { tab: CalTab | null; onClose: () => void }) {
+  const { calTabs, members, saveCalTab, deleteCalTab, confirm } = useStore();
+  const [name, setName] = useState(tab?.name ?? '');
+  const [kind, setKind] = useState<CalTab['kind']>(tab?.kind ?? 'mark');
+  const canPeriod = !tab && !calTabs.some((t) => t.kind === 'period');
+  const clean = (name.trim() || (kind === 'period' ? '생리' : '')).slice(0, TAB_NAME_MAX);
+  const save = () => {
+    saveCalTab(tab ? { ...tab, name: clean } : newTab(calTabs, clean, kind, newId()));
+    onClose();
+  };
+  const remove = async () => {
+    if (!tab) return;
+    const n = allTabDays(members, tab.id).length;
+    if (!(await confirm(`'${tab.name}' 달력을 지울까요?${n ? ` 넣어 둔 ${n}일도 모두 지워지고 되돌릴 수 없어요.` : ''}`))) return;
+    deleteCalTab(tab.id);
+    onClose();
+  };
+  return (
+    <Sheet
+      title={tab ? '달력 편집' : '새 달력'}
+      onClose={onClose}
+      left={<TintButton onClick={onClose}>취소</TintButton>}
+      right={
+        <TintButton bold disabled={!clean} onClick={save}>
+          {tab ? '완료' : '추가'}
+        </TintButton>
+      }
+    >
+      <div className="group-wrap">
+        {canPeriod && (
+          <div className="group">
+            <div className="row-block">
+              <Segmented<CalTab['kind']>
+                label="달력 종류"
+                value={kind}
+                onChange={setKind}
+                options={[
+                  { value: 'mark', label: '날짜 모으기' },
+                  { value: 'period', label: '생리' },
+                ]}
+              />
+            </div>
+          </div>
+        )}
+        <div className="group">
+          <label className="row">
+            <Dot color={tab?.color ?? newTab(calTabs, clean, kind, '').color} />
+            <input value={name} maxLength={TAB_NAME_MAX} placeholder={kind === 'period' ? '생리' : '이름 (예: 출근, 수영)'} autoFocus={!tab} aria-label="달력 이름" onChange={(e) => setName(e.target.value)} />
+          </label>
+        </div>
+        <p className="group-foot">{kind === 'period' ? '시작한 날을 넣으면 다음 예정일과 배란일·가임기를 보여 줘요.' : '되풀이되는 날을 일정과 따로 모아 보는 달력이에요. 일정 달력에는 보이지 않아요.'}</p>
+        {tab && (
+          <div className="group">
+            <button type="button" className="row danger" onClick={() => void remove()}>
+              달력 지우기
+            </button>
+          </div>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+/** 설정의 '탭 달력' 묶음 */
+export function CalTabsGroup() {
+  const { calTabs, members } = useStore();
+  const [editing, setEditing] = useState<CalTab | null | undefined>(undefined);
+  return (
+    <>
+      <p className="group-label">탭 달력</p>
+      <div className="group">
+        {calTabs.map((t) => (
+          <button key={t.id} type="button" className="row" onClick={() => setEditing(t)}>
+            <Dot color={t.color} />
+            <span className="k">{t.name}</span>
+            <span className="v">{allTabDays(members, t.id).length || ''}</span>
+            <span className="chev">
+              <Icon name="right" size={16} />
+            </span>
+          </button>
+        ))}
+        {calTabs.length < TAB_MAX && (
+          <button type="button" className="row blue" onClick={() => setEditing(null)}>
+            <Icon name="plus" size={18} weight={2.2} /> 달력 추가
+          </button>
+        )}
+      </div>
+      <p className="group-foot">출근·수업·생리처럼 되풀이되는 날을 일정과 따로 모아 봐요. 달력 위에 탭으로 보여요.</p>
+      {editing !== undefined && <CalTabSheet tab={editing} onClose={() => setEditing(undefined)} />}
+    </>
+  );
+}
+
+const STICKER_PRESETS = ['🎂', '❤️', '✈️', '🏃', '🏕️', '🍞', '💊', '🎬', '📚', '🧺'];
+
+/** 이모지 하나(글자 묶음 하나)만 남긴다 */
+function firstEmoji(s: string): string {
+  const t = s.trim();
+  if (!t || typeof Intl === 'undefined' || !('Segmenter' in Intl)) return [...t][0] ?? '';
+  for (const g of new Intl.Segmenter().segment(t)) return g.segment;
+  return '';
+}
+
+/** 그날 스티커: 붙어 있는 것을 누르면 떨어지고(상대가 붙인 것도), 아래에서 고르면 붙는다 */
+export function StickerSheet({ date, onClose }: { date: string; onClose: () => void }) {
+  const { me, partner, members, setSticker } = useStore();
+  const [typed, setTyped] = useState('');
+  const mine = stickersOf(me?.prefs.marks);
+  const theirs = stickersOf(partner?.prefs.marks);
+  const on = dayStickers(mine, theirs, date);
+  // 고르기 줄: 최근에 붙인 것 먼저, 그다음 기본
+  const used = members
+    .flatMap((m) => Object.entries(stickersOf(m.prefs.marks)))
+    .sort((a, b) => Math.abs(diffDays(a[0], date)) - Math.abs(diffDays(b[0], date)))
+    .flatMap(([, l]) => l);
+  const picks = [...new Set([...used, ...STICKER_PRESETS])].filter((e) => !on.includes(e)).slice(0, 14);
+  const full = on.length >= STICKER_MAX;
+  const add = (e: string) => {
+    if (e && !full) setSticker({ date, emoji: e, on: true });
+    setTyped('');
+  };
+  return (
+    <Sheet title={`${formatDay(date)} 스티커`} onClose={onClose} left={<span />} right={<TintButton bold onClick={onClose}>완료</TintButton>}>
+      <div className="group-wrap sticker-sheet">
+        <div className="sticker-on">
+          {on.map((e) => (
+            <button key={e} type="button" aria-label={`${e} 떼기`} onClick={() => setSticker({ date, emoji: e, on: false })}>
+              <span>{e}</span>
+              <Icon name="close" size={14} weight={2.4} />
+            </button>
+          ))}
+          {on.length === 0 && <p className="hint">붙인 스티커가 없어요. 아래에서 골라 주세요.</p>}
+        </div>
+        <div className="sticker-picks" aria-label="붙일 스티커">
+          {picks.map((e) => (
+            <button key={e} type="button" disabled={full} aria-label={`${e} 붙이기`} onClick={() => add(e)}>
+              {e}
+            </button>
+          ))}
+        </div>
+        <form
+          className="group"
+          onSubmit={(e) => {
+            e.preventDefault();
+            add(firstEmoji(typed));
+          }}
+        >
+          <label className="row">
+            <input value={typed} disabled={full} placeholder="이모지 직접 입력" aria-label="이모지 직접 입력" onChange={(e) => setTyped(e.target.value)} />
+            <TintButton bold disabled={full || !typed.trim()} onClick={() => add(firstEmoji(typed))}>
+              붙이기
+            </TintButton>
+          </label>
+        </form>
+        <p className="group-foot">{full ? `하루에 ${STICKER_MAX}개까지 붙일 수 있어요.` : '붙어 있는 스티커를 누르면 떨어져요.'}</p>
+      </div>
+    </Sheet>
+  );
+}

@@ -35,7 +35,7 @@ const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
 /** 화면이 보여 줄 공통 동의 문구 (각 기능이 따로 쓰지 않는다) */
 export const AI_CONSENT_TEXT =
-  'AI를 켜면, 요청한 내용(붙여 넣은 문자·캡처 사진)과 일정 요약·메모·일정 대화가 답을 만들기 위해 키를 넣은 AI(Claude 또는 ChatGPT)로 보내지고, 날씨·길 상황은 웹에서 찾아봐요. API로 보낸 내용은 답을 만드는 데만 쓰이고 학습에 쓰이지 않아요. 설정에서 언제든 끌 수 있어요.';
+  'AI를 켜면, 요청한 내용(붙여 넣은 문자·캡처 사진)과 일정·탭 달력(생리 기록은 빼고) 요약·메모·일정 대화가 답을 만들기 위해 키를 넣은 AI(Claude 또는 ChatGPT)로 보내지고, 날씨·길 상황은 웹에서 찾아봐요. API로 보낸 내용은 답을 만드는 데만 쓰이고 학습에 쓰이지 않아요. 설정에서 언제든 끌 수 있어요.';
 
 /** couple.js 의 handle 이 오류 코드로 돌려주도록 같은 AppError 를 쓴다 */
 export { AppError as AiError };

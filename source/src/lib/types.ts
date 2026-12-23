@@ -142,6 +142,15 @@ export interface DiaryPost {
 export type AnnKind = 'dating' | 'wedding' | 'birthday' | 'other';
 export const ANN_KIND_LABEL: Record<AnnKind, string> = { dating: '사귄 날', wedding: '결혼기념일', birthday: '생일', other: '기타' };
 
+/** 일정과 따로 보는 탭 달력 하나 */
+export interface CalTab {
+  /** 'work'(출근, 쉬는 날 계산에 쓴다) | 'period'(생리) | 직접 만든 달력 id */
+  id: string;
+  name: string;
+  kind: 'mark' | 'period';
+  color: ColorName;
+}
+
 export interface MemberPrefs {
   /** 내 달력에서 가린 카테고리 */
   hidden?: string[];
@@ -153,8 +162,13 @@ export interface MemberPrefs {
   area?: string;
   /** 기념일 아이디어용: 선물 예산 */
   giftBudget?: string;
-  /** 달력 표시: dates = 밑줄 친 날(출근일 등), days = 날짜 스티커(이모지, 하루 3개까지). 앱에서 한다 */
-  marks?: { name?: string; work?: boolean; dates?: string[]; days?: Record<string, string[]>; period?: string[] };
+  /**
+   * 탭 달력에 넣은 날(lib/calTabs.ts): dates = 출근 달력, period = 생리 달력, cals = 직접 만든 달력(달력 id → 날짜).
+   * days = 일정 달력의 날짜 스티커(이모지, 하루 3개까지)
+   */
+  marks?: { name?: string; work?: boolean; dates?: string[]; days?: Record<string, string[]>; period?: string[]; cals?: Record<string, string[]> };
+  /** 탭 달력 목록(둘 중 마지막으로 바꾼 사람 값을 둘 다 본다, lib/calTabs.ts calTabsOf) */
+  calTabs?: { at: string; list: CalTab[] };
   /** 알림 받을 범위(lib/notify.ts). 없는 묶음은 기본값(할 일 체크만 꺼짐) */
   notify?: Partial<Record<'event' | 'talk' | 'todo' | 'suggest', boolean>>;
   /** AI 를 켠 때(ISO). 없으면 꺼짐(server/features/ai.js setAiConsent) */

@@ -32,7 +32,7 @@ export function holidaysBetween(from, to) {
   return out;
 }
 
-const dateList = (v, name) => {
+export const dateList = (v, name) => {
   if (v == null) return [];
   if (!Array.isArray(v) || v.length > 400) fail(`bad_input:${name}`);
   return [...new Set(v.map((d) => (typeof d === 'string' && YMD.test(d) ? d : fail(`bad_input:${name}`))))].sort();
@@ -69,6 +69,8 @@ export function cleanOffPattern(p) {
 //   days  = 날짜 스티커(이모지, 하루 STICKER_MAX 개까지). 보이기만 하고 계산에는 안 쓴다.
 //   period = 생리 기록(피가 있던 날). 기간·주기 평균으로 다음 예정일을 짐작한다(src/lib/period.ts). 2년 남긴다.
 //            두 사람 달력에 같이 보인다. AI 에는 보내지 않는다.
+//   cals  = 직접 만든 탭 달력의 날짜 { 달력 id: ['YYYY-MM-DD'] }. 넣고 빼기는 features/cal-tabs.js. 여기서는 그대로 둔다.
+// 새 화면은 cal-tabs.js 로 고치고, setMarks(아래 applyMarks)는 탭 달력이 없는 옛 앱이 부른다.
 export const MARK_MAX = 400;
 const PERIOD_KEEP = 731;
 export const STICKER_MAX = 3;
@@ -129,7 +131,7 @@ export function applyMarks(prev, p, today) {
   const pOldest = addDays(today, -PERIOD_KEEP);
   const period = [...new Set([...(base.period ?? []), ...pAdd])].filter((d) => !pRemove.has(d) && d >= pOldest).sort();
   if (period.length > MARK_MAX) fail('bad_input:too_many');
-  return { name, work, dates, days, ...(period.length ? { period } : {}) };
+  return { name, work, dates, days, ...(period.length ? { period } : {}), ...(base.cals ? { cals: base.cals } : {}) };
 }
 
 /** 쉬는 날 계산에 쓸 패턴: offPattern 에 '밑줄 친 날(일하는 날)'을 얹는다 */

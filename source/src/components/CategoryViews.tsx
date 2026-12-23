@@ -4,7 +4,6 @@ import type { Category, ColorName, Member, Who } from '../lib/types';
 import { COLORS, ROLE_PAIR, ownerLabel } from '../lib/types';
 import { partnerCall } from '../lib/brand';
 import { newId } from '../lib/dates';
-import { PERIOD_SHOW } from '../lib/period';
 import { Dot, Icon, Segmented, Sheet, Switch, TintButton } from './ui';
 
 const COLOR_LABEL: Record<ColorName, string> = {
@@ -32,8 +31,6 @@ function catSub(c: Category, me: Member | null, partner: Member | null, alone = 
 /** 달력에 보일 카테고리 고르기 (나에게만 적용) */
 export function CategoryFilterSheet({ onClose }: { onClose: () => void }) {
   const { categories, hidden, toggleHidden, me, partner, alone } = useStore();
-  const hasPeriod = !!(me?.prefs.marks?.period?.length || partner?.prefs.marks?.period?.length);
-  const showPeriod = hidden.has(PERIOD_SHOW);
   return (
     <Sheet title="카테고리" onClose={onClose} left={<span />} right={<TintButton bold onClick={onClose}>완료</TintButton>}>
       <div className="group-wrap">
@@ -53,21 +50,6 @@ export function CategoryFilterSheet({ onClose }: { onClose: () => void }) {
           })}
         </div>
         <p className="group-foot">{alone ? '끈 카테고리는 달력에서 가려져요. 다시 켜면 보여요.' : `끈 카테고리는 내 달력에서만 가려져요. ${partnerCall(partner?.name)} 달력에는 그대로 보여요.`}</p>
-        {/* 생리 기록이 있을 때만: 달력 숫자의 원은 켤 때만 보인다(기본 꺼짐, 내 달력에서만) */}
-        {hasPeriod && (
-          <>
-            <div className="group">
-              <button type="button" className="row c-red" role="checkbox" aria-checked={showPeriod} onClick={() => void toggleHidden(PERIOD_SHOW)}>
-                <span className={`cat-check ${showPeriod ? 'on' : ''}`} aria-hidden="true">
-                  {showPeriod && <Icon name="check" size={13} weight={2.8} />}
-                </span>
-                <span className="k">생리 날짜</span>
-                <span className="v">달력 숫자에 원으로</span>
-              </button>
-            </div>
-            <p className="group-foot">꺼 두어도 예정일 일주일 전부터 달력 위 띠에 보여요.</p>
-          </>
-        )}
         <div className="group">
           <button
             type="button"
