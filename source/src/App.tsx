@@ -177,21 +177,24 @@ const TABS: Array<{ id: Tab; path: string; label: string; icon: IconName }> = [
 const useTabs = () => TABS;
 
 function Routes({ route, cursor, setCursor, wide }: { route: ReturnType<typeof useRoute>; cursor: CalCursor; setCursor: (c: CalCursor) => void; wide: boolean }) {
-  const { unread } = useStore();
+  const { unread, calTabs } = useStore();
   const tabs = useTabs();
   const [first, second] = route.parts;
 
   // 일정을 열거나 새로 만든 뒤 돌아오면 달력도 그 날짜로 맞춰 둔다
   useEffect(() => {
-    const d = route.query.get('d') ?? route.query.get('date') ?? (first === undefined ? takePendingDate() : null);
+    const q = route.query.get('d') ?? route.query.get('date');
+    const d = q ?? (first === undefined ? takePendingDate() : null);
     if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
+      // 기본 달력(일정 달력과 똑같이 쓰는 탭)에서 일정을 열거나 만들고 돌아오면 그 탭 그대로
+      const keep = (first !== undefined || !q) && calTabs.some((t) => t.kind === 'events' && t.id === cursor.tab) ? (cursor.tab ?? '') : '';
       // 비서가 넣은 날을 누르면 그 탭 달력으로(tab), 그 밖에는 일정 달력으로 돌아온다
-      const tab = (first === undefined && route.query.get('tab')) || '';
+      const tab = (first === undefined && route.query.get('tab')) || keep;
       if (d !== cursor.selected || tab !== (cursor.tab ?? '')) {
         const p = parts(d);
         setCursor({ y: p.y, m: p.m, selected: d, tab });
       }
-      if (first === undefined && !tab) openDaySheet();
+      if (first === undefined && (!tab || tab === keep)) openDaySheet();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route]);

@@ -130,7 +130,7 @@ fun EditorScreen(screen: Screen.Editor) {
         // 하트는 저장할 때 한 번 더 맞춘다(하트를 켠 뒤 반복·제목을 바꿨을 수 있다)
         out = Anniversaries.applyHeart(out, Anniversaries.isHearted(out))
         Repo.saveEvent(Lunar.withLunar(out))
-        if (isNew) Nav.goHome(out.startDate) else Nav.pop()
+        if (isNew) Nav.goHome(out.startDate, s.tabOf(out.categoryId)) else Nav.pop()
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
@@ -140,7 +140,7 @@ fun EditorScreen(screen: Screen.Editor) {
                 Text(
                     "삭제", style = T.label, color = p.red,
                     modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable(role = Role.Button) {
-                        Repo.deleteEventUndoable(original.id); Nav.goHome(screen.date ?: original.startDate)
+                        Repo.deleteEventUndoable(original.id); Nav.goHome(screen.date ?: original.startDate, s.tabOf(original.categoryId))
                     }.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
@@ -182,9 +182,10 @@ fun EditorScreen(screen: Screen.Editor) {
                     for (t in suggestions) Chip(t, false) { e = e.copy(title = t) }
                 }
             }
-            // 카테고리. 고를 게 하나뿐이면(혼자 쓰기 시작한 기본 상태) 줄을 보이지 않는다
-            val pickable = s.sortedCategories.filter { !it.isTodo || it.id == e.categoryId }
-            if (pickable.size > 1 || pickable.none { it.id == e.categoryId }) Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // 카테고리. 고를 게 하나뿐이면(혼자 쓰기 시작한 기본 상태) 줄을 보이지 않는다.
+            // 기본 달력(탭 달력)의 일정은 그 달력에 넣는 것이라 카테고리를 고르지 않는다
+            val pickable = s.sortedCategories.filter { it.isEvent || it.id == e.categoryId }
+            if (s.categories[e.categoryId]?.tab != true && (pickable.size > 1 || pickable.none { it.id == e.categoryId })) Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (c in pickable) {
                     val on = e.categoryId == c.id
                     Row(
@@ -300,7 +301,7 @@ fun EditorScreen(screen: Screen.Editor) {
             initial = screen.capture,
             onPick = { d, note ->
                 capOpen = false
-                e = e.fillFrom(d) { id -> s.categories[id]?.isTodo == false }
+                e = e.fillFrom(d) { id -> s.categories[id]?.isEvent == true }
                 aiNote = if (note.isNotBlank()) "자동으로 채웠어요. $note" else "자동으로 채웠어요. 확인하고 저장해 주세요."
             },
             onClose = { capOpen = false },

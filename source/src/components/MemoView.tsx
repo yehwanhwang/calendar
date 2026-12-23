@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { go, useStore } from '../store';
 import type { Category, Memo } from '../lib/types';
+import { isEventCat } from '../lib/types';
 import { formatStamp, newId } from '../lib/dates';
 import { Dot, IconBtn, Nav, SettingsButton, Sheet, TintButton } from './ui';
 
@@ -9,7 +10,7 @@ export function MemoView({ openId }: { openId: string | null }) {
   const [editing, setEditing] = useState<Memo | null>(null);
   // 카테고리로 거르기: null = 전체
   const [filter, setFilter] = useState<string | null>(null);
-  const memoCats = categories.filter((c) => c.kind !== 'todo');
+  const memoCats = categories.filter(isEventCat);
   const catOf = (m: Memo) => memoCats.find((c) => c.id === m.categoryId) ?? null;
   // 메모에 붙은 카테고리만 거르기 칩으로 (하나도 없으면 칩 줄을 안 보인다)
   const usedCats = memoCats.filter((c) => memos.some((m) => m.categoryId === c.id));

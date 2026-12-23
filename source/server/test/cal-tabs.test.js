@@ -1,7 +1,7 @@
-// 탭 달력(직접 만드는 달력): 넣고 빼기, 상대 것도 고치기, 찍을 것 여러 개, 각자·함께, 쉬는 날 찾기에 쓰기, 순서·숨기기, 스티커 떼기, 옛 앱과 함께 쓰기.
+// 탭 달력(직접 만드는 달력): 종류 셋(기본 달력 · 원 찍는 달력 · 생리 주기), 넣고 빼기, 상대 것도 고치기, 날짜 아래 원, 찍을 것 여러 개(예전 달력), 각자·함께, 쉬는 날 찾기에 쓰기, 순서·숨기기, 스티커 떼기, 옛 앱과 함께 쓰기.
 import { describe, expect, it } from 'vitest';
 import { memoryService } from '../memory-service.js';
-import { busyDays, calTabsOf, shownTabs, tabBars, tabDayLabel, tabSummary } from '../../src/lib/calTabs.ts';
+import { busyDays, calTabsOf, shownTabs, tabBars, tabDayLabel, tabDots, tabSummary } from '../../src/lib/calTabs.ts';
 
 const SITE = 'https://calendar.example/';
 function setup() {
@@ -17,7 +17,8 @@ function setup() {
   const call = (fn, token, p = {}) => m.call({ fn, token, p });
   const login = async (n) => (await call('login', undefined, { code: `u${n}`, redirect_uri: SITE })).data.token;
   const members = async (t) => (await call('sync', t)).data.changes.members.sort((x, y) => (x.role < y.role ? -1 : 1));
-  return { call, login, members };
+  const cats = async (t) => (await call('sync', t)).data.changes.categories;
+  return { call, login, members, cats };
 }
 async function couple(s) {
   const a = await s.login(1);
@@ -137,6 +138,76 @@ describe('탭 달력', () => {
     const days = (await s.call('freeDays', a, { from: '2026-12-24', to: '2026-12-26' })).data.days.map((d) => d.date);
     expect(days).not.toContain('2026-12-24');
     expect(days).toContain('2026-12-26');
+  });
+
+  it('기본 달력: tab 표시가 붙은 카테고리 하나가 달력 하나다. 일정은 보통 일정 그대로 넣는다', async () => {
+    const s = setup();
+    const { a, b } = await couple(s);
+    const cat = { id: 'cat-000001', name: '근무', color: 'indigo', owner: 'both', kind: 'event', notify: false, sort: 9, tab: true };
+    expect((await s.call('saveCategory', a, { category: cat })).data).toEqual(cat);
+    await s.call('saveCalTab', a, { tab: { id: 'tab-000001', name: '운동', kind: 'mark' } });
+    const tabs = async () => calTabsOf(await s.members(a), await s.cats(a));
+    // 만든 순서대로, 이름·색은 카테고리 것
+    expect(await tabs()).toEqual([
+      { id: 'cat-000001', name: '근무', kind: 'events', color: 'indigo' },
+      { id: 'tab-000001', name: '운동', kind: 'mark', color: 'blue' },
+    ]);
+    // 날짜를 찍는 규칙은 기본 달력을 보지 않는다
+    expect(calTabsOf(await s.members(a)).map((t) => t.id)).toEqual(['tab-000001']);
+    expect((await s.call('setCalDays', a, { id: cat.id, add: ['2026-12-24'] })).error).toBe('bad_input:kind');
+    expect((await s.call('deleteCalTab', a, { id: cat.id })).error).toBe('bad_input:kind');
+    expect((await s.call('saveCalTab', a, { tab: { id: 'cat-000009', name: '없는', kind: 'events' } })).error).toBe('bad_input:kind');
+    // 일정은 보통 일정으로 넣는다
+    const ev = { id: 'evt-000001', title: '출근', categoryId: cat.id, startDate: '2026-12-24', endDate: '2026-12-24', startTime: null, endTime: null, repeat: 'none', repeatDays: [], memo: '', checklist: [] };
+    expect((await s.call('saveEvent', a, { event: ev })).ok).toBe(true);
+    // 순서를 바꾸고 탭 줄에서 숨긴다(상대가 해도)
+    await s.call('orderCalTabs', b, { ids: ['tab-000001', cat.id] });
+    await s.call('saveCalTab', b, { tab: { id: cat.id, hidden: true } });
+    expect(await tabs()).toEqual([
+      { id: 'tab-000001', name: '운동', kind: 'mark', color: 'blue' },
+      { id: 'cat-000001', name: '근무', kind: 'events', color: 'indigo', hidden: true },
+    ]);
+    // 이름·색은 카테고리를 고치면 따라온다. tab 을 보내지 않는 옛 앱이 고쳐도 탭 달력으로 남는다
+    const { tab: _t, ...old } = cat;
+    await s.call('saveCategory', b, { category: { ...old, name: '회사', color: 'teal' } });
+    expect((await tabs())[1]).toEqual({ id: 'cat-000001', name: '회사', kind: 'events', color: 'teal', hidden: true });
+    // 탭 달력에서 빼면(tab: false) 보통 카테고리가 되고, 달력을 지우면(일정은 옮긴다) 목록에서 빠진다
+    await s.call('saveCategory', a, { category: { ...cat, tab: false } });
+    expect((await tabs()).map((t) => t.id)).toEqual(['tab-000001']);
+    await s.call('saveCategory', a, { category: cat });
+    const to = (await s.cats(a)).find((c) => c.kind === 'event' && !c.tab);
+    await s.call('deleteCategory', a, { id: cat.id, moveTo: to.id });
+    expect((await tabs()).map((t) => t.id)).toEqual(['tab-000001']);
+    expect((await s.call('sync', a)).data.changes.events.find((e) => e.id === ev.id).categoryId).toBe(to.id);
+  });
+
+  it('원 찍는 달력·생리 달력은 날짜 아래 원으로 그린다', async () => {
+    const s = setup();
+    const { a, b } = await couple(s);
+    await s.call('saveCalTab', a, { tab: { id: 'tab-000001', name: '운동', kind: 'mark' } });
+    await s.call('setCalDays', a, { id: 'tab-000001', add: ['2026-12-24', '2026-12-25'] });
+    await s.call('setCalDays', b, { id: 'tab-000001', add: ['2026-12-25'] });
+    let list = await s.members(a);
+    let dots = tabDots(calTabsOf(list)[0], list, list[0].userId, '2026-12-23');
+    // 각자 쓰는 달력을 둘 다 쓰면 내 원 + 상대 원(회색)
+    expect(dots.get('2026-12-24').map((d) => d.kind)).toEqual(['mine']);
+    expect(dots.get('2026-12-25').map((d) => [d.kind, d.color])).toEqual([['mine', 'blue'], ['theirs', 'gray']]);
+    // 함께 쓰는 달력은 누가 찍든 원 하나
+    await s.call('saveCalTab', a, { tab: { id: 'tab-000002', name: '영양제', kind: 'mark', who: 'together' } });
+    await s.call('setCalDays', b, { id: 'tab-000002', add: ['2026-12-24'] });
+    await s.call('setCalDays', a, { id: 'tab-000002', add: ['2026-12-24'] });
+    list = await s.members(a);
+    expect(tabDots(calTabsOf(list)[1], list, list[0].userId, '2026-12-23').get('2026-12-24').map((d) => d.kind)).toEqual(['mine']);
+    // 생리 달력: 날마다 하나, 생리·예정·가임기·배란일
+    await s.call('saveCalTab', a, { tab: { id: 'period', name: '생리', kind: 'period' } });
+    await s.call('setCalDays', b, { id: 'period', add: ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-29', '2026-11-30', '2026-12-01'] });
+    list = await s.members(a);
+    dots = tabDots(calTabsOf(list).find((t) => t.kind === 'period'), list, list[0].userId, '2026-12-23');
+    expect(dots.get('2026-11-29')).toEqual([{ kind: 'rec', color: 'red', label: '생리' }]);
+    expect(dots.get('2026-12-27').map((d) => d.kind)).toEqual(['pred']);
+    expect(dots.get('2026-12-13').map((d) => d.kind)).toEqual(['ovul']);
+    expect(dots.get('2026-12-10').map((d) => d.kind)).toEqual(['fertile']);
+    expect([...dots.values()].every((l) => l.length === 1)).toBe(true);
   });
 
   it('순서를 바꾸고 숨긴다. 달력은 여섯 개를 넘겨도 만들 수 있다', async () => {

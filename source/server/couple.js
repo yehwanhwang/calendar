@@ -499,6 +499,8 @@ export function createCoupleApp(env) {
           notify: c.notify !== false,
           sort: Number.isInteger(c.sort) ? c.sort : 99,
         };
+        // 탭 달력으로 따로 쓰는 카테고리(기본 달력). tab 을 보내지 않는 옛 앱이 고치면 원래 값을 그대로 둔다. 할 일 카테고리에는 붙이지 않는다
+        if (kind === 'event' && (c.tab === undefined ? data('categories', cid)?.tab === true : c.tab === true)) saved.tab = true;
         store.put('categories', cid, saved, saved.name);
         return saved;
       }),

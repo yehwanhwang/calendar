@@ -102,14 +102,16 @@ data class Snapshot(
     val bot: com.vizney.calendar.domain.BotProfile get() = com.vizney.calendar.domain.BotProfile.of(members.values)
     val sortedCategories get() = categories.values.sortedBy { it.sort }
     /** 일정 카테고리가 하나뿐이면(혼자 쓰기 시작한 기본 상태) 일정마다 카테고리 이름을 적지 않는다 */
-    val oneCategory: Boolean get() = categories.values.count { !it.isTodo } <= 1
+    val oneCategory: Boolean get() = categories.values.count { it.isEvent } <= 1
     val todoCategory: Category? get() = categories.values.firstOrNull { it.isTodo }
     /** 할 일은 각자 자기 것만 쓰고 체크한다(날짜 시트에서만) */
     val canWriteTodo: Boolean get() = me != null
     /** 상대 할 일도 볼지: 서버 설정(prefs.hidden)에 표시 문자열로 둔다(서버를 바꾸지 않으려고) */
     val showPartnerTodos: Boolean get() = PARTNER_TODOS in hidden
-    /** 달력 위 탭으로 따로 보는 달력(직접 만든 것들, 순서대로) */
-    val calTabs: List<CalTab> by lazy { CalTabs.of(members.values) }
+    /** 달력 위 탭으로 따로 보는 달력(직접 만든 것들, 순서대로): 기본 달력(tab 카테고리) · 원 찍는 달력 · 생리 주기 */
+    val calTabs: List<CalTab> by lazy { CalTabs.of(members.values, categories.values) }
+    /** 그 카테고리가 기본 달력이면 그 탭 id, 아니면 빈 글(일정 달력) */
+    fun tabOf(categoryId: String?): String = categories[categoryId]?.takeIf { it.tab && !it.isTodo }?.id.orEmpty()
     /** 내 달력에 보일 할 일 목록: 기본은 내 것만 */
     val visibleTodoLists: List<CalEvent> get() {
         val todo = todoCategory?.id ?: return emptyList()
@@ -118,7 +120,7 @@ data class Snapshot(
     }
     val hidden: Set<String> get() = me?.prefs?.hidden?.toSet().orEmpty()
     /** 새 일정의 기본 카테고리: '함께' 일정 카테고리 */
-    val defaultCategoryId: String? get() = sortedCategories.firstOrNull { !it.isTodo && it.owner == "both" }?.id ?: sortedCategories.firstOrNull { !it.isTodo }?.id
+    val defaultCategoryId: String? get() = sortedCategories.firstOrNull { it.isEvent && it.owner == "both" }?.id ?: sortedCategories.firstOrNull { it.isEvent }?.id
     val visibleEvents get() = me?.prefs?.hidden?.toSet().orEmpty().let { hidden -> events.values.filter { it.categoryId == null || it.categoryId !in hidden } }
     /** 알림 범위에서 끈 묶음(기본: 할 일 체크)을 뺀 알림 탭 기록 */
     val shownActivity: List<Activity> get() = activity.values.filter { Notify.wants(me?.prefs, Notify.groupOf(it.kind)) }
@@ -728,6 +730,9 @@ object Repo {
 
     // ---- 탭 달력·스티커: 서버와 같은 규칙(domain/CalTabs.kt)으로 화면을 먼저 바꾸고 뒤에서 차례대로 보낸다 ----
 
+    /** 탭 달력 목록을 다시 쓸 때 기본 달력(tab 카테고리) 자리를 잃지 않게 같이 넘기는 카테고리 */
+    private val cats: Collection<Category> get() = _data.value?.categories?.values.orEmpty()
+
     private fun editMembers(fn: String, p: JsonObject, change: (Collection<Member>, String) -> List<Member>) {
         val uid = myId ?: return
         val changed = change(_data.value?.members?.values ?: return, uid)
@@ -751,15 +756,16 @@ object Repo {
     fun setSticker(date: String, emoji: String, on: Boolean) =
         editMembers("setSticker", buildJsonObject { put("date", date); put("emoji", emoji); put("on", on) }) { members, uid -> CalTabs.editSticker(members, uid, date, emoji, on) }
 
-    /** 달력 만들기·고치기. tab 은 CalTabs.clean 을 거친 것(서버도 같은 규칙으로 다듬는다) */
+    /** 달력 만들기·고치기. tab 은 CalTabs.clean 을 거친 것(서버도 같은 규칙으로 다듬는다). 기본 달력은 탭 줄에서 숨기기만 여기서 바꾼다 */
     fun saveCalTab(tab: CalTab) =
-        editMembers("saveCalTab", buildJsonObject { put("tab", enc(CalTab.serializer(), tab)) }) { members, uid -> CalTabs.save(members, uid, tab, Dates.nowIso()) }
+        editMembers("saveCalTab", buildJsonObject { put("tab", enc(CalTab.serializer(), tab)) }) { members, uid -> CalTabs.save(members, uid, tab, Dates.nowIso(), cats) }
 
     fun orderCalTabs(ids: List<String>) =
-        editMembers("orderCalTabs", buildJsonObject { put("ids", days(ids)) }) { members, uid -> CalTabs.order(members, uid, ids, Dates.nowIso()) }
+        editMembers("orderCalTabs", buildJsonObject { put("ids", days(ids)) }) { members, uid -> CalTabs.order(members, uid, ids, Dates.nowIso(), cats) }
 
+    /** 원 찍는 달력·생리 달력 지우기(기본 달력은 deleteCategory 로) */
     fun deleteCalTab(id: String) =
-        editMembers("deleteCalTab", buildJsonObject { put("id", id) }) { members, uid -> CalTabs.delete(members, uid, id, Dates.nowIso()) }
+        editMembers("deleteCalTab", buildJsonObject { put("id", id) }) { members, uid -> CalTabs.delete(members, uid, id, Dates.nowIso(), cats) }
 
     fun savePrefs(prefs: MemberPrefs) {
         val uid = myId ?: return

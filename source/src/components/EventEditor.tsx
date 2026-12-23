@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { back, goHome, returnToCalendar, useStore } from '../store';
 import type { CalEvent, Category, ChecklistItem, Repeat } from '../lib/types';
-import { REPEAT_LABEL } from '../lib/types';
+import { REPEAT_LABEL, isEventCat } from '../lib/types';
 import { WEEKDAYS, addDays, diffDays, formatDay, newId, nowTimeKST, pad, todayKST, weekday } from '../lib/dates';
 import { lunarToSolar, solarToLunar, withLunar } from '../lib/lunar';
 import { Dot, Icon, Switch } from './ui';
@@ -173,9 +173,9 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
   };
 
   // 할 일은 날짜마다 적는 것이라 카테고리로 고르지 않는다(이미 할 일 목록인 일정을 고칠 때만 보인다)
-  const pickableCats = categories.filter((c) => c.kind !== 'todo' || c.id === draft.categoryId);
-  // 고를 게 하나뿐이면(혼자 쓰기 시작한 기본 상태) 카테고리 줄을 보이지 않는다
-  const showCats = pickableCats.length > 1 || !pickableCats.some((c) => c.id === draft.categoryId);
+  const pickableCats = categories.filter((c) => isEventCat(c) || c.id === draft.categoryId);
+  // 고를 게 하나뿐이면(혼자 쓰기 시작한 기본 상태) 카테고리 줄을 보이지 않는다. 탭 달력(기본 달력)의 일정은 그 달력에 넣는 것이라 고르지 않는다
+  const showCats = !cat.tab && (pickableCats.length > 1 || !pickableCats.some((c) => c.id === draft.categoryId));
 
   const pickCategory = (c: Category) => {
     if (c.id === draft.categoryId) return;

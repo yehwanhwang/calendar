@@ -145,14 +145,14 @@ fun EventScreen(screen: Screen.Event) {
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         TopBar({ Nav.pop() }) {
-            Pill("복사") { Nav.startCopy(e.id, occ.date) }
+            Pill("복사") { Nav.startCopy(e.id, occ.date, s.tabOf(e.categoryId)) }
             Pill("편집", filled = true) { Nav.push(Screen.Editor(id = e.id, date = occ.date)) }
             // 확인 창 없이 바로 지우고, 달력 아래 '되돌리기'로 살린다
-            Pill("삭제", danger = true) { Repo.deleteEventUndoable(e.id); Nav.goHome(occ.date) }
+            Pill("삭제", danger = true) { Repo.deleteEventUndoable(e.id); Nav.goHome(occ.date, s.tabOf(e.categoryId)) }
             Spacer(Modifier.width(6.dp))
         }
         // 일정 요약은 위에 고정하고, 아래 대화만 넘긴다. 누르면 메모·준비물이 펼쳐진다.
-        EventSummary(e, occ, cat?.name, categoryColor(cat?.color, p.dark), showCat = cat?.isTodo == true || !s.oneCategory, canHeart = cat?.isTodo != true, expanded = detailOpen, onToggle = { detailOpen = !detailOpen }, nameOf = { s.nameOf(it) })
+        EventSummary(e, occ, cat?.name, categoryColor(cat?.color, p.dark), showCat = cat?.isTodo == true || cat?.tab == true || !s.oneCategory, canHeart = cat?.isTodo != true, expanded = detailOpen, onToggle = { detailOpen = !detailOpen }, nameOf = { s.nameOf(it) })
         val bot = s.bot
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true, contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp)) {
             if (comments.isEmpty() && sending.isEmpty()) item {

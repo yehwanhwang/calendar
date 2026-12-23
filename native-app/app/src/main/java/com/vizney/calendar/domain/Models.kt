@@ -15,8 +15,12 @@ data class Category(
     val kind: String = "event",
     val notify: Boolean = true,
     val sort: Int = 0,
+    /** 탭 달력으로 따로 쓰는 카테고리(기본 달력): 일정 달력에는 안 보이고 달력 위 제 탭에서만 보인다 */
+    val tab: Boolean = false,
 ) {
     val isTodo get() = kind == "todo"
+    /** 일정 달력에서 쓰는 보통 카테고리(할 일·기본 달력 빼고) */
+    val isEvent get() = kind != "todo" && !tab
 }
 
 @Serializable
@@ -165,7 +169,7 @@ data class CalTabItem(val id: String, val name: String, val color: String, val r
 
 /**
  * 일정과 따로 보는 탭 달력 하나. 미리 들어 있는 것은 없고 모두 직접 만든다(규칙은 domain/CalTabs.kt).
- * id 는 직접 만든 달력 id | 'period'(생리) | 'work'(예전 출근 밑줄을 잇는 달력), kind 는 'mark'(날짜 찍기) | 'period'(생리 주기).
+ * id 는 직접 만든 달력 id | 'period'(생리) | 'work'(예전 출근 밑줄을 잇는 달력), kind 는 'events'(기본 달력: 일정 달력과 똑같이 쓴다. id = tab 표시가 붙은 카테고리 id, 이름·색은 카테고리 것) | 'mark'(원 찍기) | 'period'(생리 주기).
  * items = 찍을 것(없으면 달력 이름 한 가지), who = 'together' 면 한 기록을 같이(없으면 각자), busy = 쉬는 날 찾기에 쓰기, hidden = 탭 줄에서 숨기기.
  */
 @Serializable

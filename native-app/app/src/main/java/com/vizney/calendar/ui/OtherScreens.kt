@@ -135,7 +135,7 @@ fun MemoScreen() {
     val s = snap ?: return
     val all = remember(s.memos) { s.memos.values.sortedByDescending { it.updatedAt } }
     // 메모에 붙은 카테고리만 거르기 칩으로 (하나도 없으면 칩 줄을 안 보인다)
-    val used = remember(s.memos, s.categories) { s.sortedCategories.filter { c -> !c.isTodo && s.memos.values.any { it.categoryId == c.id } } }
+    val used = remember(s.memos, s.categories) { s.sortedCategories.filter { c -> c.isEvent && s.memos.values.any { it.categoryId == c.id } } }
     val filter = Nav.memoFilter?.takeIf { f -> used.any { it.id == f } }
     val list = if (filter == null) all else all.filter { it.categoryId == filter }
     val alone = rememberAlone(s)
@@ -194,7 +194,7 @@ fun MemoEditScreen(screen: Screen.MemoEdit) {
     // 새 메모는 메모 탭에서 거르던 카테고리가 기본
     var categoryId by remember { mutableStateOf(if (original != null) original.categoryId else Nav.memoFilter) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val cats = s.sortedCategories.filter { !it.isTodo }
+    val cats = s.sortedCategories.filter { it.isEvent }
     fun save() {
         if (title.isBlank() && body.isBlank()) { Nav.pop(); return }
         val cat = categoryId?.takeIf { id -> cats.any { it.id == id } }
@@ -381,7 +381,7 @@ fun SettingsScreen() {
             }
             Divider()
             SectionLabel("카테고리", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
-            for (c in s.sortedCategories.filter { !it.isTodo }) {
+            for (c in s.sortedCategories.filter { it.isEvent }) {
                 SettingRow(
                     null, c.name,
                     lead = {
@@ -394,18 +394,20 @@ fun SettingsScreen() {
             }
             SettingRow(Ic.plus, "카테고리 추가") { Nav.push(Screen.CategoryEdit()) }
             Divider()
-            // 탭 달력: 되풀이되는 날을 일정과 따로 모아 보려고 직접 만드는 달력(달력 위 탭). 순서·숨기기는 달력 위 목록 단추에서
+            // 탭 달력: 되풀이되는 일을 일정과 따로 모아 보려고 직접 만드는 달력(달력 위 탭). 순서·숨기기는 달력 위 목록 단추에서
             SectionLabel("탭 달력", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
             for (t in s.calTabs) {
-                val about = if (t.kind == "period") "생리 주기"
-                else listOfNotNull(t.items.joinToString("·") { it.name }.ifEmpty { null }, "함께".takeIf { t.who == "together" }, "숨김".takeIf { t.hidden }).joinToString(" · ").ifEmpty { null }
+                val about = listOfNotNull(
+                    when (t.kind) { "period" -> "생리 주기"; "events" -> "기본 달력"; else -> "원 찍기" },
+                    "함께".takeIf { t.kind == "mark" && t.who == "together" }, "숨김".takeIf { t.hidden },
+                ).joinToString(" · ")
                 SettingRow(
                     null, t.name, about,
                     lead = { Box(Modifier.size(20.dp).clip(CircleShape).background(categoryColor(t.color, p.dark))) },
                     trailing = { Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(18.dp)) },
-                ) { Nav.push(Screen.CalTabEdit(t.id)) }
+                ) { openTabEdit(s.calTabs, t.id) }
             }
-            if (s.calTabs.size < CalTabs.MAX) SettingRow(Ic.plus, "새 달력", if (s.calTabs.isEmpty()) "근무·운동·당번·생리처럼 되풀이되는 날을 일정과 따로 모아 봐요" else null) { Nav.push(Screen.CalTabEdit()) }
+            if (s.calTabs.size < CalTabs.MAX) SettingRow(Ic.plus, "새 달력", if (s.calTabs.isEmpty()) "출근·운동·생리처럼 되풀이되는 일을 일정과 따로 모아 봐요" else null) { Nav.push(Screen.CalTabEdit()) }
             Divider()
             // 둘 다 쉬는 날은 두 사람이 있어야 뜻이 있다
             if (!alone) SettingRow(Ic.heart, "둘 다 쉬는 날", "일정을 보고 둘 다 쉬는 날을 찾아 함께 할 일을 제안해요") { Nav.push(Screen.FreeTime) }
@@ -547,23 +549,36 @@ fun CategoryEditScreen(screen: Screen.CategoryEdit) {
     val original = screen.id?.let { s.categories[it] }
     // 혼자 쓸 때는 누구 일정인지 나누거나 상대에게 알릴 일이 없다. 새 카테고리는 내 것으로 만든다(나중에 한 사람이 들어와도 내 일정으로 남는다)
     val alone = rememberAlone(s)
-    var c by remember { mutableStateOf(original ?: Category(id = Dates.newId().replace("-", "").take(16), name = "", color = "blue", owner = if (alone) s.myRole ?: "both" else "both", sort = (s.categories.values.maxOfOrNull { it.sort } ?: 0) + 1)) }
+    var c by remember {
+        mutableStateOf(
+            original ?: Category(
+                id = Dates.newId().replace("-", "").take(16), name = "",
+                // 기본 달력(탭 달력)은 아직 안 쓴 색으로, 되풀이되는 일정이 많아 상대 알림은 꺼 둔 채로 시작한다
+                color = if (screen.tab) TAB_COLORS.firstOrNull { name -> s.categories.values.none { it.color == name } } ?: "blue" else "blue",
+                owner = if (alone) s.myRole ?: "both" else "both", sort = (s.categories.values.maxOfOrNull { it.sort } ?: 0) + 1,
+                notify = !screen.tab, tab = screen.tab,
+            ),
+        )
+    }
     var confirmDelete by remember { mutableStateOf(false) }
-    val others = s.sortedCategories.filter { it.id != c.id && !it.isTodo }
+    // 지울 때 일정을 옮길 곳: 일정 달력의 카테고리
+    val others = s.sortedCategories.filter { it.id != c.id && it.isEvent }
+    val isTab = c.tab
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        TopBar({ Nav.pop() }, title = if (original == null) "새 카테고리" else "카테고리") {
+        TopBar({ Nav.pop() }, title = if (isTab) (if (original == null) "기본 달력" else "달력 고치기") else if (original == null) "새 카테고리" else "카테고리") {
             if (original != null && others.isNotEmpty()) Text("지우기", style = T.label, color = p.red, modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { confirmDelete = true }.padding(10.dp))
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ColorBar(categoryColor(c.color, p.dark), 24.dp, 5.dp)
                 BasicTextField(
-                    c.name, { c = c.copy(name = it.take(30)) },
+                    c.name, { c = c.copy(name = it.take(if (isTab) CalTabs.NAME_MAX else 30)) },
                     textStyle = T.sans(26.sp, FontWeight.ExtraBold).copy(color = p.ink), cursorBrush = SolidColor(p.ink), singleLine = true,
                     modifier = Modifier.weight(1f).padding(vertical = 10.dp),
-                    decorationBox = { inner -> Box { if (c.name.isEmpty()) Text("이름", style = T.sans(26.sp, FontWeight.ExtraBold), color = p.faint); inner() } },
+                    decorationBox = { inner -> Box { if (c.name.isEmpty()) Text(if (isTab) "이름 (예: 근무, 아이)" else "이름", style = T.sans(26.sp, FontWeight.ExtraBold), color = p.faint, maxLines = 1); inner() } },
                 )
             }
+            if (isTab) Text("일정 달력과 똑같이 쓰는 달력이에요. 달력 위 탭에서 따로 보이고 일정 달력에는 섞이지 않아요.", style = T.small, color = p.muted)
             SectionLabel("색")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (name in CATEGORY_COLORS) {
@@ -584,26 +599,40 @@ fun CategoryEditScreen(screen: Screen.CategoryEdit) {
             if (!alone) Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("${s.partnerName}에게 알림", style = T.body)
-                    Text("이 카테고리 일정이 바뀌면 ${s.partnerCall} 폰에 알려 줘요", style = T.small, color = p.muted)
+                    Text(if (isTab) "이 달력 일정이 바뀌면 ${s.partnerCall} 폰에 알려 줘요" else "이 카테고리 일정이 바뀌면 ${s.partnerCall} 폰에 알려 줘요", style = T.small, color = p.muted)
                 }
                 BwSwitch(c.notify) { c = c.copy(notify = it) }
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
-            BigButton("저장", modifier = Modifier.fillMaxWidth(), enabled = c.name.isNotBlank()) { Repo.saveCategory(c.copy(name = c.name.trim())); Nav.pop() }
+            BigButton("저장", modifier = Modifier.fillMaxWidth(), enabled = c.name.isNotBlank()) {
+                Repo.saveCategory(c.copy(name = c.name.trim()))
+                // 달력 화면에서 새로 만든 기본 달력은 바로 연다
+                if (original == null && screen.open) Nav.calTab = c.id
+                Nav.pop()
+            }
         }
     }
     if (confirmDelete && original != null && others.isNotEmpty()) {
         val target = others.first()
+        val n = s.events.values.count { it.categoryId == original.id }
         AlertDialog(
             onDismissRequest = { confirmDelete = false }, containerColor = p.bg,
-            title = { Text("'${original.name}'을 지울까요?", style = T.sans(18.sp, FontWeight.Bold)) },
-            text = { Text("이 카테고리의 일정은 '${target.name}'으로 옮겨요.", style = T.body, color = p.muted) },
-            confirmButton = { TextButton({ confirmDelete = false; Repo.deleteCategory(original.id, target.id); Nav.pop() }) { Text("지우기", style = T.label, color = p.red) } },
+            title = { Text(if (isTab) "'${original.name}' 달력을 지울까요?" else "'${original.name}'을 지울까요?", style = T.sans(18.sp, FontWeight.Bold)) },
+            text = {
+                Text(
+                    if (!isTab) "이 카테고리의 일정은 '${target.name}'으로 옮겨요." else if (n > 0) "일정 ${n}개는 일정 달력의 '${target.name}'로 옮겨져요." else "달력 위 탭에서 빠져요.",
+                    style = T.body, color = p.muted,
+                )
+            },
+            confirmButton = { TextButton({ confirmDelete = false; if (Nav.calTab == original.id) Nav.calTab = ""; Repo.deleteCategory(original.id, target.id); Nav.pop() }) { Text("지우기", style = T.label, color = p.red) } },
             dismissButton = { TextButton({ confirmDelete = false }) { Text("취소", style = T.label, color = p.muted) } },
         )
     }
 }
+
+/** 새 기본 달력(탭 달력)에 차례로 줄 색(탭 달력 규칙 CalTabs 의 색 순서와 같다) */
+private val TAB_COLORS = listOf("blue", "green", "orange", "purple", "teal", "pink", "brown", "indigo", "mint", "yellow")
 
 // ---- 검색 ----
 
