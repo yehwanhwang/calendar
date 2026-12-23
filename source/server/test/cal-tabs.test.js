@@ -1,4 +1,4 @@
-// 탭 달력(직접 만드는 달력): 종류 셋(기본 달력 · 원 찍는 달력 · 생리 주기), 넣고 빼기, 상대 것도 고치기, 날짜 아래 원, 찍을 것 여러 개(예전 달력), 각자·함께, 쉬는 날 찾기에 쓰기, 순서·숨기기, 스티커 떼기, 옛 앱과 함께 쓰기.
+// 탭 달력(직접 만드는 달력): 종류 셋(기본 달력 · 체크 달력 · 생리 주기), 넣고 빼기, 상대 것도 고치기, 날짜 아래 원, 찍을 것 여러 개(예전 달력), 각자·함께, 쉬는 날 찾기에 쓰기, 순서·숨기기, 스티커 떼기, 옛 앱과 함께 쓰기.
 import { describe, expect, it } from 'vitest';
 import { memoryService } from '../memory-service.js';
 import { busyDays, calTabsOf, shownTabs, tabBars, tabDayLabel, tabDots, tabSummary } from '../../src/lib/calTabs.ts';
@@ -181,7 +181,7 @@ describe('탭 달력', () => {
     expect((await s.call('sync', a)).data.changes.events.find((e) => e.id === ev.id).categoryId).toBe(to.id);
   });
 
-  it('원 찍는 달력·생리 달력은 날짜 아래 원으로 그린다', async () => {
+  it('체크 달력·생리 달력은 날짜 아래 원으로 그린다', async () => {
     const s = setup();
     const { a, b } = await couple(s);
     await s.call('saveCalTab', a, { tab: { id: 'tab-000001', name: '운동', kind: 'mark' } });

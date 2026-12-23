@@ -6,7 +6,7 @@ package com.vizney.calendar.domain
  * 미리 들어 있는 달력은 없다(같은 날 사용자: "확장성이 전혀 없어. 출근 달력은 공통이 아니잖아? 더 생길 수도 있으니").
  * 종류는 셋(같은 날 사용자: "템플릿에 기본 달력이랑 생리 주기, 원 하나 찍는 달력으로"):
  *   events 기본 달력 = 일정 달력과 똑같이 쓰는 달력(tab 표시가 붙은 카테고리 하나. 일정은 보통 일정 그대로)
- *   mark 원 찍는 달력 = 날짜 아래 원 하나(두 번 눌러 찍고 지운다). 누구 기록(who: 각자/함께) · 쉬는 날 찾기에 쓰기(busy)
+ *   mark 체크 달력 = 날짜 아래 원 하나(두 번 눌러 찍고 지운다). 누구 기록(who: 각자/함께) · 쉬는 날 찾기에 쓰기(busy)
  *   period 생리 주기 = 날짜마다 원(생리·예정·가임기·배란일)
  * 찍을 것(items: 주간·야간·비번)은 예전에 만든 달력에만 남아 있다(하루에 하나).
  *
@@ -33,7 +33,7 @@ object CalTabs {
     /**
      * 지금 쓰는 탭 달력(순서대로).
      * cats(카테고리)를 주면 기본 달력(tab 표시가 붙은 카테고리)을 끼운다: 저장해 둔 순서·숨기기 자리에, 아직 자리가 없으면 맨 뒤에. 이름·색은 늘 카테고리 것.
-     * cats 를 주지 않으면 원 찍는 달력·생리 달력만 돌려준다(날짜를 찍는 규칙은 이것만 본다).
+     * cats 를 주지 않으면 체크 달력·생리 달력만 돌려준다(날짜를 찍는 규칙은 이것만 본다).
      */
     fun of(members: Collection<Member>, cats: Collection<Category>? = null): List<CalTab> {
         val list = stored(members)
@@ -268,12 +268,12 @@ object CalTabs {
         return Bars(occs, style)
     }
 
-    /** 날짜 아래 원 하나. kind = rec·pred·fertile·ovul(생리 달력) | mine·theirs(원 찍는 달력: 내 것·상대 것) */
+    /** 날짜 아래 원 하나. kind = rec·pred·fertile·ovul(생리 달력) | mine·theirs(체크 달력: 내 것·상대 것) */
     data class Dot(val kind: String, val color: String, val label: String)
 
     /**
-     * 원 찍는 달력·생리 달력의 날짜마다 그릴 원(2026-12-23 사용자: 삼성 헬스 여성 건강 달력처럼 날짜마다 원, "다만 원이 날짜 아래쪽으로").
-     * 원 찍는 달력은 하루에 원 하나(각자 쓰는 달력을 둘 다 쓰면 내 것 + 상대 것 회색). 막대(bars)와 같은 기록을 날짜별로 편 것이다.
+     * 체크 달력·생리 달력의 날짜마다 그릴 원(2026-12-23 사용자: 삼성 헬스 여성 건강 달력처럼 날짜마다 원, "다만 원이 날짜 아래쪽으로").
+     * 체크 달력은 하루에 원 하나(각자 쓰는 달력을 둘 다 쓰면 내 것 + 상대 것 회색). 막대(bars)와 같은 기록을 날짜별로 편 것이다.
      */
     fun dots(tab: CalTab, members: Collection<Member>, me: String?, today: String): Map<String, List<Dot>> {
         val out = LinkedHashMap<String, MutableList<Dot>>()

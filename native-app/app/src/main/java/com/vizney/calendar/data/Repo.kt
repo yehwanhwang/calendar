@@ -108,7 +108,7 @@ data class Snapshot(
     val canWriteTodo: Boolean get() = me != null
     /** 상대 할 일도 볼지: 서버 설정(prefs.hidden)에 표시 문자열로 둔다(서버를 바꾸지 않으려고) */
     val showPartnerTodos: Boolean get() = PARTNER_TODOS in hidden
-    /** 달력 위 탭으로 따로 보는 달력(직접 만든 것들, 순서대로): 기본 달력(tab 카테고리) · 원 찍는 달력 · 생리 주기 */
+    /** 달력 위 탭으로 따로 보는 달력(직접 만든 것들, 순서대로): 기본 달력(tab 카테고리) · 체크 달력 · 생리 주기 */
     val calTabs: List<CalTab> by lazy { CalTabs.of(members.values, categories.values) }
     /** 그 카테고리가 기본 달력이면 그 탭 id, 아니면 빈 글(일정 달력) */
     fun tabOf(categoryId: String?): String = categories[categoryId]?.takeIf { it.tab && !it.isTodo }?.id.orEmpty()
@@ -763,7 +763,7 @@ object Repo {
     fun orderCalTabs(ids: List<String>) =
         editMembers("orderCalTabs", buildJsonObject { put("ids", days(ids)) }) { members, uid -> CalTabs.order(members, uid, ids, Dates.nowIso(), cats) }
 
-    /** 원 찍는 달력·생리 달력 지우기(기본 달력은 deleteCategory 로) */
+    /** 체크 달력·생리 달력 지우기(기본 달력은 deleteCategory 로) */
     fun deleteCalTab(id: String) =
         editMembers("deleteCalTab", buildJsonObject { put("id", id) }) { members, uid -> CalTabs.delete(members, uid, id, Dates.nowIso(), cats) }
 

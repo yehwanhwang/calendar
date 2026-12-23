@@ -63,7 +63,7 @@ function storedTabs(members: readonly TabMember[]): CalTab[] {
 /**
  * 지금 쓰는 탭 달력(순서대로). 한 번도 정한 적이 없으면 예전에 해 둔 출근 밑줄·생리 기록이 있는 것만 달력으로 보인다.
  * cats(카테고리)를 주면 기본 달력(tab 표시가 붙은 카테고리)을 끼운다: 저장해 둔 순서·숨기기 자리에, 아직 자리가 없으면 맨 뒤에. 이름·색은 늘 카테고리 것.
- * cats 를 주지 않으면 원 찍는 달력·생리 달력만 돌려준다(날짜를 찍는 규칙은 이것만 본다).
+ * cats 를 주지 않으면 체크 달력·생리 달력만 돌려준다(날짜를 찍는 규칙은 이것만 본다).
  */
 export function calTabsOf(members: readonly TabMember[], cats?: readonly TabCat[]): CalTab[] {
   const list = storedTabs(members);
@@ -349,7 +349,7 @@ export function tabBars(tab: CalTab, members: readonly Named[], me: string | nul
   return out;
 }
 
-/** 날짜 아래에 그리는 원 하나. kind: 생리 달력은 rec(생리)·pred(생리 예정)·fertile(가임기)·ovul(배란일), 원 찍는 달력은 mine(내 것·함께 쓰는 것)·theirs(상대 것) */
+/** 날짜 아래에 그리는 원 하나. kind: 생리 달력은 rec(생리)·pred(생리 예정)·fertile(가임기)·ovul(배란일), 체크 달력은 mine(내 것·함께 쓰는 것)·theirs(상대 것) */
 export interface TabDot {
   kind: 'rec' | 'pred' | 'fertile' | 'ovul' | 'mine' | 'theirs';
   color: ColorName;
@@ -357,8 +357,8 @@ export interface TabDot {
 }
 
 /**
- * 원 찍는 달력·생리 달력의 날짜마다 그릴 원(2026-12-23 사용자: 삼성 헬스 여성 건강 달력처럼 날짜마다 원, "다만 원이 날짜 아래쪽으로").
- * 원 찍는 달력은 하루에 원 하나(각자 쓰는 달력을 둘 다 쓰면 내 것 + 상대 것 회색). 막대(tabBars)와 같은 기록을 날짜별로 편 것이다.
+ * 체크 달력·생리 달력의 날짜마다 그릴 원(2026-12-23 사용자: 삼성 헬스 여성 건강 달력처럼 날짜마다 원, "다만 원이 날짜 아래쪽으로").
+ * 체크 달력은 하루에 원 하나(각자 쓰는 달력을 둘 다 쓰면 내 것 + 상대 것 회색). 막대(tabBars)와 같은 기록을 날짜별로 편 것이다.
  */
 export function tabDots(tab: CalTab, members: readonly Named[], me: string | null, today: string): Map<string, TabDot[]> {
   const out = new Map<string, TabDot[]>();

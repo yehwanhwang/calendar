@@ -1,5 +1,5 @@
-// 탭 달력(직접 만드는 달력) 흐름: 새 달력 템플릿 셋(기본 달력 · 원 찍는 달력 · 생리 주기), 기본 달력은 일정 달력과 똑같이,
-// 원 찍는 달력은 두 번 눌러 찍기, 생리 달력은 날짜 아래 원, 달력 목록(순서·숨기기), 달력이 하나일 때와 많을 때, 스티커.
+// 탭 달력(직접 만드는 달력) 흐름: 새 달력 템플릿 셋(기본 달력 · 체크 달력 · 생리 주기), 기본 달력은 일정 달력과 똑같이,
+// 체크 달력은 두 번 눌러 찍기, 생리 달력은 날짜 아래 원, 달력 목록(순서·숨기기), 달력이 하나일 때와 많을 때, 스티커.
 // 사용: node tools/flow-tabs.mjs [dist] [캡처 폴더]
 import { open } from './common.mjs';
 const shots = process.argv[3];
@@ -84,10 +84,10 @@ await tab('일정');
 await wait();
 ok(!(await bars()).includes('외근'), '탭 달력에 넣은 일정은 일정 달력에 섞이지 않음');
 
-// 원 찍는 달력: 한 번 누르면 고르기만, 두 번 누르면 원이 찍히고 다시 두 번 누르면 지워진다
+// 체크 달력: 한 번 누르면 고르기만, 두 번 누르면 원이 찍히고 다시 두 번 누르면 지워진다
 await tab('운동');
 await wait();
-ok((await bars()).length === 0 && (await dots('mine')) > 0 && (await dots('theirs')) > 0, '원 찍는 달력: 막대 없이 날짜 아래 원(내 것 + 상대 것)');
+ok((await bars()).length === 0 && (await dots('mine')) > 0 && (await dots('theirs')) > 0, '체크 달력: 막대 없이 날짜 아래 원(내 것 + 상대 것)');
 const mine = await dots('mine');
 await page.click(`[data-date="${empty}"]`);
 await wait(500);
@@ -159,9 +159,9 @@ await page.click('.cal-tabs-list');
 await wait(500);
 await clickText('.cal-list .row', '새 달력');
 await wait(500);
-ok((await page.$$eval('.cal-tpl .row', (l) => l.map((x) => x.querySelector('.k').firstChild.textContent).join())) === '기본 달력,원 찍는 달력', '새 달력 틀: 기본 달력 · 원 찍는 달력(생리 주기는 이미 있어 빠짐)');
+ok((await page.$$eval('.cal-tpl .row', (l) => l.map((x) => x.querySelector('.k').firstChild.textContent).join())) === '기본 달력,체크 달력', '새 달력 틀: 기본 달력 · 체크 달력(생리 주기는 이미 있어 빠짐)');
 await shot('10-새달력-템플릿');
-await clickText('.cal-tpl .row', '원 찍는 달력');
+await clickText('.cal-tpl .row', '체크 달력');
 await wait(500);
 await page.type('[aria-label="달력 이름"]', '독서');
 await shot('11-새달력-원찍기');
@@ -198,7 +198,7 @@ await page.click('.cal-tabs-list');
 await wait(500);
 await clickText('.cal-list .row', '새 달력');
 await wait(500);
-ok((await page.$$('.cal-tpl .row')).length === 3, '생리 달력이 없으면 틀이 셋(기본 달력 · 원 찍는 달력 · 생리 주기)');
+ok((await page.$$('.cal-tpl .row')).length === 3, '생리 달력이 없으면 틀이 셋(기본 달력 · 체크 달력 · 생리 주기)');
 await shot('13-새달력-템플릿-셋');
 await clickText('.cal-tpl .row', '생리 주기');
 await wait(600);
@@ -251,7 +251,7 @@ await wait(500);
 const rowsOf = (label) => page.$$eval('.group-label', (l, label) => [...(l.find((x) => x.textContent === label)?.nextElementSibling?.querySelectorAll('.row') ?? [])].map((x) => x.textContent), label);
 const catRows = await rowsOf('카테고리');
 const tabRows = await rowsOf('탭 달력');
-ok(tabRows.some((t) => t.startsWith('근무기본 달력')) && tabRows.some((t) => t.startsWith('운동원 찍기')) && !catRows.some((t) => t.startsWith('근무')), `설정: 탭 달력 묶음에 종류가 보이고, 기본 달력은 카테고리 목록에 없음: ${tabRows.join('|')}`);
+ok(tabRows.some((t) => t.startsWith('근무기본 달력')) && tabRows.some((t) => t.startsWith('운동체크')) && !catRows.some((t) => t.startsWith('근무')), `설정: 탭 달력 묶음에 종류가 보이고, 기본 달력은 카테고리 목록에 없음: ${tabRows.join('|')}`);
 await clickText('.row', '근무');
 await wait(500);
 ok((await text('.sheet')).includes('달력 고치기'), '기본 달력을 누르면 달력 고치기(이름·색·알림)');

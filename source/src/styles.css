@@ -5237,8 +5237,8 @@ button.news-card:disabled {
   padding-bottom: calc(var(--tabbar) + var(--safe-b));
 }
 
-/* 원 찍는 달력·생리 달력: 날짜 아래 원(2026-12-23 사용자: 삼성 헬스 여성 건강 달력처럼, "다만 원이 날짜 아래쪽으로").
-   생리 달력의 분홍·파랑은 사용자가 고른 색이라 흑백 규칙의 예외다 */
+/* 체크 달력·생리 달력: 날짜 아래, 칸 한가운데 원(2026-12-23 사용자: 삼성 헬스 여성 건강 달력처럼, "다만 원이 날짜 아래쪽으로" → "원이 칸의 중간에 찍히는 게 낫지 않을까?").
+   칸이 낮아 한가운데가 숫자와 겹치면 숫자 바로 아래로 내린다. 생리 달력의 분홍·파랑은 사용자가 고른 색이라 흑백 규칙의 예외다 */
 :root {
   --p-rec: #f0628f;
   --p-pred: #f8bfd0;
@@ -5256,17 +5256,19 @@ button.news-card:disabled {
   }
 }
 .tab-dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: max(35px, calc(50% - 7px));
   display: flex;
   justify-content: center;
   gap: 3px;
-  margin-top: 5px;
-  min-height: 11px;
 }
 .pdot {
   flex: none;
   display: inline-block;
-  width: 11px;
-  height: 11px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--c, var(--label));
 }
@@ -5289,11 +5291,11 @@ button.news-card:disabled {
   background: var(--p-none);
 }
 .screen.calendar.wide .tab-dots {
-  margin: 8px 0 0 8px;
+  top: max(38px, calc(50% - 8px));
 }
 .screen.calendar.wide .pdot {
-  width: 13px;
-  height: 13px;
+  width: 16px;
+  height: 16px;
 }
 .tp-legend {
   display: flex;

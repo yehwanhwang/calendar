@@ -83,7 +83,7 @@ import kotlin.math.abs
 // 탭 달력(직접 만드는 달력)의 탭 줄·달력 목록·아래 칸·만들기 화면, 그리고 날짜 스티커 창.
 // 달력 칸과 막대는 CalendarScreen 의 MonthGrid 가 일정과 같은 방식으로 그린다. 웹 components/TabCalendar.tsx 와 같은 문구.
 
-/** 날짜 아래 원의 색: 생리 달력은 삼성 헬스처럼 분홍(생리)·옅은 분홍(예정)·파랑(가임기)·진한 파랑(배란일)·옅은 회색(빈 날), 원 찍는 달력은 달력 색(상대 것은 회색) */
+/** 날짜 아래 원의 색: 생리 달력은 삼성 헬스처럼 분홍(생리)·옅은 분홍(예정)·파랑(가임기)·진한 파랑(배란일)·옅은 회색(빈 날), 체크 달력은 달력 색(상대 것은 회색) */
 fun dotColor(kind: String, color: String, dark: Boolean): Color = when (kind) {
     "rec" -> Color(if (dark) 0xFFF26B96 else 0xFFF0628F)
     "pred" -> Color(if (dark) 0xFF7C3A50 else 0xFFF8BFD0)
@@ -262,7 +262,7 @@ private fun PanelChip(text: String, on: Boolean = false, danger: Boolean = false
 }
 
 /**
- * 원 찍는 달력의 아래 칸.
+ * 체크 달력의 아래 칸.
  * 날짜를 두 번 누르면 찍히고, 고른 날은 여기 칩으로도 넣고 뺀다(각자 쓰는 달력을 둘이 쓰면 상대 것도).
  * 찍을 것을 여러 개 둔 예전 달력에만 고르는 칩(붓) 줄이 있다.
  */
@@ -294,7 +294,7 @@ fun MarkPanel(tab: CalTab, date: String, month: YearMonth, today: String, s: Sna
                 }
             }
         }
-        Text("날짜를 두 번 누르면 원이 찍혀요. 다시 두 번 누르면 지워져요.", style = T.small, color = p.muted)
+        Text("날짜를 두 번 누르면 체크돼요. 다시 두 번 누르면 지워져요.", style = T.small, color = p.muted)
     }
 }
 
@@ -446,7 +446,7 @@ private fun TemplateRow(lead: @Composable () -> Unit, name: String, note: String
 
 /**
  * 새 달력: 틀 세 가지에서 고른다(2026-12-23 사용자: "템플릿에 기본 달력이랑 생리 주기, 원 하나 찍는 달력으로").
- * 기본 달력은 카테고리 화면(이름·색·누구 일정·상대 알림)으로, 원 찍는 달력은 이름 화면으로 가고, 생리 주기는 정할 것이 없어 바로 만든다.
+ * 기본 달력은 카테고리 화면(이름·색·누구 일정·상대 알림)으로, 체크 달력은 이름 화면으로 가고, 생리 주기는 정할 것이 없어 바로 만든다.
  */
 @Composable
 private fun TemplatePicker(screen: Screen.CalTabEdit, s: Snapshot) {
@@ -458,7 +458,7 @@ private fun TemplatePicker(screen: Screen.CalTabEdit, s: Snapshot) {
             Nav.replace(Screen.CategoryEdit(tab = true, open = screen.open))
         }
         Divider()
-        TemplateRow({ Box(Modifier.size(12.dp).clip(CircleShape).background(categoryColor("green", p.dark))) }, "원 찍는 달력", "날짜를 두 번 눌러 원 하나를 찍어요. 출근·운동·약처럼") {
+        TemplateRow({ Box(Modifier.size(12.dp).clip(CircleShape).background(categoryColor("green", p.dark))) }, "체크 달력", "날짜를 두 번 눌러 체크해요. 출근·운동·약처럼") {
             Nav.replace(Screen.CalTabEdit(open = screen.open, kind = "mark"))
         }
         Divider()
@@ -478,7 +478,7 @@ private fun TemplatePicker(screen: Screen.CalTabEdit, s: Snapshot) {
 
 /**
  * 탭 달력 만들기·고치기·지우기. 새 달력은 틀부터 고른다(TemplatePicker).
- * 원 찍는 달력에서 정하는 것: 이름 · 누구 기록 · 쉬는 날 찾기에 쓰기(찍을 것은 예전에 만든 달력에만 남아 있다). 색은 저절로 정한다.
+ * 체크 달력에서 정하는 것: 이름 · 누구 기록 · 쉬는 날 찾기에 쓰기(찍을 것은 예전에 만든 달력에만 남아 있다). 색은 저절로 정한다.
  * 혼자 쓰면 '누구 기록'과 '쉬는 날 찾기'는 보이지 않는다. 기본 달력은 카테고리 화면(CategoryEditScreen)에서 고친다.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -525,7 +525,7 @@ fun CalTabEditScreen(screen: Screen.CalTabEdit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (original == null) focus.requestFocus() }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        TopBar({ Nav.pop() }, title = if (original == null) "원 찍는 달력" else "달력 고치기") {
+        TopBar({ Nav.pop() }, title = if (original == null) "체크 달력" else "달력 고치기") {
             if (original != null) Text("지우기", style = T.label, color = p.red, modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { confirmDelete = true }.padding(10.dp))
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -1,5 +1,5 @@
 // 탭 달력(직접 만드는 달력)의 탭 줄·달력 목록·아래 칸·만들기 창, 그리고 날짜 스티커 창.
-// 달력 종류는 셋: 기본 달력(일정 달력과 똑같이 쓴다 = tab 표시가 붙은 카테고리) · 원 찍는 달력 · 생리 주기. 달력 칸은 CalendarView 가 그린다.
+// 달력 종류는 셋: 기본 달력(일정 달력과 똑같이 쓴다 = tab 표시가 붙은 카테고리) · 체크 달력 · 생리 주기. 달력 칸은 CalendarView 가 그린다.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ITEM_MAX, ITEM_NAME_MAX, PERIOD_TAB, TAB_MAX, TAB_NAME_MAX, allTabDays, cleanTab, dayGap, isTogether, itemKey, newItemId, shownTabs, tabRecord, tabSlots, tabSummary } from '../lib/calTabs';
 import { addDays, daysInMonth, diffDays, formatDay, newId, parts, todayKST } from '../lib/dates';
@@ -117,7 +117,7 @@ const md = (d: string) => `${parts(d).m}월 ${parts(d).d}일`;
 const range = (a: string, b: string) => (a === b ? md(a) : a.slice(0, 7) === b.slice(0, 7) ? `${md(a)}~${parts(b).d}일` : `${md(a)}~${md(b)}`);
 
 /**
- * 원 찍는 달력의 아래 칸. 날짜는 한 번 누르면 고르기만 하고 두 번 누르면 원이 찍힌다(다시 두 번 누르면 지워진다).
+ * 체크 달력의 아래 칸. 날짜는 한 번 누르면 고르기만 하고 두 번 누르면 원이 찍힌다(다시 두 번 누르면 지워진다).
  * 고른 날은 여기 칩으로도 넣고 뺀다. 각자 쓰는 달력을 둘이 쓰면 사람마다 칩이 있어 상대 것도 넣고 뺀다.
  * (찍을 것을 여러 개 둔 예전 달력은 고르는 칩 줄이 하나 더 보인다.)
  */
@@ -168,7 +168,7 @@ export function MarkPanel({ tab, date, ym, brush, onBrush, onEdit }: { tab: CalT
           );
         })}
       </div>
-      <p className="tp-hint">날짜를 두 번 누르면 원이 찍혀요. 다시 두 번 누르면 지워져요.</p>
+      <p className="tp-hint">날짜를 두 번 누르면 체크돼요. 다시 두 번 누르면 지워져요.</p>
     </section>
   );
 }
@@ -308,18 +308,18 @@ interface DraftItem {
 
 /**
  * 새 달력의 틀(템플릿) 셋(2026-12-23 사용자: "템플릿에 기본 달력이랑 생리 주기, 원 하나 찍는 달력으로").
- * 기본 달력 = 일정 달력과 똑같이 쓰는 달력, 원 찍는 달력 = 날짜를 두 번 눌러 원 하나, 생리 주기 = 하나뿐이라 이미 있으면 빠진다.
+ * 기본 달력 = 일정 달력과 똑같이 쓰는 달력, 체크 달력 = 날짜를 두 번 눌러 원 하나, 생리 주기 = 하나뿐이라 이미 있으면 빠진다.
  */
 const TEMPLATES = [
   { key: 'events', name: '기본 달력', note: '일정 달력과 똑같이 써요. 제목·시간·반복·메모까지', color: 'blue' },
-  { key: 'mark', name: '원 찍는 달력', note: '날짜를 두 번 눌러 원 하나를 찍어요. 출근·운동·약처럼', color: 'green' },
+  { key: 'mark', name: '체크 달력', note: '날짜를 두 번 눌러 체크해요. 출근·운동·약처럼', color: 'green' },
   { key: 'period', name: '생리 주기', note: '생리·예정일·가임기·배란일을 원으로 보여 줘요', color: 'pink' },
 ] as const;
 type TemplateKey = (typeof TEMPLATES)[number]['key'];
 
 /**
  * 달력 만들기·고치기·지우기. 새 달력(tab = null)은 틀을 먼저 고른다.
- * 기본 달력은 카테고리 창(CategoryEditorSheet)을 그대로 쓰고(이름·색·누구 일정·상대 알림), 원 찍는 달력은 이름 · 누구 기록 · 쉬는 날 찾기에 쓰기.
+ * 기본 달력은 카테고리 창(CategoryEditorSheet)을 그대로 쓰고(이름·색·누구 일정·상대 알림), 체크 달력은 이름 · 누구 기록 · 쉬는 날 찾기에 쓰기.
  */
 export function CalTabSheet({ tab, onClose, onSaved }: { tab: CalTab | null; onClose: () => void; onSaved?: (id: string) => void }) {
   const { calTabs, categories, alone, me, saveCalTab } = useStore();
@@ -361,7 +361,7 @@ export function CalTabSheet({ tab, onClose, onSaved }: { tab: CalTab | null; onC
   );
 }
 
-/** 원 찍는 달력(과 생리 달력의 이름·지우기) 만들기·고치기. 색은 저절로 정한다. 혼자 쓰면 '누구 기록'과 '쉬는 날 찾기'는 보이지 않는다 */
+/** 체크 달력(과 생리 달력의 이름·지우기) 만들기·고치기. 색은 저절로 정한다. 혼자 쓰면 '누구 기록'과 '쉬는 날 찾기'는 보이지 않는다 */
 function CalTabForm({ tab, onClose, onSaved }: { tab: CalTab | null; onClose: () => void; onSaved?: (id: string) => void }) {
   const { calTabs, members, alone, saveCalTab, deleteCalTab, confirm } = useStore();
   const [name, setName] = useState(tab?.name ?? '');
@@ -392,7 +392,7 @@ function CalTabForm({ tab, onClose, onSaved }: { tab: CalTab | null; onClose: ()
   const setItem = (i: number, over: Partial<DraftItem>) => setItems(items.map((x, j) => (j === i ? { ...x, ...over } : x)));
   return (
     <Sheet
-      title={tab ? '달력 고치기' : '원 찍는 달력'}
+      title={tab ? '달력 고치기' : '체크 달력'}
       onClose={onClose}
       left={<TintButton onClick={onClose}>취소</TintButton>}
       right={
@@ -488,7 +488,7 @@ function CalTabForm({ tab, onClose, onSaved }: { tab: CalTab | null; onClose: ()
 export function CalTabsGroup() {
   const { calTabs } = useStore();
   const [editing, setEditing] = useState<CalTab | null | undefined>(undefined);
-  const about = (t: CalTab) => [t.kind === 'period' ? '생리 주기' : t.kind === 'events' ? '기본 달력' : '원 찍기', t.kind === 'mark' && t.who === 'together' ? '함께' : '', t.hidden ? '숨김' : ''].filter(Boolean).join(' · ');
+  const about = (t: CalTab) => [t.kind === 'period' ? '생리 주기' : t.kind === 'events' ? '기본 달력' : '체크', t.kind === 'mark' && t.who === 'together' ? '함께' : '', t.hidden ? '숨김' : ''].filter(Boolean).join(' · ');
   return (
     <>
       <p className="group-label">탭 달력</p>
@@ -509,7 +509,7 @@ export function CalTabsGroup() {
           </button>
         )}
       </div>
-      <p className="group-foot">되풀이되는 일을 일정과 따로 모아 보는 달력을 직접 만들어요. 일정 달력과 똑같이 쓰는 기본 달력, 원 하나를 찍는 달력, 생리 주기 가운데 골라요. 달력 위에 탭으로 보여요.</p>
+      <p className="group-foot">되풀이되는 일을 일정과 따로 모아 보는 달력을 직접 만들어요. 일정 달력과 똑같이 쓰는 기본 달력, 날짜만 체크하는 체크 달력, 생리 주기 가운데 골라요. 달력 위에 탭으로 보여요.</p>
       {editing !== undefined && <CalTabSheet tab={editing} onClose={() => setEditing(undefined)} />}
     </>
   );

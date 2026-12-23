@@ -71,7 +71,7 @@ export function CalendarView({
     setOpenState(v);
   };
   // 탭 달력(직접 만든 달력들). 기본 달력(evTab)은 일정 달력과 같은 화면에 그 달력의 일정만 보이고,
-  // 원 찍는 달력·생리 달력(calTab)은 같은 달력 칸의 날짜 아래에 원을 그리고 아래 칸이 바뀐다(오른쪽에 일정을 열어 두었으면 일정 달력).
+  // 체크 달력·생리 달력(calTab)은 같은 달력 칸의 날짜 아래에 원을 그리고 아래 칸이 바뀐다(오른쪽에 일정을 열어 두었으면 일정 달력).
   const curTab = calTabs.find((t) => t.id === cursor.tab);
   const evTab = curTab?.kind === 'events' ? curTab : undefined;
   const calTab = panel || evTab ? undefined : curTab;
@@ -143,7 +143,7 @@ export function CalendarView({
   const todoLists = useMemo(() => (todoId ? visible.filter((e) => e.categoryId === todoId) : []), [visible, todoId]);
 
   const eventOccs = useMemo(() => expandAll(calEvents, first, last), [calEvents, first, last]);
-  // 원 찍는 달력·생리 달력은 막대 없이 날짜 아래 원만 그린다
+  // 체크 달력·생리 달력은 막대 없이 날짜 아래 원만 그린다
   const dots = useMemo(() => (calTab ? tabDots(calTab, members, me?.userId ?? null, today) : null), [calTab, members, me, today]);
   const occs: Occurrence[] = calTab ? NO_OCCS : eventOccs;
   // 일정 달력의 고른 날 한 줄에 말로 알릴 것: 탭 달력에 넣은 것(숨긴 달력은 빼고)과 스티커
@@ -189,7 +189,7 @@ export function CalendarView({
     return list.sort((a, b) => a.dday - b.dday || Number(!!a.period) - Number(!!b.period)).slice(0, 5);
   }, [shown, today, periodDays]);
 
-  // 원 찍는 달력: 한 번 누르면 고르기만 하고, 같은 날을 빠르게 두 번 누르면 찍는다(2026-12-23 사용자 "찍는 액션은 더블 탭으로". 다른 날로 옮기려다 찍히지 않게)
+  // 체크 달력: 한 번 누르면 고르기만 하고, 같은 날을 빠르게 두 번 누르면 찍는다(2026-12-23 사용자 "찍는 액션은 더블 탭으로". 다른 날로 옮기려다 찍히지 않게)
   const lastTap = useRef({ date: '', at: 0 });
   const select = (date: string) => {
     if (calTab) {

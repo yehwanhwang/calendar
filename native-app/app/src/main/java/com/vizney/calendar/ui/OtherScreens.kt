@@ -398,7 +398,7 @@ fun SettingsScreen() {
             SectionLabel("탭 달력", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
             for (t in s.calTabs) {
                 val about = listOfNotNull(
-                    when (t.kind) { "period" -> "생리 주기"; "events" -> "기본 달력"; else -> "원 찍기" },
+                    when (t.kind) { "period" -> "생리 주기"; "events" -> "기본 달력"; else -> "체크" },
                     "함께".takeIf { t.kind == "mark" && t.who == "together" }, "숨김".takeIf { t.hidden },
                 ).joinToString(" · ")
                 SettingRow(

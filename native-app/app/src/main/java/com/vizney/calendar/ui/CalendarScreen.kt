@@ -130,8 +130,10 @@ private val BAR_H = 15.dp
 private val BAR_PITCH = 17.dp
 /** 칸 맨 아래 스티커 줄 높이(스티커가 있는 주는 막대를 이만큼 덜 그린다) */
 private val STICKER_H = 24.dp
-/** 원 찍는 달력·생리 달력에서 날짜 아래 원의 크기 */
-private val DOT = 10.dp
+/** 체크 달력·생리 달력에서 칸 한가운데 원의 크기 */
+private val DOT = 13.dp
+/** 칸이 낮아 한가운데가 숫자와 겹칠 때 원을 내려 두는 자리(숫자 원 바로 아래) */
+private val DOT_MIN_TOP = 32.dp
 /** 같은 날을 이 시간 안에 다시 누르면 두 번 누른 것으로 본다(원 찍기) */
 private const val DOUBLE_TAP_MS = 350L
 
@@ -165,7 +167,7 @@ fun CalendarScreen() {
     val curTab = calTabs.firstOrNull { it.id == Nav.calTab }
     // 기본 달력: 일정 달력과 똑같은 화면에 그 달력(카테고리)의 일정만
     val evTab = curTab?.takeIf { it.kind == "events" }
-    // 원 찍는 달력·생리 달력: 일정 대신 날짜 아래 원
+    // 체크 달력·생리 달력: 일정 대신 날짜 아래 원
     val calTab = curTab?.takeIf { it.kind != "events" }
     val tabCats = remember(s.categories) { s.categories.values.filter { it.tab && !it.isTodo }.map { it.id }.toSet() }
     // 일정 달력에는 기본 달력의 일정이 보이지 않는다
@@ -210,7 +212,7 @@ fun CalendarScreen() {
         }
         if (calTab != null) {
             Nav.selected = date
-            // 원 찍는 달력: 한 번 누르면 고르기만 하고, 같은 날을 빠르게 두 번 누르면 찍는다(2026-12-23 사용자 "찍는 액션은 더블 탭으로". 다른 날로 옮기려다 찍히지 않게).
+            // 체크 달력: 한 번 누르면 고르기만 하고, 같은 날을 빠르게 두 번 누르면 찍는다(2026-12-23 사용자 "찍는 액션은 더블 탭으로". 다른 날로 옮기려다 찍히지 않게).
             // 내 것(함께 쓰는 달력이면 둘의 것)이 찍혀 있으면 지우고 없으면 찍는다. 찍을 것을 여러 개 둔 예전 달력은 고른 것으로 바꾼다. 상대 것은 아래 칩에서 넣고 뺀다
             if (calTab.kind != "period") {
                 val now = android.os.SystemClock.uptimeMillis()
@@ -335,7 +337,7 @@ fun CalendarScreen() {
 private fun MonthGrid(
     month: YearMonth,
     calEvents: List<CalEvent>,
-    /** 원 찍는 달력·생리 달력을 보고 있으면 날짜마다 그 아래에 그릴 원(일정 막대는 그리지 않는다). 일정 달력·기본 달력이면 null */
+    /** 체크 달력·생리 달력을 보고 있으면 날짜마다 그 아래에 그릴 원(일정 막대는 그리지 않는다). 일정 달력·기본 달력이면 null */
     dots: Map<String, List<CalTabs.Dot>>?,
     /** 생리 달력: 아무것도 없는 날에도 옅은 원을 둔다(삼성 헬스처럼) */
     periodTab: Boolean,
@@ -434,9 +436,9 @@ private fun MonthGrid(
                                         },
                                     )
                                 }
-                                // 원 찍는 달력·생리 달력: 날짜 아래 원(2026-12-23 사용자 "원이 날짜 아래쪽으로")
+                                // 체크 달력·생리 달력: 날짜 아래, 칸 한가운데 원(2026-12-23 사용자 "원이 날짜 아래쪽으로" → "원이 칸의 중간에 찍히는 게 낫지 않을까?")
                                 if (dots != null && (dayDots.isNotEmpty() || periodTab)) Row(
-                                    Modifier.align(Alignment.TopCenter).padding(top = 33.dp).alpha(if (inMonth) 1f else 0.4f),
+                                    Modifier.align(Alignment.TopCenter).padding(top = maxOf(DOT_MIN_TOP, (rowH - DOT) / 2)).alpha(if (inMonth) 1f else 0.4f),
                                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
                                     if (dayDots.isEmpty()) Box(Modifier.size(DOT).clip(CircleShape).background(dotColor("none", "", p.dark)))
