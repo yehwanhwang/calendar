@@ -394,16 +394,18 @@ fun SettingsScreen() {
             }
             SettingRow(Ic.plus, "카테고리 추가") { Nav.push(Screen.CategoryEdit()) }
             Divider()
-            // 탭 달력: 출근·생리처럼 되풀이되는 날을 일정과 따로 모아 본다(달력 위 탭)
+            // 탭 달력: 되풀이되는 날을 일정과 따로 모아 보려고 직접 만드는 달력(달력 위 탭). 순서·숨기기는 달력 위 목록 단추에서
             SectionLabel("탭 달력", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
             for (t in s.calTabs) {
+                val about = if (t.kind == "period") "생리 주기"
+                else listOfNotNull(t.items.joinToString("·") { it.name }.ifEmpty { null }, "함께".takeIf { t.who == "together" }, "숨김".takeIf { t.hidden }).joinToString(" · ").ifEmpty { null }
                 SettingRow(
-                    null, t.name,
+                    null, t.name, about,
                     lead = { Box(Modifier.size(20.dp).clip(CircleShape).background(categoryColor(t.color, p.dark))) },
                     trailing = { Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(18.dp)) },
                 ) { Nav.push(Screen.CalTabEdit(t.id)) }
             }
-            if (s.calTabs.size < CalTabs.MAX) SettingRow(Ic.plus, "달력 추가", if (s.calTabs.isEmpty()) "출근·수업·생리처럼 되풀이되는 날을 일정과 따로 모아 봐요" else null) { Nav.push(Screen.CalTabEdit()) }
+            if (s.calTabs.size < CalTabs.MAX) SettingRow(Ic.plus, "새 달력", if (s.calTabs.isEmpty()) "근무·운동·당번·생리처럼 되풀이되는 날을 일정과 따로 모아 봐요" else null) { Nav.push(Screen.CalTabEdit()) }
             Divider()
             // 둘 다 쉬는 날은 두 사람이 있어야 뜻이 있다
             if (!alone) SettingRow(Ic.heart, "둘 다 쉬는 날", "일정을 보고 둘 다 쉬는 날을 찾아 함께 할 일을 제안해요") { Nav.push(Screen.FreeTime) }

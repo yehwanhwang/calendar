@@ -7,7 +7,7 @@ import { localRepo } from './lib/localRepo';
 import { sheetRepo } from './lib/sheetRepo';
 import { loadHolidaysForYears } from './lib/holidays';
 import { newId, todayKST } from './lib/dates';
-import { calTabsOf, deleteTab, editSticker, editTabDays, saveTab } from './lib/calTabs';
+import { calTabsOf, cleanTab, deleteTab, editSticker, editTabDays, orderTabs, saveTab, type TabDraft } from './lib/calTabs';
 
 export const repo: Repo = isDemo ? localRepo : sheetRepo;
 
@@ -46,10 +46,12 @@ interface StoreValue {
   catOf(e: CalEvent | null | undefined): Category;
   hidden: Set<string>;
   toggleHidden(categoryId: string): Promise<void>;
-  /** 탭 달력(출근·생리…) 목록과 고치기. 화면을 먼저 바꾸고 뒤에서 저장한다 */
+  /** 직접 만든 탭 달력 목록과 고치기. 화면을 먼저 바꾸고 뒤에서 저장한다 */
   calTabs: CalTab[];
-  setCalDays(p: { id: string; partner?: boolean; add?: string[]; remove?: string[] }): void;
-  saveCalTab(tab: CalTab): void;
+  /** item = 찍을 것 id(없으면 첫 번째 것에 넣고, 빼기는 무엇이 찍혀 있든) */
+  setCalDays(p: { id: string; item?: string | null; partner?: boolean; add?: string[]; remove?: string[] }): void;
+  saveCalTab(tab: TabDraft): void;
+  orderCalTabs(ids: string[]): void;
   deleteCalTab(id: string): void;
   /** 날짜 스티커 붙이고 떼기(누가 붙였든 뗄 수 있다) */
   setSticker(p: { date: string; emoji: string; on: boolean }): void;
@@ -257,13 +259,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [repo, showToast],
   );
   const setCalDays = useCallback(
-    (p: { id: string; partner?: boolean; add?: string[]; remove?: string[] }) => {
+    (p: { id: string; item?: string | null; partner?: boolean; add?: string[]; remove?: string[] }) => {
       const who = p.partner ? partner : me;
       if (who) editMembers('setCalDays', p, editTabDays(members, who.userId, p, todayKST()));
     },
     [members, me, partner, editMembers],
   );
-  const saveCalTab = useCallback((tab: CalTab) => me && editMembers('saveCalTab', { tab }, saveTab(members, me.userId, tab, new Date().toISOString())), [members, me, editMembers]);
+  const saveCalTab = useCallback(
+    (tab: TabDraft) => {
+      // 서버와 같은 함수로 다듬어(색 정하기 등) 먼저 보인 모양과 저장된 모양이 같다
+      const clean = cleanTab(calTabsOf(members), tab);
+      if (me && clean) editMembers('saveCalTab', { tab }, saveTab(members, me.userId, clean, new Date().toISOString()));
+    },
+    [members, me, editMembers],
+  );
+  const orderCalTabs = useCallback((ids: string[]) => me && editMembers('orderCalTabs', { ids }, orderTabs(members, me.userId, ids, new Date().toISOString())), [members, me, editMembers]);
   const deleteCalTab = useCallback((id: string) => me && editMembers('deleteCalTab', { id }, deleteTab(members, me.userId, id, new Date().toISOString())), [members, me, editMembers]);
   const setSticker = useCallback((p: { date: string; emoji: string; on: boolean }) => me && editMembers('setSticker', p, editSticker(members, me.userId, p)), [members, me, editMembers]);
 
@@ -390,6 +400,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     calTabs,
     setCalDays,
     saveCalTab,
+    orderCalTabs,
     deleteCalTab,
     setSticker,
     setNotify,

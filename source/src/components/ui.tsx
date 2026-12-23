@@ -16,6 +16,7 @@ const paths = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  list: <path d="M5 7h14M5 12h14M5 17h14" />,
   calendar: (
     <>
       <rect x="3.5" y="5" width="17" height="15.5" rx="3" />

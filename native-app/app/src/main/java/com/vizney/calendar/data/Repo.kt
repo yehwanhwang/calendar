@@ -108,7 +108,7 @@ data class Snapshot(
     val canWriteTodo: Boolean get() = me != null
     /** 상대 할 일도 볼지: 서버 설정(prefs.hidden)에 표시 문자열로 둔다(서버를 바꾸지 않으려고) */
     val showPartnerTodos: Boolean get() = PARTNER_TODOS in hidden
-    /** 달력 위 탭으로 따로 보는 달력(출근·생리…) */
+    /** 달력 위 탭으로 따로 보는 달력(직접 만든 것들, 순서대로) */
     val calTabs: List<CalTab> by lazy { CalTabs.of(members.values) }
     /** 내 달력에 보일 할 일 목록: 기본은 내 것만 */
     val visibleTodoLists: List<CalEvent> get() {
@@ -738,12 +738,12 @@ object Repo {
 
     private fun days(list: List<String>) = JsonArray(list.map { JsonPrimitive(it) })
 
-    /** 탭 달력에 날짜 넣고 빼기. partner 면 상대 것에 */
-    fun setCalDays(id: String, add: List<String> = emptyList(), remove: List<String> = emptyList(), partner: Boolean = false) {
-        val p = buildJsonObject { put("id", id); put("partner", partner); put("add", days(add)); put("remove", days(remove)) }
+    /** 탭 달력에 날짜 넣고 빼기. item = 찍을 것 id(없으면 첫 번째 것에 넣고, 빼기는 무엇이 찍혀 있든). partner 면 상대 것에 */
+    fun setCalDays(id: String, add: List<String> = emptyList(), remove: List<String> = emptyList(), partner: Boolean = false, item: String? = null) {
+        val p = buildJsonObject { put("id", id); if (item != null) put("item", item); put("partner", partner); put("add", days(add)); put("remove", days(remove)) }
         editMembers("setCalDays", p) { members, uid ->
             val who = if (partner) members.firstOrNull { it.userId != uid }?.userId else uid
-            if (who == null) emptyList() else CalTabs.editDays(members, who, id, add, remove, Dates.today())
+            if (who == null) emptyList() else CalTabs.editDays(members, who, id, item, add, remove, Dates.today())
         }
     }
 
@@ -751,8 +751,12 @@ object Repo {
     fun setSticker(date: String, emoji: String, on: Boolean) =
         editMembers("setSticker", buildJsonObject { put("date", date); put("emoji", emoji); put("on", on) }) { members, uid -> CalTabs.editSticker(members, uid, date, emoji, on) }
 
+    /** 달력 만들기·고치기. tab 은 CalTabs.clean 을 거친 것(서버도 같은 규칙으로 다듬는다) */
     fun saveCalTab(tab: CalTab) =
         editMembers("saveCalTab", buildJsonObject { put("tab", enc(CalTab.serializer(), tab)) }) { members, uid -> CalTabs.save(members, uid, tab, Dates.nowIso()) }
+
+    fun orderCalTabs(ids: List<String>) =
+        editMembers("orderCalTabs", buildJsonObject { put("ids", days(ids)) }) { members, uid -> CalTabs.order(members, uid, ids, Dates.nowIso()) }
 
     fun deleteCalTab(id: String) =
         editMembers("deleteCalTab", buildJsonObject { put("id", id) }) { members, uid -> CalTabs.delete(members, uid, id, Dates.nowIso()) }

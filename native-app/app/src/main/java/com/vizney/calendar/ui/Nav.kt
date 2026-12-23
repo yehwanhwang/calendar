@@ -24,7 +24,8 @@ sealed interface Screen {
     data object Search : Screen
     data class CategoryEdit(val id: String? = null) : Screen
     /** 탭 달력 만들기(id 없음)·이름 바꾸기·지우기 */
-    data class CalTabEdit(val id: String? = null) : Screen
+    /** open = 저장하면 그 달력을 바로 연다(달력 화면의 목록에서 새로 만들 때) */
+    data class CalTabEdit(val id: String? = null, val open: Boolean = false) : Screen
     /** 둘 다 쉬는 날 목록·물어보기, 내 쉬는 날 설정 */
     data object FreeTime : Screen
     data object OffPattern : Screen

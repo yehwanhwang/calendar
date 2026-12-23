@@ -73,6 +73,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -96,6 +97,7 @@ import com.vizney.calendar.data.Repo
 import com.vizney.calendar.data.Snapshot
 import com.vizney.calendar.domain.Anniversaries
 import com.vizney.calendar.domain.CalEvent
+import com.vizney.calendar.domain.CalTab
 import com.vizney.calendar.domain.ChecklistItem
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.Holidays
@@ -170,8 +172,15 @@ fun CalendarScreen() {
         bandItems(list.sortedWith(compareBy({ it.dday }, { it.period })))
     }
     // 일정 달력 칸에는 스티커만 보인다. 출근·생리는 탭에서 보고, 여기서는 고른 날 한 줄에 말로만 알린다
-    val marks = remember(s, alone, periodDays, today) { MarkInput(s, alone, Period.view(listOf(periodDays), today)) }
+    val marks = remember(s, periodDays, today) { MarkInput(s, Period.view(listOf(periodDays), today)) }
     var stickerDate by remember { mutableStateOf<String?>(null) }
+    var showCalList by remember { mutableStateOf(false) }
+    // 찍을 것이 여럿인 달력에서 지금 고른 것(달력마다 기억, 없으면 첫 번째)
+    val brush = remember { mutableStateMapOf<String, String>() }
+    fun brushOf(t: CalTab): String? {
+        val ids = CalTabs.slots(t).map { it.item?.id }
+        return brush[t.id].takeIf { it in ids } ?: ids.first()
+    }
 
     val copying = Nav.copyFrom?.let { s.events[it] }
     LaunchedEffect(Nav.copyFrom, copying) { if (Nav.copyFrom != null && copying == null) Nav.endCopy() } // 그새 지워진 일정
@@ -185,10 +194,13 @@ fun CalendarScreen() {
         }
         if (calTab != null) {
             Nav.selected = date
-            // 날짜를 모으는 달력: 누르면 내 것이 들어가고 다시 누르면 빠진다. 상대 것만 있는 날은 고르기만(아래 칩에서 넣고 뺀다)
+            // 날짜를 찍는 달력: 누르면 고른 것(찍을 것이 없으면 달력 이름)이 찍히고, 같은 것을 다시 누르면 빠진다. 다른 것이 찍힌 날은 바뀐다.
+            // 각자 쓰는 달력에서 상대 것만 있는 날은 고르기만(아래 칩에서 넣고 뺀다)
             if (calTab.kind != "period") {
-                if (date in CalTabs.days(s.me, calTab.id)) Repo.setCalDays(calTab.id, remove = listOf(date))
-                else if (date !in CalTabs.days(s.partner, calTab.id)) Repo.setCalDays(calTab.id, add = listOf(date))
+                val cur = CalTabs.record(calTab, s.members.values, s.userId)[date]
+                val want = brushOf(calTab)
+                if (cur != null && cur.item?.id == want) Repo.setCalDays(calTab.id, remove = listOf(date))
+                else if (cur != null || alone || CalTabs.isTogether(calTab) || date !in CalTabs.record(calTab, s.members.values, s.partner?.userId)) Repo.setCalDays(calTab.id, item = want, add = listOf(date))
             }
             if (YearMonth.from(LocalDate.parse(date)) != month) scope.launch { pager.animateScrollToPage(pageOf(date)) }
             return
@@ -251,7 +263,7 @@ fun CalendarScreen() {
                 if (calTab == null && (!(alone && s.oneCategory) || s.hidden.any { !it.startsWith("~") })) IconBtn(Ic.layers, "카테고리 보기") { showFilter = true }
                 SettingsBtn()
             }
-            if (calTabs.isNotEmpty()) CalTabBar(calTabs, calTab?.id ?: "") { Nav.calTab = it; Nav.sheetOpen = false }
+            if (calTabs.isNotEmpty()) CalTabBar(calTabs, calTab?.id ?: "", { Nav.calTab = it; Nav.sheetOpen = false }) { showCalList = true }
             if (calTab == null) AnniversaryBand(anniversaries) { a -> if (a.period) Nav.calTab = CalTabs.PERIOD else Nav.push(Screen.Anniversaries) }
         }
         // 요일
@@ -270,7 +282,7 @@ fun CalendarScreen() {
                 }
                 if (copying != null) CopyBar(copying) else
                 if (calTab?.kind == "period") PeriodPanel(periodDays, Nav.selected, today) { d -> Nav.selected = d; Nav.jumpTo = d } else
-                if (calTab != null) MarkPanel(calTab, Nav.selected, month, s, alone) else
+                if (calTab != null) MarkPanel(calTab, Nav.selected, month, today, s, alone, brushOf(calTab), { brush[calTab.id] = it }) { Nav.push(Screen.CalTabEdit(calTab.id)) } else
                 DaySheet(
                     Nav.selected, today, calEvents, todoLists, preps[Nav.selected].orEmpty(), s, marks,
                     if (typing) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(sheetH),
@@ -285,6 +297,13 @@ fun CalendarScreen() {
         }
     }
     stickerDate?.let { StickerSheet(it, s) { stickerDate = null } }
+    // 달력 목록: 고르기 · 새 달력 · 순서와 숨기기
+    if (showCalList) CalListSheet(
+        s, calTab?.id ?: "", month, today,
+        onPick = { showCalList = false; Nav.calTab = it; Nav.sheetOpen = false },
+        onEdit = { id -> showCalList = false; Nav.push(Screen.CalTabEdit(id, open = id == null)) },
+        onClose = { showCalList = false },
+    )
 }
 
 
@@ -901,18 +920,15 @@ private fun CategoryFilter(s: Snapshot) {
 }
 
 /** 일정 달력에 보일 날짜 스티커(내 것·상대 것)와, 고른 날 한 줄에 적을 탭 달력 한 마디 */
-private class MarkInput(private val s: Snapshot, private val alone: Boolean, private val period: Period.View) {
+private class MarkInput(private val s: Snapshot, private val period: Period.View) {
     private val mine = s.me?.prefs?.marks?.days.orEmpty()
     private val theirs = s.partner?.prefs?.marks?.days.orEmpty()
-    private val people = listOfNotNull(s.me, s.partner)
-    /** 달력마다 사람별로 넣은 날(칸마다 다시 찾지 않게) */
-    private val days = s.calTabs.filter { it.kind != "period" }.map { t -> t to people.map { it to CalTabs.days(it, t.id).toSet() } }
+    /** 달력마다 날짜 → 한 마디(칸마다 다시 찾지 않게 한 번에). 숨긴 달력은 뺀다 */
+    private val labels = s.calTabs.filter { it.kind != "period" && !it.hidden }.map { CalTabs.dayLabels(it, s.members.values, s.userId) }
 
-    /** '지우·하늘 출근'(혼자면 '출근'), '생리 2일째'. 뒤 값은 생리인지(빨간 글씨) */
-    fun tabLabels(date: String): List<Pair<String, Boolean>> = days.mapNotNull { (t, list) ->
-        val who = list.filter { date in it.second }.map { it.first.name.trim().ifEmpty { "상대방" } }
-        if (who.isEmpty()) null else (if (alone) t.name else "${who.joinToString("·")} ${t.name}") to false
-    } + listOfNotNull(period.label(date)?.let { it to true })
+    /** '지우·하늘 운동', '근무 야간', '생리 2일째'. 뒤 값은 생리인지(빨간 글씨) */
+    fun tabLabels(date: String): List<Pair<String, Boolean>> =
+        labels.mapNotNull { m -> m[date]?.let { it to false } } + listOfNotNull(period.label(date)?.let { it to true })
 
     /** 그날 칸에 보일 스티커(내 것 먼저, 겹치는 것은 한 번만, 셋까지) */
     fun stickers(date: String): List<String> = (mine[date].orEmpty() + theirs[date].orEmpty()).distinct().take(Marks.STICKER_MAX)

@@ -134,10 +134,12 @@ export function applyMarks(prev, p, today) {
   return { name, work, dates, days, ...(period.length ? { period } : {}), ...(base.cals ? { cals: base.cals } : {}) };
 }
 
-/** 쉬는 날 계산에 쓸 패턴: offPattern 에 '밑줄 친 날(일하는 날)'을 얹는다 */
-export function withMarks(pattern, marks) {
-  if (!marks?.work || !marks.dates?.length) return pattern ?? null;
-  const workDates = marks.dates;
+/**
+ * 쉬는 날 계산에 쓸 패턴: offPattern 에 '바쁜 날'을 얹는다.
+ * @param workDates '쉬는 날 찾기에 쓰기'를 켠 탭 달력에 그 사람이 넣은 날(src/lib/calTabs.ts 의 busyDays)
+ */
+export function withMarks(pattern, workDates) {
+  if (!workDates?.length) return pattern ?? null;
   const workMonths = [...new Set(workDates.map((d) => d.slice(0, 7)))];
   if (!pattern) return { weekdays: [], cycle: null, holidays: true, extraOff: [], extraWork: [], workDates, workMonths, markedOnly: true, source: 'marks' };
   // 일정에서 짐작한 '출근 없는 날 쉼' 패턴이면 밑줄 친 날을 합친다

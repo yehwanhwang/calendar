@@ -5072,49 +5072,158 @@ button.news-card:disabled {
   flex: 1;
 }
 
-/* ---- 탭 달력(2026-12-23): 일정 · 출근 · 생리 … 칸막이 하나로 이어진 탭, 고른 것만 밝게 떠 보인다 ---- */
+/* ---- 탭 달력(2026-12-23): 일정 · (직접 만든 달력들). 칸을 나누지 않고 글자 너비만큼 왼쪽부터, 고른 것만 굵게 + 밑줄.
+   달력이 하나든 열이든 같은 모양이고, 넘치면 옆으로 민다. 오른쪽 끝 목록 단추는 늘 그 자리 ---- */
 .cal-tabs {
   flex: none;
   display: flex;
-  margin: 0 16px 8px;
-  padding: 3px;
-  border-radius: 11px;
-  background: var(--fill);
+  align-items: stretch;
+  height: 38px;
+  margin-bottom: 6px;
+  padding-left: 20px;
+  box-shadow: inset 0 -0.5px 0 var(--sep);
+}
+.cal-tabs-scroll {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 22px;
+  padding-right: 24px;
   overflow-x: auto;
   scrollbar-width: none;
+  /* 고른 탭으로 밀 때 흐려지는 자리 앞에 서게 */
+  scroll-padding: 0 28px 0 0;
+  /* 넘치는 쪽은 흐려지게 */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
 }
-.cal-tabs::-webkit-scrollbar {
+.cal-tabs-scroll::-webkit-scrollbar {
   display: none;
 }
-.cal-tabs button {
-  flex: 1 0 auto;
-  min-width: 64px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 8px;
-  font-size: 14px;
+.cal-tabs-scroll button {
+  position: relative;
+  flex: none;
+  height: 38px;
+  font-size: 15px;
   font-weight: 500;
   color: var(--label2);
   white-space: nowrap;
 }
-.cal-tabs button.on {
-  background: var(--bg);
+.cal-tabs-scroll button.on {
   color: var(--label);
   font-weight: 700;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
 }
-@media (prefers-color-scheme: dark) {
-  .cal-tabs button.on {
-    background: #48484a;
-  }
+.cal-tabs-scroll button.on::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.5px;
+  border-radius: 2px 2px 0 0;
+  background: var(--label);
+}
+.cal-tabs-list {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  color: var(--label);
+  box-shadow: inset 0.5px 0 0 var(--sep);
 }
 .screen.calendar.wide .cal-tabs {
   flex: 0 1 auto;
-  margin: 0 0 0 12px;
+  min-width: 120px;
+  height: 36px;
+  margin: 0 0 0 16px;
+  padding-left: 0;
+  box-shadow: none;
 }
-.screen.calendar.wide .cal-tabs button {
+.screen.calendar.wide .cal-tabs-scroll {
+  gap: 18px;
+}
+.screen.calendar.wide .cal-tabs-scroll button {
+  height: 36px;
+  font-size: 14.5px;
+}
+.screen.calendar.wide .cal-tabs-list {
+  width: 40px;
+  box-shadow: none;
+}
+
+/* 달력 목록 시트 */
+.cal-list .row .v {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cal-list .row .k {
+  flex: 0 0 auto;
+  margin-right: auto;
+  white-space: nowrap;
+}
+.cal-list .row.dim .k {
+  color: var(--label2);
+}
+.cal-list .dot.none {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--label3);
+}
+.cal-list-manage {
+  gap: 4px;
+}
+.cal-list-manage .mv {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--fill);
+}
+.cal-list-manage .mv:disabled {
+  opacity: 0.3;
+}
+.cal-list-manage .name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 8px;
+  min-height: 32px;
+  font-weight: 500;
+}
+.cal-list-manage .name svg {
+  color: var(--label3);
+}
+
+/* 달력 만들기·고치기: 찍을 것 줄 */
+.cal-item input {
+  flex: 1;
+  min-width: 0;
+}
+.cal-item .rest {
+  flex: none;
   height: 28px;
-  min-width: 60px;
+  padding: 0 10px;
+  border-radius: 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--label2);
+  box-shadow: inset 0 0 0 1px var(--sep);
+}
+.cal-item .rest.on {
+  background: var(--tint-fill);
+  color: var(--tint-ink);
+  box-shadow: none;
+}
+.cal-item .del {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: -6px;
+  color: var(--label2);
 }
 
 /* 예정(짐작)은 바탕 없이 점선 테두리 */
@@ -5148,7 +5257,22 @@ button.news-card:disabled {
   white-space: nowrap;
 }
 .tp-sub {
+  flex: 1;
+  min-width: 0;
   font-size: 14px;
+  color: var(--label2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tp-edit {
+  flex: none;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -6px -8px -6px 0;
   color: var(--label2);
 }
 .tp-acts {
@@ -5230,6 +5354,17 @@ button.news-card:disabled {
 }
 .wide-panel .tab-panel h2 {
   font-size: 21px;
+}
+.wide-panel .tab-panel header {
+  flex-wrap: wrap;
+}
+.wide-panel .tab-panel h2 {
+  flex: 1;
+}
+.wide-panel .tp-sub {
+  order: 3;
+  flex: 0 0 100%;
+  white-space: normal;
 }
 .wide-panel .period-log {
   padding: 0;

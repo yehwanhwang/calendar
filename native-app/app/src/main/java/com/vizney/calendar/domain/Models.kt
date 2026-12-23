@@ -159,16 +159,33 @@ data class BotProfile(val name: String, val avatar: Avatar?) {
     }
 }
 
-/** 일정과 따로 보는 탭 달력 하나. id 는 'work'(출근, 쉬는 날 계산에 쓴다) | 'period'(생리) | 직접 만든 달력 id, kind 는 'mark' | 'period' */
+/** 탭 달력에서 날짜에 찍는 것 하나(주간·야간·비번 …). id "0" 은 달력의 원래 자리를 쓴다. rest = 쉬는 날 찾기에서 쉬는 날로 볼 것 */
 @Serializable
-data class CalTab(val id: String, val name: String, val kind: String, val color: String)
+data class CalTabItem(val id: String, val name: String, val color: String, val rest: Boolean = false)
+
+/**
+ * 일정과 따로 보는 탭 달력 하나. 미리 들어 있는 것은 없고 모두 직접 만든다(규칙은 domain/CalTabs.kt).
+ * id 는 직접 만든 달력 id | 'period'(생리) | 'work'(예전 출근 밑줄을 잇는 달력), kind 는 'mark'(날짜 찍기) | 'period'(생리 주기).
+ * items = 찍을 것(없으면 달력 이름 한 가지), who = 'together' 면 한 기록을 같이(없으면 각자), busy = 쉬는 날 찾기에 쓰기, hidden = 탭 줄에서 숨기기.
+ */
+@Serializable
+data class CalTab(
+    val id: String,
+    val name: String,
+    val kind: String,
+    val color: String,
+    val items: List<CalTabItem> = emptyList(),
+    val who: String? = null,
+    val busy: Boolean = false,
+    val hidden: Boolean = false,
+)
 
 @Serializable
 data class SavedTabs(val at: String = "", val list: List<CalTab> = emptyList())
 
 /**
  * 탭 달력에 넣은 날(규칙은 domain/CalTabs.kt).
- * dates = 출근 달력(쉬는 날 찾기에 '일하는 날'로 씀), period = 생리 달력, cals = 직접 만든 달력(달력 id → 날짜),
+ * cals = 직접 만든 달력(달력 id 또는 '달력 id.찍을 것 id' → 날짜), period = 생리 달력, dates = 예전 출근 밑줄(id 'work' 달력으로 이어 보인다),
  * days = 일정 달력의 날짜 스티커(이모지, 하루 STICKER_MAX 개까지).
  */
 @Serializable

@@ -338,7 +338,7 @@ describe('알림 탭의 AI 대화', () => {
 });
 
 describe('탭 달력에 날짜 맡기기', () => {
-  const mark = (over) => ({ calendar: '', action: 'add', dates: [], partner: false, ...over });
+  const mark = (over) => ({ calendar: '', item: '', action: 'add', dates: [], partner: false, ...over });
   const marksOf = async (s, t) => Object.fromEntries((await s.call('sync', t)).data.changes.members.map((m) => [m.role, m.prefs.marks ?? {}]));
 
   it('출근일을 넣고 빼고 되돌린다. 생리 날짜는 AI 에 보내지 않는다', async () => {
@@ -366,6 +366,25 @@ describe('탭 달력에 날짜 맡기기', () => {
     m = await marksOf(s, a);
     expect(m.a.dates).toEqual(['2026-12-14']);
     expect(m.b.dates).toEqual(['2026-12-18']);
+  });
+
+  it('찍을 것이 여럿인 달력: 말한 것으로 넣고(다른 것이 찍힌 날은 바뀜) 되돌리면 원래대로', async () => {
+    const s = setup();
+    const { a } = await couple(s);
+    await s.call('setAiConsent', a, { on: true });
+    const tab = { id: 'tab-000002', name: '근무', kind: 'mark', items: [{ id: '0', name: '주간' }, { id: '1', name: '야간' }] };
+    await s.call('saveCalTab', a, { tab });
+    await s.call('setCalDays', a, { id: tab.id, add: ['2026-12-28', '2026-12-29'] });
+    s.queue.push(
+      answer({ reply: '야간으로 넣었어요.', marks: [mark({ calendar: '근무', item: '야간', dates: ['2026-12-29', '2026-12-30'] }), mark({ calendar: '근무', dates: ['2026-12-31'] })] }),
+    );
+    const r = await s.call('askAi', a, { id: 'msg_000001', text: '29일, 30일은 야간이야' });
+    expect(s.ai.at(-1).messages[0].content[0].text).toContain('- 근무 [찍을 것: 주간, 야간]: 말하는 사람 주간 2026-12-28, 2026-12-29');
+    // 무엇을 찍을지 모르는 줄은 넣지 않는다
+    expect(r.data.reply.added.items).toEqual([{ kind: 'mark', eventId: '', title: '근무 야간', date: '2026-12-29', calId: tab.id, action: 'add', dates: ['2026-12-29', '2026-12-30'] }]);
+    expect((await marksOf(s, a)).a.cals).toEqual({ 'tab-000002': ['2026-12-28'], 'tab-000002.1': ['2026-12-29', '2026-12-30'] });
+    await s.call('undoAiAdd', a, { id: r.data.reply.id });
+    expect((await marksOf(s, a)).a.cals).toEqual({ 'tab-000002': ['2026-12-28', '2026-12-29'] });
   });
 
   it('생리는 시작한 날만 말해도 평균만큼 채우고, 끝난 날을 말하면 거기까지', async () => {
