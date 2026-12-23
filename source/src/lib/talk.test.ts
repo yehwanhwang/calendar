@@ -55,6 +55,10 @@ describe('알림 탭 대화 줄기', () => {
   it('AI 가 넣은 일정·할 일 한 줄 (앱 AiAdded.label 과 같다)', () => {
     expect(addedLabel({ kind: 'todo', eventId: 'e1', title: '수영 재등록', date: '2027-03-21' })).toBe('할 일 · 3월 21일 (일) 수영 재등록');
     expect(addedLabel({ kind: 'event', eventId: 'e2', title: '치과', date: '2026-12-23', startTime: '14:00' })).toBe('일정 · 12월 23일 (수) 14:00 치과');
+    const mark = { kind: 'mark' as const, eventId: '', calId: 'work', title: '출근', date: '2027-01-04' };
+    expect(addedLabel({ ...mark, action: 'add', dates: ['2027-01-04', '2027-01-06', '2027-01-11'] })).toBe('출근 · 1월 4·6·11일');
+    expect(addedLabel({ ...mark, action: 'remove', dates: ['2027-01-04'] })).toBe('출근에서 뺌 · 1월 4일');
+    expect(addedLabel({ ...mark, title: '생리', action: 'add', dates: ['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-20'] })).toBe('생리 · 12월 30일~1월 1일, 1월 20일');
   });
 
   it('AI 가 정리한 상대 소식은 그 알림들 자리에 하나로, 정리한 알림은 접어 두고 같은 종류는 묶는다', () => {

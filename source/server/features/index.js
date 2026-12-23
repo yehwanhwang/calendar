@@ -4,9 +4,10 @@
 import ai from './ai.js';
 import aiChat from './ai-chat.js';
 import anniversary from './anniversary.js';
+import calTabs from './cal-tabs.js';
 import eventDraft from './event-draft.js';
 import freetime from './freetime.js';
 import prep from './prep.js';
 import trash from './trash.js';
 
-export const FEATURES = [ai, aiChat, eventDraft, freetime, anniversary, prep, trash];
+export const FEATURES = [ai, aiChat, calTabs, eventDraft, freetime, anniversary, prep, trash];

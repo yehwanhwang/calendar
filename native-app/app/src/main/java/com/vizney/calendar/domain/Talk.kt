@@ -31,15 +31,20 @@ data class AiNews(val id: String, val body: String, val ids: List<String>, val t
 
 /** AI 가 대화에서 넣은 일정·할 일 하나(서버 askAi 의 reply.added.items) */
 data class AiAdded(
-    /** "event" | "todo" */
+    /** "event" | "todo" | "mark" */
     val kind: String,
     val eventId: String,
     val title: String,
     val date: String,
     val startTime: String? = null,
+    /** mark(탭 달력에 넣고 뺀 날)일 때: 어느 달력에(제목은 달력 이름), "add" | "remove", 날짜들 */
+    val calId: String? = null,
+    val action: String? = null,
+    val dates: List<String> = emptyList(),
 ) {
     /** '할 일 · 3월 21일 (일) 수영 재등록', '일정 · 12월 23일 (수) 14:00 치과' (웹 talk.ts 의 addedLabel) */
-    val label: String get() = "${if (kind == "todo") "할 일" else "일정"} · ${Dates.formatDay(date)}${startTime?.let { " $it" } ?: ""} $title"
+    val label: String get() = if (kind == "mark") "$title${if (action == "remove") "에서 뺌" else ""} · ${CalTabs.daysText(dates.ifEmpty { listOf(date) })}"
+    else "${if (kind == "todo") "할 일" else "일정"} · ${Dates.formatDay(date)}${startTime?.let { " $it" } ?: ""} $title"
 }
 
 /** 알림 탭 줄기 한 칸 */

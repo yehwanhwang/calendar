@@ -428,20 +428,18 @@ describe('달력에서 찍은 날(프리랜서 출근일)', () => {
   });
 
   it('withMarks: 패턴 없이 찍기만 하면 찍은 달의 안 찍은 날이 쉬는 날, 다른 달은 모름', () => {
-    const p = withMarks(null, { name: '출근', work: true, dates: ['2026-12-15', '2026-12-17'] });
+    const p = withMarks(null, ['2026-12-15', '2026-12-17']);
     expect(isOffDay(p, '2026-12-15')).toBe(false);
     expect(isOffDay(p, '2026-12-16')).toBe(true);
     expect(isOffDay(p, '2027-01-05')).toBe(null);
-    // 일하는 날이 아닌 표시(학원 등)는 계산에 안 쓴다
-    expect(withMarks(null, { name: '학원', work: false, dates: ['2026-12-15'] })).toBe(null);
-    // 스티커만 붙인 날은 계산에 안 쓴다
-    expect(withMarks(null, { work: true, dates: [], days: { '2026-12-16': ['🏃'] } })).toBe(null);
+    // 바쁜 날로 넣은 것이 없으면 그대로
+    expect(withMarks(null, [])).toBe(null);
     // 요일 패턴이 있으면 찍은 날만 일하는 날로 덮는다(월요일 휴무인데 월요일 출근)
-    expect(isOffDay(withMarks(MON, { work: true, dates: ['2026-12-14'] }), '2026-12-14')).toBe(false);
-    expect(isOffDay(withMarks(MON, { work: true, dates: ['2026-12-14'] }), '2026-12-21')).toBe(true);
+    expect(isOffDay(withMarks(MON, ['2026-12-14']), '2026-12-14')).toBe(false);
+    expect(isOffDay(withMarks(MON, ['2026-12-14']), '2026-12-21')).toBe(true);
     // 일정에서 짐작한 '출근 없는 날 쉼'에는 찍은 날을 합친다
     const guessed = { weekdays: [], cycle: null, holidays: true, extraOff: [], extraWork: [], workDates: ['2026-12-15'], workMonths: ['2026-12'], markedOnly: true, source: 'events' };
-    const merged = withMarks(guessed, { work: true, dates: ['2026-12-18', '2027-01-04'] });
+    const merged = withMarks(guessed, ['2026-12-18', '2027-01-04']);
     expect(merged).toMatchObject({ markedOnly: true, source: 'events', workDates: ['2026-12-15', '2026-12-18', '2027-01-04'], workMonths: ['2026-12', '2027-01'] });
     expect(isOffDay(merged, '2027-01-05')).toBe(true);
   });

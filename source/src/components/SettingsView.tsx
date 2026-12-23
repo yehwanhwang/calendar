@@ -9,6 +9,7 @@ import { APK_URL, appInfo, isNativeApp } from '../lib/native';
 import { isAndroid } from '../lib/device';
 import { Avatar, BackButton, Dot, Icon, Nav, Segmented, Sheet, Switch, TintButton } from './ui';
 import { NOTIFY_ITEMS, NOTIFY_ITEMS_SOLO, wantsNotify } from '../lib/notify';
+import { CalTabsGroup } from './TabCalendar';
 import { AI_CONSENT_TEXT, AI_GUIDE_MAX, type AiStatus } from '../lib/ai';
 import { AiKeySheet, aiKeyLabel } from './AiKeySheet';
 import { BOT_NAME_MAX, botProfile } from '../lib/bot';
@@ -178,6 +179,8 @@ export function SettingsView() {
           </button>
         </div>
         <p className="group-foot">{alone ? '달력에서 잠깐 가리기는 달력 위 ‘카테고리’에서 해요.' : '알림을 끈 카테고리는 상대방에게 폰 알림이 가지 않고 비서 탭에도 남지 않아요. 달력에서 가리기는 달력 위 ‘카테고리’에서 각자 해요.'}</p>
+
+        <CalTabsGroup />
 
         <p className="group-label">폰 알림</p>
         <div className="group">

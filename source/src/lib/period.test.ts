@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { periodBand, periodLabel, periodRuns, periodStats, periodView, predictPeriods, togglePeriod } from './period';
+import { clearPeriod, endPeriod, extendable, periodBand, periodDay, periodDayText, periodHistory, periodLabel, periodRuns, periodSegs, periodStats, periodSummary, periodView, predictPeriods, startPeriod } from './period';
 
 const span = (from: string, n: number) => Array.from({ length: n }, (_, i) => {
   const d = new Date(`${from}T00:00:00Z`);
@@ -58,21 +58,64 @@ describe('생리 기록(period)', () => {
     expect(periodBand([[]], '2026-12-21')).toBeNull();
   });
 
-  it('표시하기에서 누르기: 시작일은 평균 기간만큼, 이어 붙이기, 끊기, 통째로 빼기', () => {
-    // 처음: 5일 채움
-    let d = togglePeriod([], '2026-12-03');
+  it('시작·끝·이어 붙이기·지우기', () => {
+    let d = startPeriod([], '2026-12-03');
     expect(d).toEqual(span('2026-12-03', 5));
-    // 가운데(5일)를 누르면 거기서 끝
-    d = togglePeriod(d, '2026-12-05');
+    // 끝난 날: 기록 안이면 뒤를 빼고, 뒤면 그날까지 늘린다
+    d = endPeriod(d, '2026-12-05');
     expect(d).toEqual(span('2026-12-03', 3));
-    // 마지막 날을 누르면 그날만 빠짐
-    expect(togglePeriod(d, '2026-12-05')).toEqual(span('2026-12-03', 2));
-    // 다음 날을 누르면 이어 붙임
-    expect(togglePeriod(d, '2026-12-06')).toEqual(span('2026-12-03', 4));
-    // 시작일을 누르면 통째로 빠짐
-    expect(togglePeriod(d, '2026-12-03')).toEqual([]);
+    expect(endPeriod(d, '2026-12-08')).toEqual(span('2026-12-03', 6));
+    // 시작한 지 2주가 넘은 날까지는 늘리지 않는다
+    expect(extendable(d, '2026-12-17')).toBeNull();
+    expect(endPeriod(d, '2026-12-17')).toEqual(d);
     // 새 시작일은 지난 평균(3일)만큼, 다른 기록에 닿으면 거기까지
-    expect(togglePeriod(d, '2026-12-30')).toEqual([...span('2026-12-03', 3), ...span('2026-12-30', 3)]);
-    expect(togglePeriod(d, '2026-11-30')).toEqual(['2026-11-30', '2026-12-01', '2026-12-02', ...span('2026-12-03', 3)]);
+    expect(startPeriod(d, '2026-12-30')).toEqual([...span('2026-12-03', 3), ...span('2026-12-30', 3)]);
+    expect(startPeriod(d, '2026-12-01')).toEqual(span('2026-12-01', 5));
+    expect(clearPeriod([...d, ...span('2026-12-30', 3)], '2026-12-04')).toEqual(span('2026-12-30', 3));
+    expect(clearPeriod(d, '2026-12-20')).toEqual(d);
+  });
+
+  it('막대: 생리 · 가임기 · 배란일(다음 시작 14일 전) · 생리 예정', () => {
+    const segs = periodSegs(span('2026-12-03', 5), '2026-12-21', 2);
+    expect(segs).toEqual([
+      { kind: 'rec', start: '2026-12-03', end: '2026-12-07' },
+      { kind: 'fertile', start: '2026-12-12', end: '2026-12-16' },
+      { kind: 'ovul', start: '2026-12-17', end: '2026-12-17' },
+      { kind: 'fertile', start: '2026-12-18', end: '2026-12-18' },
+      { kind: 'pred', start: '2026-12-31', end: '2027-01-04' },
+      { kind: 'fertile', start: '2027-01-09', end: '2027-01-13' },
+      { kind: 'ovul', start: '2027-01-14', end: '2027-01-14' },
+      { kind: 'fertile', start: '2027-01-15', end: '2027-01-15' },
+      { kind: 'pred', start: '2027-01-28', end: '2027-02-01' },
+    ]);
+    // 짧은 주기(18일)는 가임기가 생리와 겹친 만큼 빠지고, 빠뜨린 달(90일 간격) 사이에는 짐작하지 않는다
+    const short = periodSegs([...span('2026-11-10', 3), ...span('2026-11-28', 3)], '2026-11-28', 0);
+    expect(short.filter((s) => s.kind !== 'rec')).toEqual([
+      { kind: 'fertile', start: '2026-11-13', end: '2026-11-13' },
+      { kind: 'ovul', start: '2026-11-14', end: '2026-11-14' },
+      { kind: 'fertile', start: '2026-11-15', end: '2026-11-15' },
+    ]);
+    expect(periodSegs([...span('2026-08-01', 5), ...span('2026-10-30', 5)], '2026-10-30', 0).every((s) => s.kind === 'rec')).toBe(true);
+    expect(periodSegs([], '2026-12-21')).toEqual([]);
+  });
+
+  it('고른 날 한 마디와 오늘 기준 요약, 지난 기록', () => {
+    const dates = [...span('2026-11-05', 5), ...span('2026-12-03', 5)];
+    const say = (d: string) => periodDayText(periodDay(dates, d, '2026-12-21'));
+    expect(say('2026-12-04')).toBe('생리 2일째');
+    expect(say('2026-12-10')).toBe('주기 8일째');
+    expect(say('2026-12-17')).toBe('배란 예정일 · 주기 15일째');
+    expect(say('2026-12-31')).toBe('생리 예정');
+    expect(say('2026-11-01')).toBe('');
+    expect(periodSummary(dates, '2026-12-14')).toEqual({ length: 5, cycle: 28, next: '2026-12-31', late: 0, ovulation: '2026-12-17', fertile: { start: '2026-12-12', end: '2026-12-18' } });
+    expect(periodSummary(dates, '2026-12-21')).toMatchObject({ next: '2026-12-31', ovulation: '2027-01-14', fertile: { start: '2027-01-09', end: '2027-01-15' } });
+    // 늦어지는 중: 지난 예정일과 며칠 지났는지
+    expect(periodSummary(dates, '2027-01-08')).toMatchObject({ next: '2026-12-31', late: 8 });
+    expect(periodSummary(dates, '2027-01-25')).toMatchObject({ late: 0 });
+    expect(periodSummary([], '2026-12-21')).toBeNull();
+    expect(periodHistory(dates)).toEqual([
+      { start: '2026-12-03', end: '2026-12-07', days: 5, cycle: null },
+      { start: '2026-11-05', end: '2026-11-09', days: 5, cycle: 28 },
+    ]);
   });
 });

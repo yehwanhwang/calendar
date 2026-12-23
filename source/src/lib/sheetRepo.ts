@@ -559,6 +559,11 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     void send(id ? [`members:${id}`] : [], 'savePrefs', { prefs });
   },
 
+  async editMembers(fn, p, changed) {
+    for (const m of changed) put('members', m as unknown as Row);
+    void send(changed.map((m) => `members:${m.userId}`), fn, p);
+  },
+
   async listCategories() {
     return values((await ensureCache()).categories).sort((a, b) => a.sort - b.sort);
   },

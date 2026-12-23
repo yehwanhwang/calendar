@@ -10,11 +10,12 @@ const LOOK = 6;
 /** 이보다 짧거나 긴 간격은 빠뜨린 기록으로 보고 주기 평균에서 뺀다 */
 const GAP_MIN = 15;
 const GAP_MAX = 60;
-/**
- * 달력 숫자의 생리 원은 켤 때만 보인다(2026-12-21 사용자 '항상 원으로 보이면 지저분, 원할 때만').
- * 카테고리 보기에서 켜면 prefs.hidden 에 이 값을 둔다(사람마다, 기본 꺼짐). 띠의 D-day 는 늘 보인다
- */
-export const PERIOD_SHOW = '~period';
+/** 배란은 다음 시작일 14일 전, 가임기는 배란 5일 전부터 다음 날까지로 본다 */
+const OVULATION = 14;
+const FERTILE_BEFORE = 5;
+const FERTILE_AFTER = 1;
+/** 예정일이 지났는데 기록이 없을 때 '늦어지고 있다'고 보는 날 수. 더 지나면 기록을 빠뜨린 것으로 본다 */
+const LATE_MAX = 20;
 /** 달력 위 띠에는 예정일이 이만큼 남았을 때부터 보인다 */
 export const PERIOD_BAND_DAYS = 7;
 
@@ -112,23 +113,143 @@ export function periodBand(lists: (readonly string[] | undefined | null)[], toda
   return best;
 }
 
+/** 달력에 막대로 그릴 한 토막. rec 생리 · pred 생리 예정 · fertile 가임기 · ovul 배란일 */
+export interface PeriodSeg {
+  kind: 'rec' | 'pred' | 'fertile' | 'ovul';
+  start: string;
+  end: string;
+}
+export const PERIOD_SEG_LABEL: Record<PeriodSeg['kind'], string> = { rec: '생리', pred: '생리 예정', fertile: '가임기', ovul: '배란일' };
+
 /**
- * 표시하기에서 날짜를 눌렀을 때 바뀐 기록.
- * 빈 날: 전날이 기록한 날이면 그날만 이어 붙이고, 아니면 시작일로 보고 평균 기간만큼 채운다(다른 기록에 닿으면 거기까지).
- * 기록한 날: 시작일이면 그 기간을 통째로 빼고, 마지막 날이면 그날만 빼고, 가운데면 그날을 마지막 날로(뒤를 뺀다).
+ * 생리 달력에 그릴 막대들(날짜순, 서로 겹치지 않는다).
+ * 배란·가임기는 이어진 두 시작일 사이에서 다음 시작일을 거꾸로 세어 짐작한다. 간격이 이상한 기록(빠뜨린 달)은 건너뛰고,
+ * 가임기가 생리 기간과 겹치면 겹친 만큼 뺀다. 가임기는 배란일 앞뒤 두 토막으로 나온다.
  */
-export function togglePeriod(dates: readonly string[], date: string): string[] {
+export function periodSegs(dates: readonly string[] | undefined | null, today: string, count = 3): PeriodSeg[] {
+  const runs = periodRuns(dates);
+  // 마지막 예정 주기의 배란까지 그리지 않게 예정은 count 번만
+  const pred = predictPeriods(dates, today, count);
+  const all = [...runs.map((r) => ({ ...r, kind: 'rec' as const })), ...pred.map((r) => ({ ...r, kind: 'pred' as const }))];
+  const out: PeriodSeg[] = [];
+  all.forEach((r, i) => {
+    out.push({ kind: r.kind, start: r.start, end: r.end });
+    const next = all[i + 1];
+    if (!next) return;
+    const gap = diffDays(next.start, r.start);
+    if (next.kind === 'rec' && (gap < GAP_MIN || gap > GAP_MAX)) return;
+    const ovul = addDays(next.start, -OVULATION);
+    if (ovul <= r.end) return;
+    const from = addDays(ovul, -FERTILE_BEFORE);
+    const start = from > r.end ? from : addDays(r.end, 1);
+    if (start < ovul) out.push({ kind: 'fertile', start, end: addDays(ovul, -1) });
+    out.push({ kind: 'ovul', start: ovul, end: ovul });
+    out.push({ kind: 'fertile', start: addDays(ovul, 1), end: addDays(ovul, FERTILE_AFTER) });
+  });
+  return out;
+}
+
+export interface PeriodDay {
+  /** 생리 n일째(기록한 날만) */
+  nth: number;
+  /** 주기 n일째(그 주기 시작일이 1). 첫 기록 전이면 0 */
+  cycleDay: number;
+  kind: PeriodSeg['kind'] | null;
+}
+
+/** 고른 날이 주기의 어디쯤인지 */
+export function periodDay(dates: readonly string[] | undefined | null, date: string, today: string): PeriodDay {
+  const segs = periodSegs(dates, today);
+  const seg = segs.find((s) => s.start <= date && date <= s.end);
+  const starts = segs.filter((s) => s.kind === 'rec' || s.kind === 'pred').map((s) => s.start);
+  const last = starts.filter((d) => d <= date).pop();
+  return { nth: seg?.kind === 'rec' ? diffDays(date, seg.start) + 1 : 0, cycleDay: last ? diffDays(date, last) + 1 : 0, kind: seg?.kind ?? null };
+}
+
+/** 아래 칸 제목: '생리 2일째' / '배란 예정일' / '가임기' / '생리 예정' / '주기 9일째' */
+export function periodDayText(p: PeriodDay): string {
+  const main = p.nth ? `생리 ${p.nth}일째` : p.kind === 'ovul' ? '배란 예정일' : p.kind === 'fertile' ? '가임기' : p.kind === 'pred' ? '생리 예정' : '';
+  const cycle = p.cycleDay && !p.nth && p.kind !== 'pred' ? `주기 ${p.cycleDay}일째` : '';
+  return [main, cycle].filter(Boolean).join(' · ');
+}
+
+export interface PeriodSummary {
+  length: number;
+  cycle: number;
+  /** 다음 예정일. 늦어지는 중이면 지난 예정일 */
+  next: string;
+  /** 예정일이 지난 날 수(아니면 0) */
+  late: number;
+  ovulation: string | null;
+  /** 지금이거나 다가오는 가임기 */
+  fertile: PeriodRun | null;
+}
+
+/** 오늘 기준 한눈에: 다음 생리·배란·가임기와 평균. 기록이 없으면 null */
+export function periodSummary(dates: readonly string[] | undefined | null, today: string): PeriodSummary | null {
+  const runs = periodRuns(dates);
+  const last = runs[runs.length - 1];
+  if (!last) return null;
+  const { length, cycle } = periodStats(dates);
+  const due = addDays(last.start, cycle);
+  const over = diffDays(today, due);
+  const late = due > last.end && over > 0 && over <= LATE_MAX ? over : 0;
+  const segs = periodSegs(dates, today);
+  const ovulation = segs.find((s) => s.kind === 'ovul' && s.start >= today)?.start ?? null;
+  // 배란일 앞뒤로 나뉜 가임기를 한 기간으로 합친다
+  let fertile: PeriodRun | null = null;
+  for (const s of segs) {
+    if (s.kind !== 'fertile' && s.kind !== 'ovul') continue;
+    if (fertile && addDays(fertile.end, 1) === s.start) fertile.end = s.end;
+    else if (fertile && fertile.end >= today) break;
+    else fertile = { start: s.start, end: s.end };
+  }
+  if (fertile && fertile.end < today) fertile = null;
+  return { length, cycle, next: late ? due : predictPeriods(dates, today, 1)[0].start, late, ovulation, fertile };
+}
+
+export interface PeriodRecord extends PeriodRun {
+  days: number;
+  /** 다음 기록 시작까지 며칠(마지막 기록은 null) */
+  cycle: number | null;
+}
+
+/** 지난 기록(최근 것부터) */
+export function periodHistory(dates: readonly string[] | undefined | null): PeriodRecord[] {
+  const runs = periodRuns(dates);
+  return runs.map((r, i) => ({ ...r, days: diffDays(r.end, r.start) + 1, cycle: runs[i + 1] ? diffDays(runs[i + 1].start, r.start) : null })).reverse();
+}
+
+const runAt = (dates: readonly string[], date: string) => periodRuns(dates).find((r) => r.start <= date && date <= r.end);
+
+/** 이 날 시작: 평균 기간만큼 채운다(다른 기록에 닿으면 거기까지). 이미 기록한 날이면 그대로 */
+export function startPeriod(dates: readonly string[], date: string): string[] {
   const set = new Set(dates);
-  const run = periodRuns(dates).find((r) => r.start <= date && date <= r.end);
-  if (run) {
-    if (date === run.start) for (let d = run.start; d <= run.end; d = addDays(d, 1)) set.delete(d);
-    else if (date === run.end) set.delete(date);
-    else for (let d = addDays(date, 1); d <= run.end; d = addDays(d, 1)) set.delete(d);
-  } else if (set.has(addDays(date, -1))) {
-    set.add(date);
-  } else {
-    const { length } = periodStats(dates);
-    for (let i = 0, d = date; i < length && !set.has(d); i++, d = addDays(d, 1)) set.add(d);
+  const { length } = periodStats(dates);
+  for (let i = 0, d = date; i < length && !set.has(d); i++, d = addDays(d, 1)) set.add(d);
+  return [...set].sort();
+}
+
+/** 이 날 끝남: 기록 안이면 뒤를 빼고, 기록 뒤면(시작한 지 MAX 안) 그날까지 늘린다. 이을 기록이 없으면 그대로 */
+export function endPeriod(dates: readonly string[], date: string): string[] {
+  const run = runAt(dates, date);
+  const set = new Set(dates);
+  if (run) for (let d = addDays(date, 1); d <= run.end; d = addDays(d, 1)) set.delete(d);
+  else {
+    const before = extendable(dates, date);
+    if (before) for (let d = addDays(before.end, 1); d <= date; d = addDays(d, 1)) set.add(d);
   }
   return [...set].sort();
+}
+
+/** 이 날까지 늘릴 수 있는 바로 앞 기록(시작한 지 14일 안) */
+export function extendable(dates: readonly string[], date: string): PeriodRun | null {
+  const before = periodRuns(dates).filter((r) => r.end < date).pop();
+  return before && diffDays(date, before.start) < 14 ? before : null;
+}
+
+/** 이 날이 든 기록을 통째로 뺀다 */
+export function clearPeriod(dates: readonly string[], date: string): string[] {
+  const run = runAt(dates, date);
+  return run ? dates.filter((d) => d < run.start || d > run.end) : [...dates];
 }

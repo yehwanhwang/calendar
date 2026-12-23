@@ -6,11 +6,12 @@
 //
 // 화면이 부르는 함수
 //   setOffPattern({ pattern, region?, weekly? }) → member   짐작이 틀렸을 때 고치기(null 이면 다시 짐작), 동네, 주간 알림
-//   setMarks({ add?, remove?, set?, name?, work? }) → member   달력 표시: 밑줄 친 날(add·remove, work 면 쉬는 날 계산에 '일하는 날'로)과 날짜 스티커(set: {날짜: [이모지]}), 생리 기록(periodAdd·periodRemove)
+//   setMarks({ add?, remove?, set?, name?, work? }) → member   옛 앱의 달력 표시: 밑줄 친 날(add·remove. 지금은 탭 달력 'work' 로 보이고, 그 달력의 '쉬는 날 찾기에 쓰기'가 켜져 있으면 일하는 날로 본다)과 날짜 스티커(set: {날짜: [이모지]}), 생리 기록(periodAdd·periodRemove)
 //   freeDays({ from, to }) → { days, missing, patterns:{a,b}, profile }   둘 다 쉬는 날(최대 400일)
 //   askFreeTime({ q }) → { answer, picks:[{date, idea}], days, ai }     "이번 달 둘 다 쉬는 날 언제야?"
 // 서버만 부르는 함수(cron, 목 20시 KST)
 //   weeklyDateSuggest() → { sent }                         프로필을 새로 만들고, 다음 주 둘 다 쉬는 날이 있으면 둘에게 맞춘 제안과 함께 알림
+import { busyDays } from '../../src/lib/calTabs.ts';
 import {
   applyMarks,
   cleanOffPattern,
@@ -53,8 +54,9 @@ export default (ctx) => {
   function compute(from, to, profile = readProfile(ctx)) {
     const r = byRole();
     const eff = effectivePatterns({ members: r, events: events(), categories: categories(), today: today(), profile });
-    // 달력에서 찍은 날(일하는 날)을 그날 판정으로 얹는다
-    const pats = { a: withMarks(eff.a, r.a?.prefs?.marks), b: withMarks(eff.b, r.b?.prefs?.marks) };
+    // '쉬는 날 찾기에 쓰기'를 켠 탭 달력에 넣은 날(바쁜 날)을 그날 판정으로 얹는다
+    const people = [r.a, r.b].filter(Boolean);
+    const pats = { a: withMarks(eff.a, busyDays(people, r.a?.userId)), b: withMarks(eff.b, busyDays(people, r.b?.userId)) };
     const result = commonOffDays(pats, from, to, { events: events(), categories: categories(), holidays: holidaysBetween(from, to), names: { a: r.a?.name ?? null, b: r.b?.name ?? null } });
     return { r, result, pats };
   }

@@ -90,7 +90,8 @@ private fun chatOf(e: JsonElement?): AiChatMsg? {
     val added = (ad?.get("items") as? JsonArray).orEmpty().mapNotNull { x ->
         val i = x as? JsonObject ?: return@mapNotNull null
         fun f(k: String) = (i[k] as? JsonPrimitive)?.contentOrNull
-        AiAdded(kind = f("kind") ?: "event", eventId = f("eventId") ?: return@mapNotNull null, title = f("title") ?: "", date = f("date") ?: return@mapNotNull null, startTime = f("startTime"))
+        AiAdded(kind = f("kind") ?: "event", eventId = f("eventId") ?: return@mapNotNull null, title = f("title") ?: "", date = f("date") ?: return@mapNotNull null, startTime = f("startTime"),
+            calId = f("calId"), action = f("action"), dates = (i["dates"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull })
     }
     return AiChatMsg(
         userId = str("userId"),
@@ -477,8 +478,9 @@ private fun ChatLine(m: AiChatMsg, s: Snapshot, onRetry: () -> Unit, onUndo: () 
     }
 }
 
-/** AI 가 넣은 것 누르기: 일정은 일정 방, 할 일은 그 날 달력 */
+/** AI 가 넣은 것 누르기: 일정은 일정 방, 탭 달력에 넣은 날은 그 달력, 할 일은 그 날 달력 */
 private fun openAdded(a: AiAdded, s: Snapshot) {
     if (a.kind == "event" && s.events.containsKey(a.eventId)) Nav.push(Screen.Event(a.eventId, a.date))
+    else if (a.kind == "mark" && a.calId != null) Nav.openTab(a.calId, a.date)
     else Nav.goHome(a.date)
 }

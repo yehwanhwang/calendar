@@ -12,10 +12,14 @@
 // - 일정·할 일 넣기(2026-12-21 사용자: "일정과 할 일을 상황에 맞춰서 알아서 추가해줘"): 넣어 달라거나 그날 알려 달라는 말,
 //   말 속에 날짜가 정해진 새 약속·해야 할 일이 있으면 AI 가 일정(시간 있는 약속)인지 할 일(그날 처리할 일)인지 골라 바로 넣는다.
 //   화면 함수 saveEvent 를 그대로 불러 같은 규칙·알림을 탄다. 답 아래 '✓ 할 일 · 3월 21일 수영 재등록 · 되돌리기'.
+// - 탭 달력에 날짜 넣고 빼기(2026-12-23 사용자: "비서를 통해 날짜 입력을 맡길 수 있으니"): '1월 출근은 4, 6, 11일' 처럼 말하면
+//   그 달력에 넣는다(setCalDays). 생리 기록 날짜는 AI 에 보내지 않는다(이번에 말한 날짜만 AI 가 읽는다).
 import { addDays, parts, weekday, WEEKDAYS } from '../../src/lib/dates.ts';
 import { expandAll } from '../../src/lib/recurrence.ts';
 import { AI_GUIDE_MAX, aiEnvFor, aiGuideFor, aiJson, aiText, hasAiKey, requireAiConsent, saveAiRow } from '../ai.js';
 import { kstToday } from './prep.js';
+import { allTabDays, calTabsOf, isTogether, tabDays, tabRecord, tabSlots } from '../../src/lib/calTabs.ts';
+import { clearPeriod, endPeriod, startPeriod } from '../../src/lib/period.ts';
 import { notifyGroupOf, wantsNotify } from '../../src/lib/notify.ts';
 
 /** 대화 한 줄 최대 글자 수 */
@@ -32,6 +36,10 @@ const AHEAD = 14;
 const SEARCHES = 3;
 /** 한 번에 넣는 일정·할 일 수 */
 const MAX_ADDS = 5;
+/** 한 번에 고치는 탭 달력 수와 날짜 수 */
+const MAX_MARKS = 4;
+const MAX_MARK_DAYS = 62;
+const MARK_ACTIONS = ['add', 'remove', 'end'];
 const ADD_REPEATS = ['none', 'weekly', 'monthly', 'yearly'];
 /** 이만큼 쌓여야 AI 가 상대 소식을 정리한다(하나뿐이면 카드로 충분) */
 export const NEWS_MIN = 2;
@@ -85,7 +93,7 @@ const AI_KIND = { ai_brief: '아침 브리핑', ai_prep: '미리 챙겨 준 말'
 const CHAT_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['reply', 'needSearch', 'focus', 'saveGuide', 'newGuide', 'guideNote', 'adds'],
+  required: ['reply', 'needSearch', 'focus', 'saveGuide', 'newGuide', 'guideNote', 'adds', 'marks'],
   properties: {
     reply: { type: 'string' },
     needSearch: { type: 'boolean' },
@@ -112,6 +120,21 @@ const CHAT_SCHEMA = {
         },
       },
     },
+    marks: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['calendar', 'item', 'action', 'dates', 'partner'],
+        properties: {
+          calendar: { type: 'string' },
+          item: { type: 'string' },
+          action: { type: 'string', enum: MARK_ACTIONS },
+          dates: { type: 'array', items: { type: 'string' } },
+          partner: { type: 'boolean' },
+        },
+      },
+    },
   },
 };
 
@@ -125,6 +148,13 @@ const CHAT_SYSTEM = `너는 캘린더 앱의 AI 야. 앱의 비서 탭(예전 �
   - event 일 때만: startTime·endTime 은 HH:MM(말하지 않았으면 빈 글, 시작만 있으면 endTime 빈 글), endDate 는 여러 날일 때만 YYYY-MM-DD(아니면 빈 글), repeat 은 매주·매달·매년이라 했을 때만(아니면 'none'), category 는 [카테고리] 가운데 하나의 이름(모르면 빈 글), memo 는 장소·준비물처럼 말에 나온 덧붙일 것(없으면 빈 글). todo 면 이 칸들은 빈 글·'none'.
   - 받은 일정·할 일에 이미 있는 것은 다시 넣지 않는다.
   - 넣었다면 reply 에서 무엇을 언제 어디(일정/할 일)에 넣었는지 한 문장으로 말한다(예: '3월 21일 할 일에 수영 재등록을 넣어 뒀어요'). 직접 넣으라고 하지 않는다.
+- marks: [탭 달력]에 날짜를 넣거나 뺄 때(최대 ${MAX_MARKS}개). 탭 달력은 되풀이되는 날(근무·운동·당번·생리 등)을 일정과 따로 모아 두려고 이 사람이 직접 만든 달력이다. '1월 출근은 4, 6, 11일이야', '다음 주 월·화는 야간이야', '6일 수영 빼 줘', '오늘 생리 시작했어'처럼 [탭 달력]에 있는 달력에 맞는 말이면 adds 가 아니라 marks 로 바로 넣는다. 맞는 탭 달력이 없으면 비워 둔다(시간이 정해진 한 번의 일이면 adds 로).
+  - calendar: [탭 달력]에 적힌 이름 그대로. item: 그 달력에 '찍을 것'이 적혀 있으면 그 가운데 하나의 이름 그대로(예: '야간'), 없는 달력이면 빈 글. 찍을 것이 여럿인데 무엇인지 말하지 않았으면 넣지 말고 reply 에서 묻는다. 하루에는 하나만 찍힌다(다른 것을 넣으면 바뀐다).
+  - dates: YYYY-MM-DD 목록(최대 ${MAX_MARK_DAYS}개). '매주 화·목'처럼 말하면 말한 기간(없으면 이번 달 남은 날)의 날짜를 모두 풀어 적는다.
+  - action: 넣기 'add', 빼기 'remove'. 옮기기('6일 출근이 7일로 바뀌었어')는 빼기와 넣기 두 개로.
+  - 생리 달력: 시작했다고 하면 'add' 와 시작한 날 하나만(기간은 앱이 평균으로 채운다), 시작과 끝을 다 말하면 'add' 와 그 사이 날 전부, 끝났다고 하면 'end' 와 끝난 날 하나, 잘못 넣었다고 하면 'remove' 와 그 기간의 하루.
+  - partner: 말한 사람이 아니라 상대의 날이면 true. 생리 달력은 늘 false.
+  - 넣었다면 reply 에서 어느 달력에 언제를 넣었는지 한 문장으로 말한다. 생리 날짜·예정일을 물으면 너는 볼 수 없으니 그 달력 탭에서 볼 수 있다고 알려 준다.
 - 일정·할 일 고치기·지우기, 설정 바꾸기는 네가 할 수 없다. 어디서 하는지 한 문장으로 알려 준다.
 - saveGuide: 이 말이 앞으로도 계속 지켜 달라는 바람일 때만 true. 날짜가 정해진 한 번의 일('3월 21일에 재등록 알려 줘')은 지침이 아니라 adds 로 넣는다. 예) 브리핑·알림·답의 길이·말투·다룰 것·뺄 것('일정 나열 말고 챙길 것만', '내일 일정은 빼 줘', '더 짧게', '반말로'), 기억해 둘 사실('월요일은 늘 쉬어', '나는 등산을 좋아해'). 한 번 묻는 말·오늘만의 부탁·고맙다는 말·잡담은 false. 애매하면 false.
 - newGuide: saveGuide 일 때 [지금 지침]에 이번 바람을 합쳐 다시 쓴 지침 전체. 원래 줄은 되도록 그대로 두고, 겹치거나 부딪치는 줄만 새 바람으로 고친다. 짧은 줄로, ${AI_GUIDE_MAX}자 안. 아니면 빈 글.
@@ -194,9 +224,81 @@ export default (ctx) => {
       .map((c) => c.name);
     return [
       `[카테고리] ${catNames.join(', ') || '없음'} (기본: ${defaultCategory(me)?.name ?? '없음'})\n`,
+      `${tabsText(me, day)}\n`,
       `[일정: ${dayText(addDays(day, -3))} ~ ${dayText(addDays(day, AHEAD))}]\n${occs.length ? occs.slice(0, 60).map(line).join('\n') : '없음'}`,
       `\n[내 남은 할 일(일주일)]\n${todos.length ? todos.slice(0, 30).join('\n') : '없음'}`,
     ].join('\n');
+  }
+
+  /** 탭 달력 이름·찍을 것과 지난달 말~앞으로 두 달 날짜. 생리 달력은 이름만 보낸다 */
+  function tabsText(me, day) {
+    const people = members();
+    const near = (list) => list.filter((d) => d >= addDays(day, -31) && d <= addDays(day, 62));
+    const lines = calTabsOf(people).map((t) => {
+      if (t.kind === 'period') return `- ${t.name} (생리 달력, 날짜는 보내지 않음)`;
+      const slots = tabSlots(t);
+      const together = isTogether(t);
+      // 함께 쓰는 기록은 누가 넣었든 하나로, 각자 쓰는 기록은 사람마다
+      const rows = (together ? [['함께 쓰는 기록', people]] : people.map((m) => [m.userId === me.userId ? '말하는 사람' : '상대', [m]])).flatMap(([who, ms]) =>
+        slots
+          .map((s) => [s, near([...new Set(ms.flatMap((m) => tabDays(m.prefs, s.key)))].sort())])
+          .filter(([, list]) => list.length)
+          .map(([s, list]) => `${who}${s.item ? ` ${s.item.name}` : ''} ${list.join(', ')}`),
+      );
+      const items = slots[0].item ? ` [찍을 것: ${slots.map((s) => s.item.name).join(', ')}]` : '';
+      return `- ${t.name}${items}: ${rows.join(' / ') || '넣은 날 없음'}`;
+    });
+    return `[탭 달력]\n${lines.join('\n') || '없음'}`;
+  }
+
+  /**
+   * AI 가 고른 날짜를 탭 달력에 넣고 뺀다(화면 함수 setCalDays). 실제로 바뀐 것만 돌려준다.
+   * eventId 는 빈 글: 이 종류를 모르는 옛 앱이 '날짜 제목'으로 보여 주고 누르면 그날 달력을 열게.
+   * undo.back = 빠지거나 다른 것으로 바뀐 날(되돌릴 때 다시 넣는다).
+   * @returns [{ kind: 'mark', eventId: '', calId, title, date, action, dates, undo }]
+   */
+  async function applyMarks(list, me, who, day) {
+    const out = [];
+    for (const a of (Array.isArray(list) ? list : []).slice(0, MAX_MARKS)) {
+      const tab = calTabsOf(members()).find((t) => t.name === String(a?.calendar ?? '').trim());
+      const dates = [...new Set((Array.isArray(a?.dates) ? a.dates : []).filter((d) => isDay(d) && d >= addDays(day, -365) && d <= addDays(day, 365)))].sort().slice(0, MAX_MARK_DAYS);
+      if (!tab || !dates.length || !MARK_ACTIONS.includes(a.action)) continue;
+      const other = members().find((m) => m.userId !== me.userId);
+      const partner = !isTogether(tab) && !!a.partner && !!other;
+      const slots = tabSlots(tab);
+      // 찍을 것이 여럿인데 무엇인지 모르면 넣지 않는다(빼기는 무엇이 찍혀 있든 뺀다)
+      const slot = slots.length === 1 ? slots[0] : slots.find((s) => s.item.name === String(a?.item ?? '').trim());
+      let add;
+      let remove;
+      let back;
+      if (tab.kind === 'period') {
+        const now = allTabDays(members(), tab.id);
+        let next;
+        if (a.action === 'remove') next = dates.reduce((all, d) => clearPeriod(all, d), now);
+        else if (a.action === 'end') next = endPeriod(now, dates[dates.length - 1]);
+        else next = dates.length === 1 ? startPeriod(now, dates[0]) : [...now, ...dates];
+        const had = new Set(now);
+        const has = new Set(next);
+        add = [...has].filter((d) => !had.has(d)).sort();
+        remove = now.filter((d) => !has.has(d));
+        back = remove.length ? [{ item: null, dates: remove }] : [];
+      } else {
+        const rec = tabRecord(tab, members(), (partner ? other : me).userId);
+        if (a.action === 'add' && !slot) continue;
+        add = a.action === 'add' ? dates.filter((d) => rec.get(d)?.key !== slot.key) : [];
+        remove = a.action === 'add' ? [] : dates.filter((d) => rec.has(d));
+        // 바뀌거나 빠지는 날을 찍혀 있던 것별로 적어 둔다
+        const lost = new Map();
+        for (const d of [...add, ...remove]) if (rec.has(d)) lost.set(rec.get(d).item?.id ?? null, [...(lost.get(rec.get(d).item?.id ?? null) ?? []), d]);
+        back = [...lost].map(([item, ds]) => ({ item, dates: ds }));
+      }
+      if (!add.length && !remove.length) continue;
+      const item = add.length ? (slot?.item ?? null) : null;
+      await ctx.fns.setCalDays({ id: tab.id, item: item?.id ?? null, partner, add, remove }, who);
+      const action = add.length ? 'add' : 'remove';
+      out.push({ kind: 'mark', eventId: '', calId: tab.id, title: item ? `${tab.name} ${item.name}` : tab.name, date: (add[0] ?? remove[0]), action, dates: add.length ? add : remove, undo: { partner, add, back } });
+    }
+    return out;
   }
 
   /** 알림 탭에 남은 AI 말(브리핑 등) 최근 몇 개 */
@@ -299,7 +401,7 @@ export default (ctx) => {
     createdAt: r.createdAt,
     ...(r.shared ? { shared: true } : {}),
     ...(r.guide && r.userId === me.userId ? { guide: { note: r.guide.note, undone: !!r.guide.undone } } : {}),
-    ...(r.added ? { added: { items: r.added.items.map(({ kind, eventId, title, date, startTime }) => ({ kind, eventId, title, date, ...(startTime ? { startTime } : {}) })), undone: !!r.added.undone } } : {}),
+    ...(r.added ? { added: { items: r.added.items.map(({ kind, eventId, title, date, startTime, calId, action, dates }) => ({ kind, eventId, title, date, ...(startTime ? { startTime } : {}), ...(calId ? { calId, action, dates } : {}) })), undone: !!r.added.undone } } : {}),
   });
 
   const isoOk = (v) => typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v));
@@ -481,7 +583,7 @@ export default (ctx) => {
           guide = { note: String(out.guideNote ?? '').trim().slice(0, 40) || '앞으로 그렇게 할게요', before: guideNow, after: next };
         }
         // 다시 보내기로 같은 말이 또 와도 두 번 넣지 않게, 넣기 전에 한 번 더 본다
-        const items = data('aichat', rid) ? [] : await applyAdds(out?.adds, me, who, day);
+        const items = data('aichat', rid) ? [] : [...(await applyAdds(out?.adds, me, who, day)), ...(await applyMarks(out?.marks, me, who, day))];
         const added = items.length ? { items } : null;
         ctx.env.lock(() => {
           store.put('aichat', rid, { id: rid, userId: me.userId, role: 'ai', body: reply, createdAt: ctx.nowIso(), replyTo: id, ...(said.shared ? { shared: true } : {}), ...(guide ? { guide } : {}), ...(added ? { added } : {}) }, `${me.role} ai`);
@@ -512,7 +614,7 @@ export default (ctx) => {
 
       /**
        * undoAiAdd({ id }) → { reply }: 그 답에서 넣은 일정·할 일을 뺀다.
-       * 일정은 지운다(휴지통으로), 할 일은 그 줄만 빼고 목록이 비면 목록째 지운다. 이미 지웠거나 없는 것은 건너뛴다.
+       * 탭 달력은 넣은 날을 빼고 뺀 날을 다시 넣는다. 일정은 지운다(휴지통으로), 할 일은 그 줄만 빼고 목록이 비면 목록째 지운다. 이미 지웠거나 없는 것은 건너뛴다.
        */
       undoAiAdd: async (p, who) => {
         const me = ctx.requireMember(who);
@@ -520,6 +622,16 @@ export default (ctx) => {
         if (!r || r.userId !== me.userId || !r.added) ctx.fail('not_found');
         if (r.added.undone) return { reply: shown(r, me) };
         for (const a of r.added.items) {
+          if (a.kind === 'mark') {
+            // 그 사이 달력이나 찍을 것을 지웠으면 건너뛴다
+            const tab = calTabsOf(members()).find((t) => t.id === a.calId);
+            if (!tab) continue;
+            if (a.undo.add?.length) await ctx.fns.setCalDays({ id: tab.id, partner: a.undo.partner, remove: a.undo.add }, who);
+            for (const b of a.undo.back ?? (a.undo.remove?.length ? [{ item: null, dates: a.undo.remove }] : [])) {
+              if (b.item == null || (tab.items ?? []).some((x) => x.id === b.item)) await ctx.fns.setCalDays({ id: tab.id, item: b.item, partner: a.undo.partner, add: b.dates }, who);
+            }
+            continue;
+          }
           const e = data('events', a.eventId);
           if (!e) continue;
           if (a.kind === 'todo') {

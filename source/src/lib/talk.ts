@@ -43,17 +43,42 @@ export interface AiNews {
 /** 이 말을 한 사람이 나인지(옛 서버는 userId 가 없어 늘 나) */
 export const isMineMsg = (m: AiChatMsg, meId: string | null | undefined): boolean => !m.userId || m.userId === meId;
 
-/** AI 가 대화에서 넣은 일정·할 일 하나 */
+/** AI 가 대화에서 넣은 일정·할 일 하나, 또는 탭 달력에 넣고 뺀 날(mark) */
 export interface AiAdded {
-  kind: 'event' | 'todo';
+  kind: 'event' | 'todo' | 'mark';
   eventId: string;
   title: string;
   date: string;
   startTime?: string;
+  /** mark: 어느 탭 달력에 무엇을(제목은 달력 이름) */
+  calId?: string;
+  action?: 'add' | 'remove';
+  dates?: string[];
 }
 
-/** '할 일 · 3월 21일 (일) 수영 재등록', '일정 · 12월 23일 (수) 14:00 치과' */
+/** 날짜 목록을 짧게: '1월 4·6·11일', 이어진 날은 '12월 3~7일', 달이 바뀌면 ', 2월 1일' */
+export function daysText(dates: readonly string[]): string {
+  const runs: string[][] = [];
+  for (const d of [...dates].sort()) {
+    const last = runs[runs.length - 1];
+    if (last && addDays(last[last.length - 1], 1) === d) last.push(d);
+    else runs.push([d]);
+  }
+  const months = new Map<string, string[]>();
+  for (const r of runs) {
+    const a = r[0];
+    const z = r[r.length - 1];
+    const sameMonth = a.slice(0, 7) === z.slice(0, 7);
+    const day = (d: string) => String(Number(d.slice(8)));
+    const bits = r.length > 2 ? [sameMonth ? `${day(a)}~${day(z)}` : `${day(a)}일~${Number(z.slice(5, 7))}월 ${day(z)}`] : r.map((d) => (d.slice(0, 7) === a.slice(0, 7) ? day(d) : `${Number(d.slice(5, 7))}월 ${day(d)}`));
+    months.set(a.slice(0, 7), [...(months.get(a.slice(0, 7)) ?? []), ...bits]);
+  }
+  return [...months].map(([m, bits]) => `${Number(m.slice(5))}월 ${bits.join('·')}일`).join(', ');
+}
+
+/** '할 일 · 3월 21일 (일) 수영 재등록', '일정 · 12월 23일 (수) 14:00 치과', '출근 · 1월 4·6·11일' */
 export function addedLabel(a: AiAdded): string {
+  if (a.kind === 'mark') return `${a.title}${a.action === 'remove' ? '에서 뺌' : ''} · ${daysText(a.dates ?? [a.date])}`;
   return `${a.kind === 'todo' ? '할 일' : '일정'} · ${formatDay(a.date)}${a.startTime ? ` ${a.startTime}` : ''} ${a.title}`;
 }
 

@@ -12,7 +12,8 @@ import com.vizney.calendar.domain.DiaryComment
 import com.vizney.calendar.domain.DiaryPhoto
 import com.vizney.calendar.domain.DiaryPost
 import com.vizney.calendar.domain.Lunar
-import com.vizney.calendar.domain.Marks
+import com.vizney.calendar.domain.CalTab
+import com.vizney.calendar.domain.CalTabs
 import com.vizney.calendar.domain.Notify
 import com.vizney.calendar.domain.Member
 import com.vizney.calendar.domain.MemberPrefs
@@ -58,8 +59,6 @@ data class Session(val token: String, val userId: String, val name: String = "")
 /** 폰에 두는 사본. 서버와 같은 표 7개. */
 /** prefs.hidden 에 이 문자열이 있으면 상대 할 일도 보인다 */
 const val PARTNER_TODOS = "~partner-todos"
-/** 달력 숫자의 생리 원을 보일지(prefs.hidden 에 두는 켜짐 표시, 기본 꺼짐. 웹 PERIOD_SHOW 와 같은 값) */
-const val SHOW_PERIOD = "~period"
 
 /** 서버의 두 자리 값 짝(예전 서버는 husband/wife, 새 서버는 a/b). 화면에는 쓰지 않는다. */
 val ROLE_PAIR = mapOf("husband" to "wife", "wife" to "husband", "a" to "b", "b" to "a")
@@ -109,9 +108,8 @@ data class Snapshot(
     val canWriteTodo: Boolean get() = me != null
     /** 상대 할 일도 볼지: 서버 설정(prefs.hidden)에 표시 문자열로 둔다(서버를 바꾸지 않으려고) */
     val showPartnerTodos: Boolean get() = PARTNER_TODOS in hidden
-    val showPeriod: Boolean get() = SHOW_PERIOD in hidden
-    /** 두 사람 중 누구라도 생리 기록이 있는지 */
-    val hasPeriod: Boolean get() = members.values.any { it.prefs.marks?.period?.isNotEmpty() == true }
+    /** 달력 위 탭으로 따로 보는 달력(직접 만든 것들, 순서대로) */
+    val calTabs: List<CalTab> by lazy { CalTabs.of(members.values) }
     /** 내 달력에 보일 할 일 목록: 기본은 내 것만 */
     val visibleTodoLists: List<CalEvent> get() {
         val todo = todoCategory?.id ?: return emptyList()
@@ -728,42 +726,40 @@ object Repo {
         send(listOf("categories:$id") + moved.map { "events:${it.id}" }, "deleteCategory", buildJsonObject { put("id", id); put("moveTo", moveTo) })
     }
 
-    /**
-     * 달력 표시 바꾸기(서버 setMarks). 화면을 먼저 바꾸고 뒤에서 보낸다. 실패하면 서버 내용으로 되돌린다.
-     * add·remove = 밑줄 넣을 날·뺄 날, set = 날짜 → 그날 스티커 전체(빈 목록이면 뗌), periodAdd·periodRemove = 생리 기록 넣을 날·뺄 날.
-     */
-    fun setMarks(
-        add: List<String> = emptyList(), remove: List<String> = emptyList(), set: Map<String, List<String>> = emptyMap(),
-        periodAdd: List<String> = emptyList(), periodRemove: List<String> = emptyList(),
-    ) {
+    // ---- 탭 달력·스티커: 서버와 같은 규칙(domain/CalTabs.kt)으로 화면을 먼저 바꾸고 뒤에서 차례대로 보낸다 ----
+
+    private fun editMembers(fn: String, p: JsonObject, change: (Collection<Member>, String) -> List<Member>) {
         val uid = myId ?: return
-        if (add.isEmpty() && remove.isEmpty() && set.isEmpty() && periodAdd.isEmpty() && periodRemove.isEmpty()) return
-        edit { s ->
-            val me = s.members[uid] ?: return@edit s
-            val old = me.prefs.marks ?: Marks()
-            val dates = (old.dates + add).toSortedSet().apply { removeAll(remove.toSet()) }.toList()
-            val days = old.days.toMutableMap()
-            for ((d, l) in set) if (l.isEmpty()) days.remove(d) else days[d] = l
-            val period = (old.period + periodAdd).toSortedSet().apply { removeAll(periodRemove.toSet()) }.toList()
-            val marks = old.copy(dates = dates, days = days.toSortedMap(), period = period)
-            s.copy(members = s.members + (uid to me.copy(prefs = me.prefs.copy(marks = marks))))
-        }
-        scope.launch {
-            runCatching {
-                callFn(
-                    "setMarks",
-                    buildJsonObject {
-                        if (add.isNotEmpty()) put("add", JsonArray(add.map { JsonPrimitive(it) }))
-                        if (remove.isNotEmpty()) put("remove", JsonArray(remove.map { JsonPrimitive(it) }))
-                        if (set.isNotEmpty()) put("set", buildJsonObject { for ((d, l) in set) put(d, JsonArray(l.map { JsonPrimitive(it) })) })
-                        if (periodAdd.isNotEmpty()) put("periodAdd", JsonArray(periodAdd.map { JsonPrimitive(it) }))
-                        if (periodRemove.isNotEmpty()) put("periodRemove", JsonArray(periodRemove.map { JsonPrimitive(it) }))
-                    },
-                )
-            }.onFailure { emitError("표시를 저장하지 못했어요. 잠시 뒤 다시 해 주세요.") }
-            pull()
+        val changed = change(_data.value?.members?.values ?: return, uid)
+        if (changed.isEmpty()) return
+        edit { s -> s.copy(members = s.members + changed.associateBy { it.userId }) }
+        send(changed.map { "members:${it.userId}" }, fn, p)
+    }
+
+    private fun days(list: List<String>) = JsonArray(list.map { JsonPrimitive(it) })
+
+    /** 탭 달력에 날짜 넣고 빼기. item = 찍을 것 id(없으면 첫 번째 것에 넣고, 빼기는 무엇이 찍혀 있든). partner 면 상대 것에 */
+    fun setCalDays(id: String, add: List<String> = emptyList(), remove: List<String> = emptyList(), partner: Boolean = false, item: String? = null) {
+        val p = buildJsonObject { put("id", id); if (item != null) put("item", item); put("partner", partner); put("add", days(add)); put("remove", days(remove)) }
+        editMembers("setCalDays", p) { members, uid ->
+            val who = if (partner) members.firstOrNull { it.userId != uid }?.userId else uid
+            if (who == null) emptyList() else CalTabs.editDays(members, who, id, item, add, remove, Dates.today())
         }
     }
+
+    /** 일정 달력의 날짜 스티커 하나 붙이고 떼기(누가 붙였든 뗄 수 있다) */
+    fun setSticker(date: String, emoji: String, on: Boolean) =
+        editMembers("setSticker", buildJsonObject { put("date", date); put("emoji", emoji); put("on", on) }) { members, uid -> CalTabs.editSticker(members, uid, date, emoji, on) }
+
+    /** 달력 만들기·고치기. tab 은 CalTabs.clean 을 거친 것(서버도 같은 규칙으로 다듬는다) */
+    fun saveCalTab(tab: CalTab) =
+        editMembers("saveCalTab", buildJsonObject { put("tab", enc(CalTab.serializer(), tab)) }) { members, uid -> CalTabs.save(members, uid, tab, Dates.nowIso()) }
+
+    fun orderCalTabs(ids: List<String>) =
+        editMembers("orderCalTabs", buildJsonObject { put("ids", days(ids)) }) { members, uid -> CalTabs.order(members, uid, ids, Dates.nowIso()) }
+
+    fun deleteCalTab(id: String) =
+        editMembers("deleteCalTab", buildJsonObject { put("id", id) }) { members, uid -> CalTabs.delete(members, uid, id, Dates.nowIso()) }
 
     fun savePrefs(prefs: MemberPrefs) {
         val uid = myId ?: return

@@ -134,8 +134,10 @@ data class MemberPrefs(
     val weeklyNudge: Boolean = true,
     /** AI 에 동의한 때(ISO). 없으면 꺼짐 */
     val aiConsent: String? = null,
-    /** 달력 표시: 밑줄 친 날과 날짜 스티커(서버 setMarks 가 저장) */
+    /** 탭 달력(출근·생리…)에 넣은 날과 날짜 스티커(서버 features/cal-tabs.js 가 저장) */
     val marks: Marks? = null,
+    /** 탭 달력 목록(둘 중 마지막으로 바꾼 사람 것을 둘 다 본다, domain/CalTabs.kt) */
+    val calTabs: SavedTabs? = null,
     /** 알림 받을 범위(event·talk·todo·suggest). 없는 묶음은 기본값, 할 일 체크만 꺼짐 (domain/Notify.kt) */
     val notify: Map<String, Boolean>? = null,
     /** 일정 대화 AI 의 이름·프사(서버 setBotProfile 이 마지막에 바꾼 사람 prefs 에만 둔다) */
@@ -157,11 +159,34 @@ data class BotProfile(val name: String, val avatar: Avatar?) {
     }
 }
 
+/** 탭 달력에서 날짜에 찍는 것 하나(주간·야간·비번 …). id "0" 은 달력의 원래 자리를 쓴다. rest = 쉬는 날 찾기에서 쉬는 날로 볼 것 */
+@Serializable
+data class CalTabItem(val id: String, val name: String, val color: String, val rest: Boolean = false)
+
 /**
- * 달력에 해 두는 표시 두 가지(서버 setMarks 가 저장).
- * dates = 밑줄 친 날(출근일처럼 요일이 그때그때 다른 일, 쉬는 날 찾기에 '일하는 날'로 씀),
- * days = 날짜 스티커(이모지, 하루 STICKER_MAX 개까지. 보이기만 함),
- * period = 생리 기록.
+ * 일정과 따로 보는 탭 달력 하나. 미리 들어 있는 것은 없고 모두 직접 만든다(규칙은 domain/CalTabs.kt).
+ * id 는 직접 만든 달력 id | 'period'(생리) | 'work'(예전 출근 밑줄을 잇는 달력), kind 는 'mark'(날짜 찍기) | 'period'(생리 주기).
+ * items = 찍을 것(없으면 달력 이름 한 가지), who = 'together' 면 한 기록을 같이(없으면 각자), busy = 쉬는 날 찾기에 쓰기, hidden = 탭 줄에서 숨기기.
+ */
+@Serializable
+data class CalTab(
+    val id: String,
+    val name: String,
+    val kind: String,
+    val color: String,
+    val items: List<CalTabItem> = emptyList(),
+    val who: String? = null,
+    val busy: Boolean = false,
+    val hidden: Boolean = false,
+)
+
+@Serializable
+data class SavedTabs(val at: String = "", val list: List<CalTab> = emptyList())
+
+/**
+ * 탭 달력에 넣은 날(규칙은 domain/CalTabs.kt).
+ * cals = 직접 만든 달력(달력 id 또는 '달력 id.찍을 것 id' → 날짜), period = 생리 달력, dates = 예전 출근 밑줄(id 'work' 달력으로 이어 보인다),
+ * days = 일정 달력의 날짜 스티커(이모지, 하루 STICKER_MAX 개까지).
  */
 @Serializable
 data class Marks(
@@ -169,13 +194,14 @@ data class Marks(
     val work: Boolean = true,
     val dates: List<String> = emptyList(),
     val days: Map<String, List<String>> = emptyMap(),
-    /** 생리 기록(피가 있던 날). 두 사람 달력에 같이 보이고 다음 예정일을 짐작한다(domain/Period.kt) */
+    /** 생리 기록(피가 있던 날). 두 사람 것을 합쳐 하나로 본다(domain/Period.kt) */
     val period: List<String> = emptyList(),
+    val cals: Map<String, List<String>> = emptyMap(),
 ) {
     companion object {
         const val STICKER_MAX = 3
-        /** 표시하기 화면에 먼저 보이는 스티커 */
-        val PRESETS = listOf("🍞", "🏃", "🧘", "❤️", "🏠", "📚", "✈️")
+        /** 스티커 창에 먼저 보이는 이모지 */
+        val PRESETS = listOf("🎂", "❤️", "✈️", "🏃", "🏕️", "🍞", "💊", "🎬", "📚", "🧺")
     }
 }
 

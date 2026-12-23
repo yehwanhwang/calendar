@@ -74,6 +74,8 @@ object Ic {
     val drop = fill("drop", "M12 3.5s-6 6.4-6 10.6a6 6 0 0 0 12 0c0-4.2-6-10.6-6-10.6z")
     val heart = fill("heart", "M12 21s-7.5-4.6-9.3-9.2C1.4 8.4 3.6 5 7 5c2 0 3.4 1 5 3 1.6-2 3-3 5-3 3.4 0 5.6 3.4 4.3 6.8C19.5 16.4 12 21 12 21z")
     val gift = line("gift", 1.8f, rrect(4f, 9f, 16f, 11f, 1.5f), "M3 9h18M12 9v11", "M12 9c-2-4-6-4-6-1.5S10 9 12 9zM12 9c2-4 6-4 6-1.5S14 9 12 9z")
+    /** 탭 달력 목록 단추(≡) */
+    val menu = line("menu", 1.8f, "M5 7h14M5 12h14M5 17h14")
     val list = line("list", 1.8f, "M9 6h11M9 12h11M9 18h11", "M4.5 6h.01M4.5 12h.01M4.5 18h.01")
     val logout = line("logout", 1.8f, "M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3", "M10 17l-5-5 5-5M5 12h11")
 }

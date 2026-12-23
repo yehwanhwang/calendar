@@ -70,7 +70,7 @@ async function couple(s) {
 
 const json = (v) => ({ content: [{ type: 'text', text: JSON.stringify(v) }] });
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
-const answer = (over) => json({ reply: '', needSearch: false, focus: '', saveGuide: false, newGuide: '', guideNote: '', adds: [], ...over });
+const answer = (over) => json({ reply: '', needSearch: false, focus: '', saveGuide: false, newGuide: '', guideNote: '', adds: [], marks: [], ...over });
 const add = (over) => ({ kind: 'event', title: '', date: '', endDate: '', startTime: '', endTime: '', repeat: 'none', category: '', memo: '', ...over });
 
 async function solo(s) {
@@ -334,5 +334,71 @@ describe('알림 탭의 AI 대화', () => {
     // 상대도 이 대화를 보지만, 넣은 것을 되돌리는 건 말한 사람만
     expect((await s.call('aiChat', b, { shared: true })).data.list.at(-1).added.items).toHaveLength(1);
     expect((await s.call('undoAiAdd', b, { id: r.data.reply.id })).error).toBe('not_found');
+  });
+});
+
+describe('탭 달력에 날짜 맡기기', () => {
+  const mark = (over) => ({ calendar: '', item: '', action: 'add', dates: [], partner: false, ...over });
+  const marksOf = async (s, t) => Object.fromEntries((await s.call('sync', t)).data.changes.members.map((m) => [m.role, m.prefs.marks ?? {}]));
+
+  it('출근일을 넣고 빼고 되돌린다. 생리 날짜는 AI 에 보내지 않는다', async () => {
+    const s = setup();
+    const { a, b } = await couple(s);
+    await s.call('setAiConsent', a, { on: true });
+    await s.call('setMarks', a, { add: ['2026-12-14'], periodAdd: ['2026-11-20', '2026-11-21'] });
+    await s.call('setMarks', b, { add: ['2026-12-18'] });
+    s.queue.push(
+      answer({ reply: '1월 출근을 넣었어요.', marks: [mark({ calendar: '출근', dates: ['2027-01-04', '2027-01-06', '이상함'] }), mark({ calendar: '출근', action: 'remove', dates: ['2026-12-18'], partner: true }), mark({ calendar: '없는 달력', dates: ['2027-01-04'] })] }),
+    );
+    const r = await s.call('askAi', a, { id: 'msg_000001', text: '1월 출근은 4일, 6일이고 상대 18일은 빼 줘' });
+    const sent = s.ai.at(-1).messages[0].content[0].text;
+    expect(sent).toContain('- 출근: 말하는 사람 2026-12-14 / 상대 2026-12-18');
+    expect(sent).toContain('- 생리 (생리 달력, 날짜는 보내지 않음)');
+    expect(sent).not.toContain('2026-11-20');
+    expect(r.data.reply.added.items).toEqual([
+      { kind: 'mark', eventId: '', title: '출근', date: '2027-01-04', calId: 'work', action: 'add', dates: ['2027-01-04', '2027-01-06'] },
+      { kind: 'mark', eventId: '', title: '출근', date: '2026-12-18', calId: 'work', action: 'remove', dates: ['2026-12-18'] },
+    ]);
+    let m = await marksOf(s, a);
+    expect(m.a.dates).toEqual(['2026-12-14', '2027-01-04', '2027-01-06']);
+    expect(m.b.dates).toEqual([]);
+    await s.call('undoAiAdd', a, { id: r.data.reply.id });
+    m = await marksOf(s, a);
+    expect(m.a.dates).toEqual(['2026-12-14']);
+    expect(m.b.dates).toEqual(['2026-12-18']);
+  });
+
+  it('찍을 것이 여럿인 달력: 말한 것으로 넣고(다른 것이 찍힌 날은 바뀜) 되돌리면 원래대로', async () => {
+    const s = setup();
+    const { a } = await couple(s);
+    await s.call('setAiConsent', a, { on: true });
+    const tab = { id: 'tab-000002', name: '근무', kind: 'mark', items: [{ id: '0', name: '주간' }, { id: '1', name: '야간' }] };
+    await s.call('saveCalTab', a, { tab });
+    await s.call('setCalDays', a, { id: tab.id, add: ['2026-12-28', '2026-12-29'] });
+    s.queue.push(
+      answer({ reply: '야간으로 넣었어요.', marks: [mark({ calendar: '근무', item: '야간', dates: ['2026-12-29', '2026-12-30'] }), mark({ calendar: '근무', dates: ['2026-12-31'] })] }),
+    );
+    const r = await s.call('askAi', a, { id: 'msg_000001', text: '29일, 30일은 야간이야' });
+    expect(s.ai.at(-1).messages[0].content[0].text).toContain('- 근무 [찍을 것: 주간, 야간]: 말하는 사람 주간 2026-12-28, 2026-12-29');
+    // 무엇을 찍을지 모르는 줄은 넣지 않는다
+    expect(r.data.reply.added.items).toEqual([{ kind: 'mark', eventId: '', title: '근무 야간', date: '2026-12-29', calId: tab.id, action: 'add', dates: ['2026-12-29', '2026-12-30'] }]);
+    expect((await marksOf(s, a)).a.cals).toEqual({ 'tab-000002': ['2026-12-28'], 'tab-000002.1': ['2026-12-29', '2026-12-30'] });
+    await s.call('undoAiAdd', a, { id: r.data.reply.id });
+    expect((await marksOf(s, a)).a.cals).toEqual({ 'tab-000002': ['2026-12-28', '2026-12-29'] });
+  });
+
+  it('생리는 시작한 날만 말해도 평균만큼 채우고, 끝난 날을 말하면 거기까지', async () => {
+    const s = setup();
+    const { a, b } = await couple(s);
+    await s.call('setAiConsent', a, { on: true });
+    // 상대가 넣어 둔 지난 기록(4일)이 평균이 된다
+    await s.call('setMarks', b, { periodAdd: ['2026-11-18', '2026-11-19', '2026-11-20', '2026-11-21'] });
+    s.queue.push(answer({ reply: '넣었어요.', marks: [mark({ calendar: '생리', dates: ['2026-12-15'] })] }));
+    await s.call('askAi', a, { id: 'msg_000001', text: '어제 생리 시작했어' });
+    expect((await marksOf(s, a)).a.period).toEqual(['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18']);
+    s.queue.push(answer({ reply: '넣었어요.', marks: [mark({ calendar: '생리', action: 'end', dates: ['2026-12-16'] })] }));
+    const r = await s.call('askAi', a, { id: 'msg_000002', text: '오늘 끝났어' });
+    expect(r.data.reply.added.items[0]).toMatchObject({ action: 'remove', dates: ['2026-12-17', '2026-12-18'] });
+    expect((await marksOf(s, a)).a.period).toEqual(['2026-12-15', '2026-12-16']);
   });
 });

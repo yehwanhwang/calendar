@@ -36,6 +36,8 @@ export interface Repo {
   /** 계정 삭제: 내 정보·세션을 지우고 카카오 연결을 끊는다 */
   deleteAccount(): Promise<void>;
   savePrefs(prefs: MemberPrefs): Promise<void>;
+  /** 탭 달력·스티커처럼 상대 줄까지 고치는 것: 화면이 셈한 바뀐 줄(changed)을 사본에 먼저 넣고 서버 함수 fn 을 부른다 */
+  editMembers(fn: string, p: Record<string, unknown>, changed: Member[]): Promise<void>;
   /** 부르는 이름(애칭) 바꾸기. 짝 화면·알림·내 이름 카테고리에 그대로 보인다. */
   saveName(name: string): Promise<void>;
 

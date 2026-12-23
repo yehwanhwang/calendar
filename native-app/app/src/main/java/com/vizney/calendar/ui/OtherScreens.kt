@@ -71,6 +71,7 @@ import com.vizney.calendar.BuildConfig
 import com.vizney.calendar.data.Push
 import com.vizney.calendar.data.Repo
 import com.vizney.calendar.domain.Notify
+import com.vizney.calendar.domain.CalTabs
 import com.vizney.calendar.domain.Category
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.Labels
@@ -393,12 +394,21 @@ fun SettingsScreen() {
             }
             SettingRow(Ic.plus, "카테고리 추가") { Nav.push(Screen.CategoryEdit()) }
             Divider()
+            // 탭 달력: 되풀이되는 날을 일정과 따로 모아 보려고 직접 만드는 달력(달력 위 탭). 순서·숨기기는 달력 위 목록 단추에서
+            SectionLabel("탭 달력", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp))
+            for (t in s.calTabs) {
+                val about = if (t.kind == "period") "생리 주기"
+                else listOfNotNull(t.items.joinToString("·") { it.name }.ifEmpty { null }, "함께".takeIf { t.who == "together" }, "숨김".takeIf { t.hidden }).joinToString(" · ").ifEmpty { null }
+                SettingRow(
+                    null, t.name, about,
+                    lead = { Box(Modifier.size(20.dp).clip(CircleShape).background(categoryColor(t.color, p.dark))) },
+                    trailing = { Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(18.dp)) },
+                ) { Nav.push(Screen.CalTabEdit(t.id)) }
+            }
+            if (s.calTabs.size < CalTabs.MAX) SettingRow(Ic.plus, "새 달력", if (s.calTabs.isEmpty()) "근무·운동·당번·생리처럼 되풀이되는 날을 일정과 따로 모아 봐요" else null) { Nav.push(Screen.CalTabEdit()) }
+            Divider()
             // 둘 다 쉬는 날은 두 사람이 있어야 뜻이 있다
             if (!alone) SettingRow(Ic.heart, "둘 다 쉬는 날", "일정을 보고 둘 다 쉬는 날을 찾아 함께 할 일을 제안해요") { Nav.push(Screen.FreeTime) }
-            SettingRow(Ic.check, "달력에 표시하기", "날짜를 길게 눌러도 돼요 · 출근은 밑줄, 생리, 스티커") {
-                Nav.stack.clear(); Nav.tab = Tab.Calendar
-                Nav.startMarking(me?.prefs?.marks?.dates.orEmpty(), me?.prefs?.marks?.days.orEmpty(), null, me?.prefs?.marks?.period.orEmpty())
-            }
             SettingRow(Ic.heartLine, "기념일", if (alone) "2주 전에 일정 제안, 당일엔 축하" else "2주 전에 둘에게 맞는 일정 제안, 당일엔 축하") { Nav.push(Screen.Anniversaries) }
             Divider()
             val offs = (if (alone) Notify.SOLO_ITEMS else Notify.ITEMS).filter { !Notify.wants(me?.prefs, it.key) }.map { it.label }

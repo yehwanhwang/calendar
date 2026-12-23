@@ -185,11 +185,13 @@ function Routes({ route, cursor, setCursor, wide }: { route: ReturnType<typeof u
   useEffect(() => {
     const d = route.query.get('d') ?? route.query.get('date') ?? (first === undefined ? takePendingDate() : null);
     if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) {
-      if (d !== cursor.selected) {
+      // 비서가 넣은 날을 누르면 그 탭 달력으로(tab), 그 밖에는 일정 달력으로 돌아온다
+      const tab = (first === undefined && route.query.get('tab')) || '';
+      if (d !== cursor.selected || tab !== (cursor.tab ?? '')) {
         const p = parts(d);
-        setCursor({ y: p.y, m: p.m, selected: d });
+        setCursor({ y: p.y, m: p.m, selected: d, tab });
       }
-      if (first === undefined) openDaySheet();
+      if (first === undefined && !tab) openDaySheet();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route]);
