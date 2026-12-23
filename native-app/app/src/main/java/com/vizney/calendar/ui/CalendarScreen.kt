@@ -214,19 +214,23 @@ fun CalendarScreen() {
         }
         if (calTab != null) {
             Nav.selected = date
-            // 체크 달력: 한 번 누르면 고르기만 하고, 같은 날을 빠르게 두 번 누르면 찍는다(2026-12-23 사용자 "찍는 액션은 더블 탭으로". 다른 날로 옮기려다 찍히지 않게).
+            // 체크 달력·생리 달력: 한 번 누르면 고르기만 하고, 같은 날을 빠르게 두 번 누르면 찍는다(2026-12-23 사용자 "찍는 액션은 더블 탭으로". 다른 날로 옮기려다 찍히지 않게).
             // 내 것(함께 쓰는 달력이면 둘의 것)이 찍혀 있으면 지우고 없으면 찍는다. 찍을 것을 여러 개 둔 예전 달력은 고른 것으로 바꾼다. 상대 것은 아래 칩에서 넣고 뺀다
-            if (calTab.kind != "period") {
-                val now = android.os.SystemClock.uptimeMillis()
-                val twice = lastTap.date == date && now - lastTap.at < DOUBLE_TAP_MS
-                lastTap.date = if (twice) "" else date
-                lastTap.at = if (twice) 0L else now
-                if (twice) {
-                    val cur = CalTabs.record(calTab, s.members.values, s.userId)[date]
-                    val want = brushOf(calTab)
-                    if (cur != null && cur.item?.id == want) Repo.setCalDays(calTab.id, remove = listOf(date))
-                    else Repo.setCalDays(calTab.id, item = want, add = listOf(date))
-                }
+            // 생리 달력: 빈 날은 시작(평균 기간만큼), 채워진 날은 하루 빼기, 바로 옆 날은 하루 잇기. 단추로도 된다
+            val now = android.os.SystemClock.uptimeMillis()
+            val twice = lastTap.date == date && now - lastTap.at < DOUBLE_TAP_MS
+            lastTap.date = if (twice) "" else date
+            lastTap.at = if (twice) 0L else now
+            if (twice && calTab.kind == "period") {
+                val next = Period.toggle(periodDays, date, today)
+                val add = next - periodDays.toSet()
+                val remove = periodDays - next.toSet()
+                if (add.isNotEmpty() || remove.isNotEmpty()) Repo.setCalDays(calTab.id, add = add, remove = remove)
+            } else if (twice) {
+                val cur = CalTabs.record(calTab, s.members.values, s.userId)[date]
+                val want = brushOf(calTab)
+                if (cur != null && cur.item?.id == want) Repo.setCalDays(calTab.id, remove = listOf(date))
+                else Repo.setCalDays(calTab.id, item = want, add = listOf(date))
             }
             if (YearMonth.from(LocalDate.parse(date)) != month) scope.launch { pager.animateScrollToPage(pageOf(date)) }
             return

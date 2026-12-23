@@ -115,6 +115,29 @@ class PeriodTest {
         )
     }
 
+    @Test fun toggleByDoubleTap() {
+        val t = "2026-12-23"
+        fun span(from: String, n: Int) = (0 until n).map { com.vizney.calendar.domain.Dates.addDays(from, it.toLong()) }
+        val five = span("2026-12-03", 5)
+        assertEquals(five, Period.toggle(emptyList(), "2026-12-03", t))
+        assertEquals(span("2026-12-03", 4), Period.toggle(five, "2026-12-07", t))
+        assertEquals(span("2026-12-03", 6), Period.toggle(five, "2026-12-08", t))
+        assertEquals(span("2026-12-02", 6), Period.toggle(five, "2026-12-02", t))
+        assertEquals(span("2026-12-03", 8), Period.toggle(five, "2026-12-10", t))
+        assertEquals(five, Period.toggle(five, "2026-12-28", t))
+        assertEquals(span(t, 6), Period.toggle(span(t, 5), "2026-12-28", t))
+        // 가운데 하루를 빼도 한 번의 생리로 본다
+        val dates = span("2026-11-05", 5) + five
+        val hole = Period.toggle(dates, "2026-12-05", t)
+        assertEquals(3, Period.runs(hole).size)
+        assertEquals(Period.stats(dates), Period.stats(hole))
+        assertEquals(Period.predict(dates, "2026-12-21"), Period.predict(hole, "2026-12-21"))
+        assertEquals(5, Period.day(hole, "2026-12-07", "2026-12-21").nth)
+        assertEquals(2, Period.history(hole).size)
+        assertEquals(span("2026-11-05", 5), Period.clear(hole, "2026-12-03"))
+        assertEquals(dates, Period.toggle(hole, "2026-12-05", t))
+    }
+
     @Test fun marksReadsPeriod() {
         val json = Json { ignoreUnknownKeys = true }
         val m = json.decodeFromString(Marks.serializer(), """{"name":"출근","work":true,"dates":[],"period":["2026-12-03"]}""")
