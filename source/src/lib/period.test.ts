@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearPeriod, endPeriod, extendable, periodBand, periodDay, periodDayText, periodHistory, periodLabel, periodRuns, periodSegs, periodStats, periodSummary, periodView, predictPeriods, startPeriod } from './period';
+import { clearPeriod, endPeriod, extendable, periodBand, periodDay, periodDayText, periodHistory, periodLabel, periodRuns, periodSegs, periodStats, periodSummary, periodView, predictPeriods, startPeriod, togglePeriod } from './period';
 
 const span = (from: string, n: number) => Array.from({ length: n }, (_, i) => {
   const d = new Date(`${from}T00:00:00Z`);
@@ -117,5 +117,37 @@ describe('생리 기록(period)', () => {
       { start: '2026-12-03', end: '2026-12-07', days: 5, cycle: null },
       { start: '2026-11-05', end: '2026-11-09', days: 5, cycle: 28 },
     ]);
+  });
+
+  it('두 번 누르기: 빈 날은 시작, 채워진 날은 하루 빼기, 바로 옆 날은 하루 잇기', () => {
+    const t = '2026-12-23';
+    const five = span('2026-12-03', 5);
+    expect(togglePeriod([], '2026-12-03', t)).toEqual(five);
+    expect(togglePeriod(five, '2026-12-07', t)).toEqual(span('2026-12-03', 4));
+    expect(togglePeriod(five, '2026-12-03', t)).toEqual(span('2026-12-04', 4));
+    expect(togglePeriod(five, '2026-12-08', t)).toEqual(span('2026-12-03', 6));
+    expect(togglePeriod(five, '2026-12-02', t)).toEqual(span('2026-12-02', 6));
+    // 하루이틀 건너 누르면 그날까지 잇는다
+    expect(togglePeriod(five, '2026-12-10', t)).toEqual(span('2026-12-03', 8));
+    // 아직 오지 않은 날은 새로 시작하지 않지만, 오늘 시작해 채운 날은 하루씩 빼고 더한다
+    expect(togglePeriod(five, '2026-12-28', t)).toEqual(five);
+    const now = togglePeriod([], t, t);
+    expect(now).toEqual(span(t, 5));
+    expect(togglePeriod(now, '2026-12-27', t)).toEqual(span(t, 4));
+    expect(togglePeriod(now, '2026-12-28', t)).toEqual(span(t, 6));
+    // 다시 누르면 돌아온다
+    expect(togglePeriod(togglePeriod(five, '2026-12-05', t), '2026-12-05', t)).toEqual(five);
+  });
+
+  it('가운데 하루를 빼도 한 번의 생리로 본다', () => {
+    const dates = [...span('2026-11-05', 5), ...span('2026-12-03', 5)];
+    const hole = togglePeriod(dates, '2026-12-05', '2026-12-23');
+    expect(periodRuns(hole)).toHaveLength(3);
+    expect(periodStats(hole)).toEqual(periodStats(dates));
+    expect(predictPeriods(hole, '2026-12-21')).toEqual(predictPeriods(dates, '2026-12-21'));
+    expect(periodDay(hole, '2026-12-07', '2026-12-21').nth).toBe(5);
+    expect(periodHistory(hole)).toHaveLength(2);
+    expect(periodView([hole], '2026-12-21').rec.has('2026-12-05')).toBe(false);
+    expect(clearPeriod(hole, '2026-12-03')).toEqual(span('2026-11-05', 5));
   });
 });

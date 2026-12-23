@@ -36,13 +36,26 @@ object Period {
         return out
     }
 
+    /** 하루이틀 빈 날은 같은 생리로 본다(두 번 눌러 가운데 하루를 빼도 예정일이 흔들리지 않게) */
+    private const val HOLE = 2L
+
+    /** 이어진 기간을 생리 한 번씩으로 묶은 것: 사이가 HOLE 일 안이면 하나. 평균·예정일·지난 기록은 이것으로 센다(그리기는 runs) */
+    fun terms(dates: Collection<String>?): List<Run> {
+        val out = ArrayList<Run>()
+        for (r in runs(dates)) {
+            val last = out.lastOrNull()
+            if (last != null && Dates.diffDays(r.start, last.end) <= HOLE + 1) out[out.size - 1] = last.copy(end = r.end) else out += r
+        }
+        return out
+    }
+
     data class Stats(val length: Int, val cycle: Int)
 
     private fun avg(xs: List<Long>) = (xs.sum().toDouble() / xs.size).roundToInt()
 
     /** 지난 기록 평균 기간(일)·주기(일). 기록이 모자라면 기본값 */
     fun stats(dates: Collection<String>?): Stats {
-        val rs = runs(dates).takeLast(LOOK + 1)
+        val rs = terms(dates).takeLast(LOOK + 1)
         val lens = rs.takeLast(LOOK).map { Dates.diffDays(it.end, it.start) + 1 }
         val gaps = (1 until rs.size).map { Dates.diffDays(rs[it].start, rs[it - 1].start) }.filter { it in GAP_MIN..GAP_MAX }
         return Stats(
@@ -53,7 +66,7 @@ object Period {
 
     /** 다음 예정 기간 count 개. 예정 기간이 다 지났는데 기록이 없으면 다음 주기로 넘긴다 */
     fun predict(dates: Collection<String>?, today: String, count: Int = 3): List<Run> {
-        val last = runs(dates).lastOrNull() ?: return emptyList()
+        val last = terms(dates).lastOrNull() ?: return emptyList()
         val (length, cycle) = stats(dates)
         var start = Dates.addDays(last.start, cycle.toLong())
         while (start <= last.end) start = Dates.addDays(start, cycle.toLong())
@@ -77,9 +90,10 @@ object Period {
         val rec = HashMap<String, Int>()
         val pred = HashSet<String>()
         for (dates in lists) {
-            for (r in runs(dates)) {
+            val has = dates.orEmpty().toSet()
+            for (r in terms(dates)) {
                 var d = r.start; var n = 1
-                while (d <= r.end) { rec[d] = n++; d = Dates.addDays(d, 1) }
+                while (d <= r.end) { if (d in has) rec[d] = n; n++; d = Dates.addDays(d, 1) }
             }
             for (r in predict(dates, today)) {
                 var d = r.start
@@ -94,7 +108,7 @@ object Period {
     fun band(lists: List<Collection<String>?>, today: String): Pair<String, Long>? {
         var best: Pair<String, Long>? = null
         for (dates in lists) {
-            if (runs(dates).any { today in it.start..it.end }) continue
+            if (terms(dates).any { today in it.start..it.end }) continue
             val next = predict(dates, today, 1).firstOrNull() ?: continue
             val dday = maxOf(0L, Dates.diffDays(next.start, today))
             if (dday > BAND_DAYS) continue
@@ -149,9 +163,9 @@ object Period {
     fun day(dates: Collection<String>?, date: String, today: String): Day {
         val all = segs(dates, today)
         val seg = all.firstOrNull { date in it.start..it.end }
-        val last = all.lastOrNull { (it.kind == "rec" || it.kind == "pred") && it.start <= date }?.start
+        val last = (terms(dates).map { it.start } + all.filter { it.kind == "pred" }.map { it.start }).lastOrNull { it <= date }
         return Day(
-            nth = if (seg?.kind == "rec") Dates.diffDays(date, seg.start).toInt() + 1 else 0,
+            nth = if (seg?.kind == "rec" && last != null) Dates.diffDays(date, last).toInt() + 1 else 0,
             cycleDay = if (last != null) Dates.diffDays(date, last).toInt() + 1 else 0,
             kind = seg?.kind,
         )
@@ -162,7 +176,7 @@ object Period {
 
     /** 오늘 기준 한눈에. 기록이 없으면 null */
     fun summary(dates: Collection<String>?, today: String): Summary? {
-        val last = runs(dates).lastOrNull() ?: return null
+        val last = terms(dates).lastOrNull() ?: return null
         val (length, cycle) = stats(dates)
         val due = Dates.addDays(last.start, cycle.toLong())
         val over = Dates.diffDays(today, due)
@@ -188,7 +202,7 @@ object Period {
 
     /** 지난 기록(최근 것부터) */
     fun history(dates: Collection<String>?): List<Record> {
-        val rs = runs(dates)
+        val rs = terms(dates)
         return rs.mapIndexed { i, r ->
             Record(r.start, r.end, Dates.diffDays(r.end, r.start).toInt() + 1, rs.getOrNull(i + 1)?.let { Dates.diffDays(it.start, r.start).toInt() })
         }.reversed()
@@ -226,7 +240,25 @@ object Period {
 
     /** 이 날이 든 기록을 통째로 뺀다 */
     fun clear(dates: Collection<String>, date: String): List<String> {
-        val run = runAt(dates, date) ?: return dates.toList()
+        val run = terms(dates).firstOrNull { date in it.start..it.end } ?: return dates.toList()
         return dates.filter { it < run.start || it > run.end }
+    }
+
+    /**
+     * 날짜를 두 번 눌렀을 때(2026-12-23 사용자: 삼성 헬스처럼 하루씩 더하고 빼기).
+     * 기록한 날이면 그 하루만 빼고, 바로 앞 기록 옆이면(사이가 HOLE 일 안) 그날까지 잇고, 아니면 이 날 시작(평균 기간만큼 채움).
+     * 아직 오지 않은 날에는 새로 시작하지 않는다(기록 옆을 하루씩 늘리는 것은 된다).
+     */
+    fun toggle(dates: Collection<String>, date: String, today: String): List<String> {
+        if (date in dates) return dates.filter { it != date }
+        val before = runs(dates).lastOrNull { it.end < date }
+        if (before != null && Dates.diffDays(date, before.end) <= HOLE + 1) {
+            val set = dates.toSortedSet()
+            var d = Dates.addDays(before.end, 1)
+            while (d <= date) { set += d; d = Dates.addDays(d, 1) }
+            return set.toList()
+        }
+        if (date > today && Dates.addDays(date, 1) !in dates) return dates.toList()
+        return start(dates, date)
     }
 }

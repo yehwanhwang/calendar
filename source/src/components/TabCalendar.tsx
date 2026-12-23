@@ -227,6 +227,7 @@ export function PeriodPanel({ date, wide, onPick }: { date: string; wide: boolea
           <span className="tp-hint">오늘이나 지난 날을 고르면 기록할 수 있어요.</span>
         )}
       </div>
+      {sum && <p className="tp-hint">날짜를 두 번 눌러도 넣고 뺄 수 있어요.</p>}
       <p className="tp-legend" aria-hidden="true">
         <span><i className="pdot rec" />생리</span>
         <span><i className="pdot pred" />예정</span>
@@ -244,7 +245,7 @@ export function PeriodPanel({ date, wide, onPick }: { date: string; wide: boolea
           ))}
         </div>
       ) : (
-        <p className="tp-hint">시작한 날을 고르고 단추를 누르면 끝나는 날까지 채워져요. 지난 기록도 넣을수록 예정일이 잘 맞아요.</p>
+        <p className="tp-hint">시작한 날을 두 번 누르면 끝나는 날까지 채워져요. 지난 기록도 넣을수록 예정일이 잘 맞아요.</p>
       )}
       {sum &&
         (wide ? (

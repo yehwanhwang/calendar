@@ -318,6 +318,7 @@ fun PeriodPanel(days: List<String>, date: String, today: String, onPick: (String
                 if (Period.extendable(days, date) != null) PanelChip("이 날까지 했어요") { change(Period.end(days, date)) }
             } else Text("오늘이나 지난 날을 고르면 기록할 수 있어요.", style = T.small, color = p.muted, modifier = Modifier.padding(vertical = 10.dp))
         }
+        if (sum != null) Text("날짜를 두 번 눌러도 넣고 뺄 수 있어요.", style = T.small, color = p.muted)
         // 원 색이 뜻하는 것
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             for ((kind, label) in listOf("rec" to "생리", "pred" to "예정", "fertile" to "가임기", "ovul" to "배란일")) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -326,7 +327,7 @@ fun PeriodPanel(days: List<String>, date: String, today: String, onPick: (String
             }
         }
         if (sum == null) {
-            Text("시작한 날을 고르고 단추를 누르면 끝나는 날까지 채워져요. 지난 기록도 넣을수록 예정일이 잘 맞아요.", style = T.small, color = p.muted)
+            Text("시작한 날을 두 번 누르면 끝나는 날까지 채워져요. 지난 기록도 넣을수록 예정일이 잘 맞아요.", style = T.small, color = p.muted)
             return@TabPanel
         }
         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.soft).padding(vertical = 10.dp)) {

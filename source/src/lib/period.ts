@@ -36,11 +36,25 @@ export function periodRuns(dates: readonly string[] | undefined | null): PeriodR
   return out;
 }
 
+/** 하루이틀 빈 날은 같은 생리로 본다(두 번 눌러 가운데 하루를 빼도 예정일이 흔들리지 않게) */
+const HOLE = 2;
+
+/** 이어진 기간을 생리 한 번씩으로 묶은 것: 사이가 HOLE 일 안이면 하나. 평균·예정일·지난 기록은 이것으로 센다(그리기는 periodRuns) */
+export function periodTerms(dates: readonly string[] | undefined | null): PeriodRun[] {
+  const out: PeriodRun[] = [];
+  for (const r of periodRuns(dates)) {
+    const last = out[out.length - 1];
+    if (last && diffDays(r.start, last.end) <= HOLE + 1) last.end = r.end;
+    else out.push({ ...r });
+  }
+  return out;
+}
+
 const avg = (xs: number[]) => Math.round(xs.reduce((a, b) => a + b, 0) / xs.length);
 
 /** 지난 기록 평균 기간(일)·주기(일). 기록이 모자라면 기본값 */
 export function periodStats(dates: readonly string[] | undefined | null): { length: number; cycle: number } {
-  const runs = periodRuns(dates).slice(-LOOK - 1);
+  const runs = periodTerms(dates).slice(-LOOK - 1);
   const lens = runs.slice(-LOOK).map((r) => diffDays(r.end, r.start) + 1);
   const gaps: number[] = [];
   for (let i = 1; i < runs.length; i++) {
@@ -57,7 +71,7 @@ export function periodStats(dates: readonly string[] | undefined | null): { leng
  * 다음 예정 기간 count 개. 마지막 기록 시작일 + 주기. 예정 기간이 다 지났는데 기록이 없으면 다음 주기로 넘긴다.
  */
 export function predictPeriods(dates: readonly string[] | undefined | null, today: string, count = 3): PeriodRun[] {
-  const runs = periodRuns(dates);
+  const runs = periodTerms(dates);
   const last = runs[runs.length - 1];
   if (!last) return [];
   const { length, cycle } = periodStats(dates);
@@ -81,7 +95,8 @@ export function periodView(lists: (readonly string[] | undefined | null)[], toda
   const rec = new Map<string, number>();
   const pred = new Set<string>();
   for (const dates of lists) {
-    for (const r of periodRuns(dates)) for (let d = r.start, n = 1; d <= r.end; d = addDays(d, 1), n++) rec.set(d, n);
+    const has = new Set(dates ?? []);
+    for (const r of periodTerms(dates)) for (let d = r.start, n = 1; d <= r.end; d = addDays(d, 1), n++) if (has.has(d)) rec.set(d, n);
     for (const r of predictPeriods(dates, today)) for (let d = r.start; d <= r.end; d = addDays(d, 1)) pred.add(d);
   }
   for (const d of rec.keys()) pred.delete(d);
@@ -102,7 +117,7 @@ export function periodLabel(v: PeriodView, date: string): string {
 export function periodBand(lists: (readonly string[] | undefined | null)[], today: string): { date: string; dday: number } | null {
   let best: { date: string; dday: number } | null = null;
   for (const dates of lists) {
-    const runs = periodRuns(dates);
+    const runs = periodTerms(dates);
     if (runs.some((r) => r.start <= today && today <= r.end)) continue;
     const next = predictPeriods(dates, today, 1)[0];
     if (!next) continue;
@@ -161,9 +176,9 @@ export interface PeriodDay {
 export function periodDay(dates: readonly string[] | undefined | null, date: string, today: string): PeriodDay {
   const segs = periodSegs(dates, today);
   const seg = segs.find((s) => s.start <= date && date <= s.end);
-  const starts = segs.filter((s) => s.kind === 'rec' || s.kind === 'pred').map((s) => s.start);
+  const starts = [...periodTerms(dates).map((r) => r.start), ...segs.filter((s) => s.kind === 'pred').map((s) => s.start)];
   const last = starts.filter((d) => d <= date).pop();
-  return { nth: seg?.kind === 'rec' ? diffDays(date, seg.start) + 1 : 0, cycleDay: last ? diffDays(date, last) + 1 : 0, kind: seg?.kind ?? null };
+  return { nth: seg?.kind === 'rec' && last ? diffDays(date, last) + 1 : 0, cycleDay: last ? diffDays(date, last) + 1 : 0, kind: seg?.kind ?? null };
 }
 
 /** 아래 칸 제목: '생리 2일째' / '배란 예정일' / '가임기' / '생리 예정' / '주기 9일째' */
@@ -187,7 +202,7 @@ export interface PeriodSummary {
 
 /** 오늘 기준 한눈에: 다음 생리·배란·가임기와 평균. 기록이 없으면 null */
 export function periodSummary(dates: readonly string[] | undefined | null, today: string): PeriodSummary | null {
-  const runs = periodRuns(dates);
+  const runs = periodTerms(dates);
   const last = runs[runs.length - 1];
   if (!last) return null;
   const { length, cycle } = periodStats(dates);
@@ -216,7 +231,7 @@ export interface PeriodRecord extends PeriodRun {
 
 /** 지난 기록(최근 것부터) */
 export function periodHistory(dates: readonly string[] | undefined | null): PeriodRecord[] {
-  const runs = periodRuns(dates);
+  const runs = periodTerms(dates);
   return runs.map((r, i) => ({ ...r, days: diffDays(r.end, r.start) + 1, cycle: runs[i + 1] ? diffDays(runs[i + 1].start, r.start) : null })).reverse();
 }
 
@@ -250,6 +265,23 @@ export function extendable(dates: readonly string[], date: string): PeriodRun | 
 
 /** 이 날이 든 기록을 통째로 뺀다 */
 export function clearPeriod(dates: readonly string[], date: string): string[] {
-  const run = runAt(dates, date);
+  const run = periodTerms(dates).find((r) => r.start <= date && date <= r.end);
   return run ? dates.filter((d) => d < run.start || d > run.end) : [...dates];
+}
+
+/**
+ * 날짜를 두 번 눌렀을 때(2026-12-23 사용자: 삼성 헬스처럼 하루씩 더하고 빼기).
+ * 기록한 날이면 그 하루만 빼고, 바로 앞 기록 옆이면(사이가 HOLE 일 안) 그날까지 잇고, 아니면 이 날 시작(평균 기간만큼 채움).
+ * 아직 오지 않은 날에는 새로 시작하지 않는다(기록 옆을 하루씩 늘리는 것은 된다).
+ */
+export function togglePeriod(dates: readonly string[], date: string, today: string): string[] {
+  const set = new Set(dates);
+  if (set.has(date)) return dates.filter((d) => d !== date);
+  const before = periodRuns(dates).filter((r) => r.end < date).pop();
+  if (before && diffDays(date, before.end) <= HOLE + 1) {
+    for (let d = addDays(before.end, 1); d <= date; d = addDays(d, 1)) set.add(d);
+    return [...set].sort();
+  }
+  if (date > today && !set.has(addDays(date, 1))) return [...dates];
+  return startPeriod(dates, date);
 }

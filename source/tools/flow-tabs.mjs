@@ -127,6 +127,26 @@ ok((await page.$eval('.tp-sub', (e) => e.textContent)) === '생리 1일째' && (
 await clickText('.tp-chip', '기록 지우기');
 await wait();
 ok((await dots('rec')) === before, '기록 지우기');
+const twiceOn = async (date) => {
+  await wait();
+  await wait();
+  await page.click(`[data-date="${date}"]`);
+  await page.click(`[data-date="${date}"]`);
+  await wait();
+};
+const isRec = (date) => page.$eval(`[data-date="${date}"]`, (e) => !!e.querySelector('.pdot.rec'));
+await twiceOn(day(0));
+ok((await isRec(day(0))) && (await page.$eval('.tp-sub', (e) => e.textContent)) === '생리 1일째', '생리 달력: 빈 날을 두 번 누르면 시작');
+await twiceOn(day(1));
+ok(!(await isRec(day(1))) && (await isRec(day(0))), '채워진 날을 두 번 누르면 그 하루만 빠짐');
+await twiceOn(day(1));
+ok(await isRec(day(1)), '바로 옆 날을 두 번 누르면 하루 이어짐');
+await shot('07-생리-두번');
+await page.click(`[data-date="${day(0)}"]`);
+await wait();
+await clickText('.tp-chip', '기록 지우기');
+await wait();
+ok((await dots('rec')) === before, '두 번 눌러 넣은 기록도 지우기');
 
 // 달력 목록: 이 달 요약, 고르기, 순서·숨기기
 await page.click('.cal-tabs-list');

@@ -10,7 +10,7 @@ import { REPEAT_LABEL } from '../lib/types';
 import { formatLunar } from '../lib/lunar';
 import { dayStickers, stickersOf } from '../lib/marks';
 import { PARTNER_TODOS, prepTodos, type PrepTodo } from '../lib/prepTodos';
-import { periodBand, periodLabel, periodView } from '../lib/period';
+import { periodBand, periodLabel, periodView, togglePeriod } from '../lib/period';
 import { isDemo } from '../lib/config';
 import { Icon, IconBtn, SettingsButton, Sheet } from './ui';
 import { PERIOD_TAB, allTabDays, tabDayLabel, tabDots, tabRecord, tabSlots } from '../lib/calTabs';
@@ -189,16 +189,23 @@ export function CalendarView({
     return list.sort((a, b) => a.dday - b.dday || Number(!!a.period) - Number(!!b.period)).slice(0, 5);
   }, [shown, today, periodDays]);
 
-  // 체크 달력: 한 번 누르면 고르기만 하고, 같은 날을 빠르게 두 번 누르면 찍는다(2026-12-23 사용자 "찍는 액션은 더블 탭으로". 다른 날로 옮기려다 찍히지 않게)
+  // 체크 달력·생리 달력: 한 번 누르면 고르기만 하고, 같은 날을 빠르게 두 번 누르면 찍는다(2026-12-23 사용자 "찍는 액션은 더블 탭으로". 다른 날로 옮기려다 찍히지 않게)
   const lastTap = useRef({ date: '', at: 0 });
   const select = (date: string) => {
     if (calTab) {
       setCursor({ y: cursor.y, m: cursor.m, selected: date });
-      if (calTab.kind === 'period') return;
       const now = Date.now();
       const twice = lastTap.current.date === date && now - lastTap.current.at < DOUBLE_TAP_MS;
       lastTap.current = twice ? { date: '', at: 0 } : { date, at: now };
       if (!twice) return;
+      // 생리 달력: 빈 날은 시작(평균 기간만큼), 채워진 날은 하루 빼기, 바로 옆 날은 하루 잇기. 단추로도 된다
+      if (calTab.kind === 'period') {
+        const next = togglePeriod(periodDays, date, today);
+        const add = next.filter((d) => !periodDays.includes(d));
+        const remove = periodDays.filter((d) => !next.includes(d));
+        if (add.length || remove.length) setCalDays({ id: calTab.id, add, remove });
+        return;
+      }
       // 내 것(함께 쓰는 달력이면 둘의 것)이 찍혀 있으면 지우고 없으면 찍는다. 찍을 것을 여러 개 둔 예전 달력은 고른 것으로 바꾼다
       const cur = tabRecord(calTab, members, me?.userId ?? null).get(date);
       const want = brushOf(calTab);
