@@ -56,16 +56,63 @@ class PeriodTest {
         assertNull(Period.band(listOf(dates + span("2026-12-31", 3)), "2027-01-01"))
     }
 
-    @Test fun tapToggles() {
-        var d = Period.toggle(emptyList(), "2026-12-03")
+    @Test fun startEndExtendClear() {
+        var d = Period.start(emptyList(), "2026-12-03")
         assertEquals(span("2026-12-03", 5), d)
-        d = Period.toggle(d, "2026-12-05")
+        d = Period.end(d, "2026-12-05")
         assertEquals(span("2026-12-03", 3), d)
-        assertEquals(span("2026-12-03", 2), Period.toggle(d, "2026-12-05"))
-        assertEquals(span("2026-12-03", 4), Period.toggle(d, "2026-12-06"))
-        assertEquals(emptyList<String>(), Period.toggle(d, "2026-12-03"))
-        assertEquals(span("2026-12-03", 3) + span("2026-12-30", 3), Period.toggle(d, "2026-12-30"))
-        assertEquals(listOf("2026-11-30", "2026-12-01", "2026-12-02") + span("2026-12-03", 3), Period.toggle(d, "2026-11-30"))
+        assertEquals(span("2026-12-03", 6), Period.end(d, "2026-12-08"))
+        assertNull(Period.extendable(d, "2026-12-17"))
+        assertEquals(d, Period.end(d, "2026-12-17"))
+        assertEquals(span("2026-12-03", 3) + span("2026-12-30", 3), Period.start(d, "2026-12-30"))
+        assertEquals(span("2026-12-01", 5), Period.start(d, "2026-12-01"))
+        assertEquals(span("2026-12-30", 3), Period.clear(d + span("2026-12-30", 3), "2026-12-04"))
+        assertEquals(d, Period.clear(d, "2026-12-20"))
+    }
+
+    @Test fun segments() {
+        assertEquals(
+            listOf(
+                Period.Seg("rec", "2026-12-03", "2026-12-07"),
+                Period.Seg("fertile", "2026-12-12", "2026-12-16"),
+                Period.Seg("ovul", "2026-12-17", "2026-12-17"),
+                Period.Seg("fertile", "2026-12-18", "2026-12-18"),
+                Period.Seg("pred", "2026-12-31", "2027-01-04"),
+                Period.Seg("fertile", "2027-01-09", "2027-01-13"),
+                Period.Seg("ovul", "2027-01-14", "2027-01-14"),
+                Period.Seg("fertile", "2027-01-15", "2027-01-15"),
+                Period.Seg("pred", "2027-01-28", "2027-02-01"),
+            ),
+            Period.segs(span("2026-12-03", 5), "2026-12-21", 2),
+        )
+        val short = Period.segs(span("2026-11-10", 3) + span("2026-11-28", 3), "2026-11-28", 0)
+        assertEquals(
+            listOf(Period.Seg("fertile", "2026-11-13", "2026-11-13"), Period.Seg("ovul", "2026-11-14", "2026-11-14"), Period.Seg("fertile", "2026-11-15", "2026-11-15")),
+            short.filter { it.kind != "rec" },
+        )
+        assertEquals(true, Period.segs(span("2026-08-01", 5) + span("2026-10-30", 5), "2026-10-30", 0).all { it.kind == "rec" })
+        assertEquals(emptyList<Period.Seg>(), Period.segs(emptyList(), "2026-12-21"))
+    }
+
+    @Test fun dayTextSummaryHistory() {
+        val dates = span("2026-11-05", 5) + span("2026-12-03", 5)
+        fun say(d: String) = Period.day(dates, d, "2026-12-21").text
+        assertEquals("생리 2일째", say("2026-12-04"))
+        assertEquals("주기 8일째", say("2026-12-10"))
+        assertEquals("배란 예정일 · 주기 15일째", say("2026-12-17"))
+        assertEquals("생리 예정", say("2026-12-31"))
+        assertEquals("", say("2026-11-01"))
+        assertEquals(
+            Period.Summary(5, 28, "2026-12-31", 0, "2026-12-17", Period.Run("2026-12-12", "2026-12-18")),
+            Period.summary(dates, "2026-12-14"),
+        )
+        assertEquals("2026-12-31" to 8L, Period.summary(dates, "2027-01-08")!!.let { it.next to it.late })
+        assertEquals(0L, Period.summary(dates, "2027-01-25")!!.late)
+        assertNull(Period.summary(emptyList(), "2026-12-21"))
+        assertEquals(
+            listOf(Period.Record("2026-12-03", "2026-12-07", 5, null), Period.Record("2026-11-05", "2026-11-09", 5, 28)),
+            Period.history(dates),
+        )
     }
 
     @Test fun marksReadsPeriod() {

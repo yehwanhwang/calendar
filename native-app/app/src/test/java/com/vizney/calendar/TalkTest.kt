@@ -63,6 +63,10 @@ class TalkTest {
     fun aiAddedLabel() {
         assertEquals("할 일 · 3월 21일 (일) 수영 재등록", AiAdded("todo", "e1", "수영 재등록", "2027-03-21").label)
         assertEquals("일정 · 12월 23일 (수) 14:00 치과", AiAdded("event", "e2", "치과", "2026-12-23", "14:00").label)
+        val mark = AiAdded("mark", "", "출근", "2027-01-04", calId = "work", action = "add", dates = listOf("2027-01-04", "2027-01-06", "2027-01-11"))
+        assertEquals("출근 · 1월 4·6·11일", mark.label)
+        assertEquals("출근에서 뺌 · 1월 4일", mark.copy(action = "remove", dates = listOf("2027-01-04")).label)
+        assertEquals("생리 · 12월 30일~1월 1일, 1월 20일", mark.copy(title = "생리", dates = listOf("2026-12-30", "2026-12-31", "2027-01-01", "2027-01-20")).label)
     }
 
     @Test

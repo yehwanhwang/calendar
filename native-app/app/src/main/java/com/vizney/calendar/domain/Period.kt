@@ -17,8 +17,12 @@ object Period {
     private const val GAP_MAX = 60
     /** 달력 위 띠에는 예정일이 이만큼 남았을 때부터 보인다 */
     const val BAND_DAYS = 7
-    /** 표시하기 고르기 줄에서 생리를 가리키는 값(스티커 이모지와 겹치지 않게) */
-    const val BRUSH = "~period"
+    /** 배란은 다음 시작일 14일 전, 가임기는 배란 5일 전부터 다음 날까지로 본다 */
+    private const val OVULATION = 14L
+    private const val FERTILE_BEFORE = 5L
+    private const val FERTILE_AFTER = 1L
+    /** 예정일이 지났는데 기록이 없을 때 '늦어지고 있다'고 보는 날 수. 더 지나면 기록을 빠뜨린 것으로 본다 */
+    private const val LATE_MAX = 20L
 
     data class Run(val start: String, val end: String)
 
@@ -99,30 +103,130 @@ object Period {
         return best
     }
 
+    /** 달력에 막대로 그릴 한 토막. kind: rec 생리 · pred 생리 예정 · fertile 가임기 · ovul 배란일 */
+    data class Seg(val kind: String, val start: String, val end: String)
+
+    val SEG_LABEL = mapOf("rec" to "생리", "pred" to "생리 예정", "fertile" to "가임기", "ovul" to "배란일")
+
     /**
-     * 표시하기에서 날짜를 눌렀을 때 바뀐 기록.
-     * 빈 날: 전날이 기록한 날이면 그날만 이어 붙이고, 아니면 시작일로 보고 평균 기간만큼 채운다(다른 기록에 닿으면 거기까지).
-     * 기록한 날: 시작일이면 그 기간을 통째로 빼고, 마지막 날이면 그날만 빼고, 가운데면 그날을 마지막 날로(뒤를 뺀다).
+     * 생리 달력에 그릴 막대들(날짜순, 서로 겹치지 않는다).
+     * 배란·가임기는 이어진 두 시작일 사이에서 다음 시작일을 거꾸로 세어 짐작한다. 간격이 이상한 기록(빠뜨린 달)은 건너뛰고,
+     * 가임기가 생리 기간과 겹치면 겹친 만큼 뺀다. 가임기는 배란일 앞뒤 두 토막으로 나온다.
      */
-    fun toggle(dates: Collection<String>, date: String): List<String> {
+    fun segs(dates: Collection<String>?, today: String, count: Int = 3): List<Seg> {
+        val all = runs(dates).map { Seg("rec", it.start, it.end) } + predict(dates, today, count).map { Seg("pred", it.start, it.end) }
+        val out = ArrayList<Seg>()
+        all.forEachIndexed { i, r ->
+            out += r
+            val next = all.getOrNull(i + 1) ?: return@forEachIndexed
+            if (next.kind == "rec" && Dates.diffDays(next.start, r.start) !in GAP_MIN..GAP_MAX) return@forEachIndexed
+            val ovul = Dates.addDays(next.start, -OVULATION)
+            if (ovul <= r.end) return@forEachIndexed
+            val start = maxOf(Dates.addDays(ovul, -FERTILE_BEFORE), Dates.addDays(r.end, 1))
+            if (start < ovul) out += Seg("fertile", start, Dates.addDays(ovul, -1))
+            out += Seg("ovul", ovul, ovul)
+            out += Seg("fertile", Dates.addDays(ovul, 1), Dates.addDays(ovul, FERTILE_AFTER))
+        }
+        return out
+    }
+
+    /** 고른 날이 주기의 어디쯤인지: nth 생리 n일째(기록한 날만), cycleDay 주기 n일째(첫 기록 전이면 0) */
+    data class Day(val nth: Int, val cycleDay: Int, val kind: String?) {
+        /** '생리 2일째' / '배란 예정일 · 주기 15일째' / '생리 예정' / '주기 9일째' */
+        val text: String
+            get() {
+                val main = when {
+                    nth > 0 -> "생리 ${nth}일째"
+                    kind == "ovul" -> "배란 예정일"
+                    kind == "fertile" -> "가임기"
+                    kind == "pred" -> "생리 예정"
+                    else -> null
+                }
+                return listOfNotNull(main, if (cycleDay > 0 && nth == 0 && kind != "pred") "주기 ${cycleDay}일째" else null).joinToString(" · ")
+            }
+    }
+
+    fun day(dates: Collection<String>?, date: String, today: String): Day {
+        val all = segs(dates, today)
+        val seg = all.firstOrNull { date in it.start..it.end }
+        val last = all.lastOrNull { (it.kind == "rec" || it.kind == "pred") && it.start <= date }?.start
+        return Day(
+            nth = if (seg?.kind == "rec") Dates.diffDays(date, seg.start).toInt() + 1 else 0,
+            cycleDay = if (last != null) Dates.diffDays(date, last).toInt() + 1 else 0,
+            kind = seg?.kind,
+        )
+    }
+
+    /** next = 다음 예정일(늦어지는 중이면 지난 예정일), late = 예정일이 지난 날 수(아니면 0), fertile = 지금이거나 다가오는 가임기 */
+    data class Summary(val length: Int, val cycle: Int, val next: String, val late: Long, val ovulation: String?, val fertile: Run?)
+
+    /** 오늘 기준 한눈에. 기록이 없으면 null */
+    fun summary(dates: Collection<String>?, today: String): Summary? {
+        val last = runs(dates).lastOrNull() ?: return null
+        val (length, cycle) = stats(dates)
+        val due = Dates.addDays(last.start, cycle.toLong())
+        val over = Dates.diffDays(today, due)
+        val late = if (due > last.end && over in 1..LATE_MAX) over else 0
+        val all = segs(dates, today)
+        // 배란일 앞뒤로 나뉜 가임기를 한 기간으로 합친다
+        val fertile = ArrayList<Run>()
+        for (s in all.filter { it.kind == "fertile" || it.kind == "ovul" }) {
+            val prev = fertile.lastOrNull()
+            if (prev != null && Dates.addDays(prev.end, 1) == s.start) fertile[fertile.size - 1] = prev.copy(end = s.end) else fertile += Run(s.start, s.end)
+        }
+        return Summary(
+            length, cycle,
+            next = if (late > 0) due else predict(dates, today, 1).first().start,
+            late = late,
+            ovulation = all.firstOrNull { it.kind == "ovul" && it.start >= today }?.start,
+            fertile = fertile.firstOrNull { it.end >= today },
+        )
+    }
+
+    /** 지난 기록 한 번. cycle = 다음 기록 시작까지 며칠(마지막 기록은 null) */
+    data class Record(val start: String, val end: String, val days: Int, val cycle: Int?)
+
+    /** 지난 기록(최근 것부터) */
+    fun history(dates: Collection<String>?): List<Record> {
+        val rs = runs(dates)
+        return rs.mapIndexed { i, r ->
+            Record(r.start, r.end, Dates.diffDays(r.end, r.start).toInt() + 1, rs.getOrNull(i + 1)?.let { Dates.diffDays(it.start, r.start).toInt() })
+        }.reversed()
+    }
+
+    fun runAt(dates: Collection<String>, date: String): Run? = runs(dates).firstOrNull { date in it.start..it.end }
+
+    /** 이 날 시작: 평균 기간만큼 채운다(다른 기록에 닿으면 거기까지). 이미 기록한 날이면 그대로 */
+    fun start(dates: Collection<String>, date: String): List<String> {
         val set = dates.toSortedSet()
-        val run = runs(dates).firstOrNull { date in it.start..it.end }
-        if (run != null) {
-            when (date) {
-                run.start -> set.removeAll { it in run.start..run.end }
-                run.end -> set.remove(date)
-                else -> set.removeAll { it > date && it <= run.end }
-            }
-        } else if (Dates.addDays(date, -1) in set) {
-            set += date
-        } else {
-            val len = stats(dates).length
-            var d = date
-            for (i in 0 until len) {
-                if (d in set) break
-                set += d; d = Dates.addDays(d, 1)
-            }
+        var d = date
+        for (i in 0 until stats(dates).length) {
+            if (d in set) break
+            set += d
+            d = Dates.addDays(d, 1)
         }
         return set.toList()
+    }
+
+    /** 이 날 끝남: 기록 안이면 뒤를 빼고, 기록 뒤면 그날까지 늘린다. 이을 기록이 없으면 그대로 */
+    fun end(dates: Collection<String>, date: String): List<String> {
+        val set = dates.toSortedSet()
+        val run = runAt(dates, date)
+        if (run != null) set.removeAll { it > date && it <= run.end }
+        else extendable(dates, date)?.let {
+            var d = Dates.addDays(it.end, 1)
+            while (d <= date) { set += d; d = Dates.addDays(d, 1) }
+        }
+        return set.toList()
+    }
+
+    /** 이 날까지 늘릴 수 있는 바로 앞 기록(시작한 지 14일 안) */
+    fun extendable(dates: Collection<String>, date: String): Run? =
+        runs(dates).lastOrNull { it.end < date }?.takeIf { Dates.diffDays(date, it.start) < 14 }
+
+    /** 이 날이 든 기록을 통째로 뺀다 */
+    fun clear(dates: Collection<String>, date: String): List<String> {
+        val run = runAt(dates, date) ?: return dates.toList()
+        return dates.filter { it < run.start || it > run.end }
     }
 }

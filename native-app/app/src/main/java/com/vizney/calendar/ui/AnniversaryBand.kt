@@ -55,10 +55,10 @@ private const val BAND_TURN_MS = 4_000L
 
 /**
  * 달력 머리 줄 아래 기념일 띠(2026-12-13, 시안 A 테두리 띠). 하트 켠 일정도 함께(2026-12-16).
- * 여러 개면 4초마다 위로 넘어가고, 오늘이 기념일이면 그것만 고정. 누르면 기념일 목록.
+ * 여러 개면 4초마다 위로 넘어가고, 오늘이 기념일이면 그것만 고정. 누르면 다가오는 날 목록(생리 예정이 보일 때는 생리 달력).
  */
 @Composable
-fun AnniversaryBand(items: List<Anniversary>, onClick: () -> Unit) {
+fun AnniversaryBand(items: List<Anniversary>, onClick: (Anniversary) -> Unit) {
     if (items.isEmpty()) return
     val p = LocalPalette.current
     val count = items.size
@@ -79,7 +79,7 @@ fun AnniversaryBand(items: List<Anniversary>, onClick: () -> Unit) {
             .height(38.dp)
             .clip(shape)
             .border(1.dp, p.line, shape)
-            .clickable(role = Role.Button, onClickLabel = "다가오는 날 목록", onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = if (a.period) "생리 달력" else "다가오는 날 목록") { onClick(a) }
             .semantics { contentDescription = "다가오는 날: ${a.label}, ${a.ddayLabel}" + if (count > 1 && !pinned) ", ${count}개 중 ${cur % count + 1}번째" else "" }
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
