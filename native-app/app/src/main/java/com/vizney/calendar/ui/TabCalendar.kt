@@ -73,6 +73,7 @@ import com.vizney.calendar.domain.CalTabs
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.Marks
 import com.vizney.calendar.domain.Period
+import com.vizney.calendar.domain.Recurrence
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
 import com.vizney.calendar.ui.theme.categoryColor
@@ -81,6 +82,23 @@ import kotlin.math.abs
 
 // 탭 달력(직접 만드는 달력)의 탭 줄·달력 목록·아래 칸·만들기 화면, 그리고 날짜 스티커 창.
 // 달력 칸과 막대는 CalendarScreen 의 MonthGrid 가 일정과 같은 방식으로 그린다. 웹 components/TabCalendar.tsx 와 같은 문구.
+
+/** 날짜 아래 표시(생리 달력은 원, 체크 달력은 체크)의 색: 생리 달력은 삼성 헬스처럼 분홍(생리)·옅은 분홍(예정)·파랑(가임기)·진한 파랑(배란일)·옅은 회색(빈 날), 체크 달력은 달력 색(상대 것은 회색) */
+fun dotColor(kind: String, color: String, dark: Boolean): Color = when (kind) {
+    "rec" -> Color(if (dark) 0xFFF26B96 else 0xFFF0628F)
+    "pred" -> Color(if (dark) 0xFF7C3A50 else 0xFFF8BFD0)
+    "fertile" -> Color(if (dark) 0xFF7F96EE else 0xFF7D95EC)
+    "ovul" -> Color(if (dark) 0xFFAAB8FF else 0xFF4A5FD8)
+    "none" -> Color(if (dark) 0xFF3A3A3C else 0xFFDEDEDE)
+    "theirs" -> Color(if (dark) 0xFF636366 else 0xFFC7C7CC)
+    else -> categoryColor(color, dark)
+}
+
+/** 달력 고치기 화면으로: 기본 달력은 카테고리 화면, 나머지는 탭 달력 화면. id 가 없으면 새 달력(틀 고르기부터, open = 만든 뒤 그 탭 열기) */
+fun openTabEdit(tabs: List<CalTab>, id: String?, open: Boolean = false) {
+    val t = tabs.firstOrNull { it.id == id }
+    Nav.push(if (t?.kind == "events") Screen.CategoryEdit(t.id) else Screen.CalTabEdit(id, open = open && id == null))
+}
 
 /**
  * 달력 위 탭 줄: 일정 · (직접 만든 달력들). 칸을 나누지 않고 글자 너비만큼 왼쪽부터 놓아 달력이 하나든 열이든 같은 모양이다.
@@ -167,7 +185,12 @@ fun CalListSheet(s: Snapshot, value: String, month: YearMonth, today: String, on
             tabs.forEachIndexed { i, t ->
                 val dot = categoryColor(t.color, p.dark)
                 if (!manage) {
-                    ListRow(dot, t.name, if (t.hidden) "숨김" else CalTabs.summary(t, s.members.values, s.userId, month.toString(), today), value == t.id, dim = t.hidden) { onPick(t.id) }
+                    val sum = when {
+                        t.hidden -> "숨김"
+                        t.kind == "events" -> eventCount(s, t.id, month).let { if (it > 0) "이 달 일정 ${it}개" else "" }
+                        else -> CalTabs.summary(t, s.members.values, s.userId, month.toString(), today)
+                    }
+                    ListRow(dot, t.name, sum, value == t.id, dim = t.hidden) { onPick(t.id) }
                 } else Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 10.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconBtn(Ic.chevronUp, "${t.name} 위로", tint = if (i == 0) p.faint else p.ink) { if (i > 0) move(i, -1) }
                     IconBtn(Ic.chevronDown, "${t.name} 아래로", tint = if (i == tabs.lastIndex) p.faint else p.ink) { if (i < tabs.lastIndex) move(i, 1) }
@@ -190,12 +213,16 @@ fun CalListSheet(s: Snapshot, value: String, month: YearMonth, today: String, on
                 Text("새 달력", style = T.sans(16.sp, FontWeight.Bold))
             }
             Text(
-                if (manage) "스위치를 끄면 탭 줄에서만 빠지고 이 목록에서는 계속 열 수 있어요." else "되풀이되는 날을 일정과 따로 모아 보는 달력이에요. 일정 달력에는 보이지 않아요.",
+                if (manage) "스위치를 끄면 탭 줄에서만 빠지고 이 목록에서는 계속 열 수 있어요." else "되풀이되는 일을 일정과 따로 모아 보는 달력이에요. 일정 달력에는 섞이지 않아요.",
                 style = T.small, color = p.muted, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp),
             )
         }
     }
 }
+
+/** 기본 달력(탭 달력)의 그 달 일정 수(반복 일정은 그 달에 든 회차만큼) */
+private fun eventCount(s: Snapshot, catId: String, month: YearMonth): Int =
+    Recurrence.expandAll(s.events.values.filter { it.categoryId == catId }, month.atDay(1).toString(), month.atEndOfMonth().toString()).size
 
 /** 탭 달력 아래 칸의 틀: 날짜 + 한 마디(+ 달력 고치기) */
 @Composable
@@ -235,8 +262,9 @@ private fun PanelChip(text: String, on: Boolean = false, danger: Boolean = false
 }
 
 /**
- * 날짜를 찍는 달력의 아래 칸.
- * 찍을 것이 여럿이면 고르는 칩(붓)을 두고 날짜를 눌러 찍는다. 각자 쓰는 달력을 둘이 쓰면 고른 날에 누구 것이 있는지 칩으로 넣고 뺀다(상대 것도).
+ * 체크 달력의 아래 칸.
+ * 날짜를 두 번 누르면 찍히고, 고른 날은 여기 칩으로도 넣고 뺀다(각자 쓰는 달력을 둘이 쓰면 상대 것도).
+ * 찍을 것을 여러 개 둔 예전 달력에만 고르는 칩(붓) 줄이 있다.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -254,7 +282,7 @@ fun MarkPanel(tab: CalTab, date: String, month: YearMonth, today: String, s: Sna
                 PanelChip(item.name, on = brush == item.id, dot = categoryColor(item.color, p.dark)) { onBrush(item.id) }
             }
         }
-        if (each || !multi) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (m in people) {
                 val slot = CalTabs.record(tab, members, m.userId)[date]
                 val name = if (each) m.name.trim().ifEmpty { "상대방" } else tab.name
@@ -266,7 +294,7 @@ fun MarkPanel(tab: CalTab, date: String, month: YearMonth, today: String, s: Sna
                 }
             }
         }
-        Text(if (multi) "고른 것을 날짜에 눌러 찍어요. 다시 누르면 지워져요." else "날짜를 누르면 ${if (each) "내 것이 " else ""}들어가고, 다시 누르면 빠져요.", style = T.small, color = p.muted)
+        Text("날짜를 두 번 누르면 체크돼요. 다시 두 번 누르면 지워져요.", style = T.small, color = p.muted)
     }
 }
 
@@ -289,6 +317,13 @@ fun PeriodPanel(days: List<String>, date: String, today: String, onPick: (String
                 PanelChip("이 날 시작했어요", on = true) { change(Period.start(days, date)) }
                 if (Period.extendable(days, date) != null) PanelChip("이 날까지 했어요") { change(Period.end(days, date)) }
             } else Text("오늘이나 지난 날을 고르면 기록할 수 있어요.", style = T.small, color = p.muted, modifier = Modifier.padding(vertical = 10.dp))
+        }
+        // 원 색이 뜻하는 것
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            for ((kind, label) in listOf("rec" to "생리", "pred" to "예정", "fertile" to "가임기", "ovul" to "배란일")) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Box(Modifier.size(9.dp).clip(CircleShape).background(dotColor(kind, "", p.dark)))
+                Text(label, style = T.sans(12.5.sp), color = p.muted, maxLines = 1)
+            }
         }
         if (sum == null) {
             Text("시작한 날을 고르고 단추를 누르면 끝나는 날까지 채워져요. 지난 기록도 넣을수록 예정일이 잘 맞아요.", style = T.small, color = p.muted)
@@ -392,9 +427,59 @@ fun StickerSheet(date: String, s: Snapshot, onClose: () -> Unit) {
     if (custom) EmojiInputDialog(onDismiss = { custom = false }) { Repo.setSticker(date, it, true); custom = false }
 }
 
+/** 새 달력의 틀 한 줄 */
+@Composable
+private fun TemplateRow(lead: @Composable () -> Unit, name: String, note: String, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 68.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, p.line, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) { lead() }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name, style = T.sans(16.sp, FontWeight.Bold))
+            Text(note, style = T.small, color = p.muted)
+        }
+        Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(18.dp))
+    }
+}
+
 /**
- * 탭 달력 만들기·고치기·지우기. 달력마다 정하는 것: 이름 · 종류(만들 때만) · 찍을 것 · 누구 기록 · 쉬는 날 찾기에 쓰기.
- * 색은 저절로 정한다. 혼자 쓰면 '누구 기록'과 '쉬는 날 찾기'는 보이지 않는다.
+ * 새 달력: 틀 세 가지에서 고른다(2026-12-23 사용자: "템플릿에 기본 달력이랑 생리 주기, 원 하나 찍는 달력으로").
+ * 기본 달력은 카테고리 화면(이름·색·누구 일정·상대 알림)으로, 체크 달력은 이름 화면으로 가고, 생리 주기는 정할 것이 없어 바로 만든다.
+ */
+@Composable
+private fun TemplatePicker(screen: Screen.CalTabEdit, s: Snapshot) {
+    val p = LocalPalette.current
+    val tabs = s.calTabs
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        TopBar({ Nav.pop() }, title = "새 달력")
+        TemplateRow({ Icon(Ic.calendar, null, tint = p.ink, modifier = Modifier.size(18.dp)) }, "기본 달력", "일정 달력과 똑같이 써요. 제목·시간·반복·메모까지") {
+            Nav.replace(Screen.CategoryEdit(tab = true, open = screen.open))
+        }
+        Divider()
+        TemplateRow({ Icon(Ic.check, null, tint = categoryColor("green", p.dark), modifier = Modifier.size(20.dp)) }, "체크 달력", "날짜를 두 번 눌러 체크해요. 출근·운동·약처럼") {
+            Nav.replace(Screen.CalTabEdit(open = screen.open, kind = "mark"))
+        }
+        Divider()
+        if (tabs.none { it.kind == "period" }) {
+            TemplateRow({ Box(Modifier.size(12.dp).clip(CircleShape).background(dotColor("rec", "", p.dark))) }, "생리 주기", "생리·예정일·가임기·배란일을 원으로 보여 줘요") {
+                CalTabs.clean(tabs, CalTabs.PERIOD, "생리", "period", emptyList(), null, false, false)?.let {
+                    Repo.saveCalTab(it)
+                    if (screen.open) Nav.calTab = it.id
+                }
+                Nav.pop()
+            }
+            Divider()
+        }
+        Text("만든 달력은 달력 위 탭에서 따로 보이고, 일정 달력에는 섞이지 않아요.", style = T.small, color = p.muted, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
+    }
+}
+
+/**
+ * 탭 달력 만들기·고치기·지우기. 새 달력은 틀부터 고른다(TemplatePicker).
+ * 체크 달력에서 정하는 것: 이름 · 누구 기록 · 쉬는 날 찾기에 쓰기(찍을 것은 예전에 만든 달력에만 남아 있다). 색은 저절로 정한다.
+ * 혼자 쓰면 '누구 기록'과 '쉬는 날 찾기'는 보이지 않는다. 기본 달력은 카테고리 화면(CategoryEditScreen)에서 고친다.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -406,9 +491,17 @@ fun CalTabEditScreen(screen: Screen.CalTabEdit) {
     val tabs = s.calTabs
     val members = s.members.values
     val original = remember(screen.id) { tabs.firstOrNull { it.id == screen.id } }
+    if (original == null && screen.kind == null) return TemplatePicker(screen, s)
+    if (original != null && original.kind == "events") {
+        val catId = original.id
+        LaunchedEffect(catId) { Nav.replace(Screen.CategoryEdit(catId)) }
+        return
+    }
     var name by remember { mutableStateOf(original?.name ?: "") }
-    var kind by remember { mutableStateOf(original?.kind ?: "mark") }
+    val kind = original?.kind ?: "mark"
     val items = remember { mutableStateListOf<CalTabs.DraftItem>().apply { addAll(original?.items.orEmpty().map { CalTabs.DraftItem(it.id, it.name, it.rest) }) } }
+    // 찍을 것은 예전에 그렇게 만든 달력에서만 고친다(새 달력은 원 하나)
+    val hadItems = original?.items?.isNotEmpty() == true
     var who by remember { mutableStateOf(original?.who ?: "each") }
     var busy by remember { mutableStateOf(original?.busy ?: false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -417,7 +510,7 @@ fun CalTabEditScreen(screen: Screen.CalTabEdit) {
     var focusItem by remember { mutableStateOf<String?>(null) }
     // 서버가 받는 id 모양(categories·events 와 같은 글자)
     val newId = remember { Dates.newId() }
-    val id = original?.id ?: if (kind == "period") CalTabs.PERIOD else newId
+    val id = original?.id ?: newId
     val draft = CalTabs.clean(tabs, id, name.ifBlank { if (kind == "period") "생리" else "" }, kind, items.toList(), who, busy, original?.hidden ?: false)
     // 없앤 '찍을 것'에 찍어 둔 날은 같이 지워진다
     val gone = original?.items.orEmpty().filter { o -> draft != null && draft.items.none { it.id == o.id } }
@@ -432,7 +525,7 @@ fun CalTabEditScreen(screen: Screen.CalTabEdit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (original == null) focus.requestFocus() }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        TopBar({ Nav.pop() }, title = if (original == null) "새 달력" else "달력 고치기") {
+        TopBar({ Nav.pop() }, title = if (original == null) "체크 달력" else "달력 고치기") {
             if (original != null) Text("지우기", style = T.label, color = p.red, modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { confirmDelete = true }.padding(10.dp))
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -443,21 +536,15 @@ fun CalTabEditScreen(screen: Screen.CalTabEdit) {
                     name, { name = it.take(CalTabs.NAME_MAX) },
                     textStyle = big.copy(color = p.ink), cursorBrush = SolidColor(p.ink), singleLine = true,
                     modifier = Modifier.weight(1f).padding(vertical = 10.dp).focusRequester(focus),
-                    decorationBox = { inner -> Box { if (name.isEmpty()) Text(if (kind == "period") "생리" else "이름 (예: 근무, 운동)", style = big, color = p.faint, maxLines = 1); inner() } },
+                    decorationBox = { inner -> Box { if (name.isEmpty()) Text(if (kind == "period") "생리" else "이름 (예: 출근, 운동)", style = big, color = p.faint, maxLines = 1); inner() } },
                 )
             }
-            if (original == null && tabs.none { it.kind == "period" }) {
-                SectionLabel("종류")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip("날짜 찍기", kind == "mark") { kind = "mark" }
-                    Chip("생리 주기", kind == "period") { kind = "period" }
-                }
-            }
             if (kind == "period") {
-                Text("시작한 날을 넣으면 다음 예정일과 배란일·가임기를 보여 줘요. 두 사람이 한 기록을 같이 봐요.", style = T.small, color = p.muted)
+                Text(if (alone) "시작한 날을 넣으면 다음 예정일과 배란일·가임기를 원으로 보여 줘요." else "시작한 날을 넣으면 다음 예정일과 배란일·가임기를 원으로 보여 줘요. 두 사람이 한 기록을 같이 봐요.", style = T.small, color = p.muted)
             } else {
-                SectionLabel("찍을 것", Modifier.padding(top = 6.dp))
-                Column {
+                if (!hadItems) Text("날짜를 두 번 누르면 날짜 아래에 원 하나가 찍혀요. 출근·운동·약처럼 했는지만 적을 때 좋아요.", style = T.small, color = p.muted)
+                if (hadItems) SectionLabel("찍을 것", Modifier.padding(top = 6.dp))
+                if (hadItems) Column {
                     items.forEachIndexed { i, item ->
                         key(item.id) {
                             val fr = remember { FocusRequester() }
@@ -488,8 +575,8 @@ fun CalTabEditScreen(screen: Screen.CalTabEdit) {
                         Text("찍을 것 추가", style = T.sans(15.sp, FontWeight.Bold))
                     }
                 }
-                Text(
-                    if (items.isEmpty()) "비워 두면 달력 이름 한 가지로 찍어요. 주간·야간·비번처럼 나눠 적으려면 추가해 주세요." else "하루에 하나씩, 색이 다른 막대로 찍혀요. 주간·야간·비번처럼 나눠 적을 때 써요.",
+                if (hadItems) Text(
+                    if (items.isEmpty()) "비워 두면 달력 이름 한 가지로 찍어요." else "하루에 하나씩, 색이 다른 원으로 찍혀요.",
                     style = T.small, color = p.muted,
                 )
                 if (!alone) {

@@ -5,7 +5,7 @@ import { addDays, newId, todayKST, weekday } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
 import { BOT_NAME, BOT_NAME_MAX, botProfile, worthReading } from './bot';
 
-const KEY = 'couple-calendar-demo-v10';
+const KEY = 'couple-calendar-demo-v11';
 // 예시 두 사람: 지우(만든 사람, 자리 a)·하늘(들어온 사람, 자리 b)
 const PERSON_A = 'demo-a';
 const PERSON_B = 'demo-b';
@@ -64,6 +64,7 @@ const CAT = {
   todo: 'cat-todo',
   workout: 'cat-workout',
   work: 'cat-work',
+  shift: 'cat-shift',
 };
 
 function baseEvent(p: Partial<CalEvent> & Pick<CalEvent, 'title' | 'startDate'>): CalEvent {
@@ -113,6 +114,8 @@ export function seed(today = todayKST()): DemoData {
     { id: CAT.todo, name: '할 일', color: 'orange', owner: 'b', kind: 'todo', notify: false, sort: 3 },
     { id: CAT.workout, name: '운동', color: 'green', owner: 'a', kind: 'event', notify: false, sort: 4 },
     { id: CAT.work, name: '출근', color: 'gray', owner: 'b', kind: 'event', notify: false, sort: 5 },
+    // 기본 달력(탭으로 따로 쓰는 카테고리): 이 일정은 일정 달력에 섞이지 않고 '근무' 탭에서만 보인다
+    { id: CAT.shift, name: '근무', color: 'indigo', owner: 'a', kind: 'event', notify: false, sort: 6, tab: true },
   ];
 
   const brunch = baseEvent({ title: '성수동 브런치', startDate: d(2), startTime: '11:00', endTime: '13:00', memo: '11시 예약, 2명', createdBy: PERSON_B, updatedBy: PERSON_B });
@@ -273,11 +276,18 @@ export function seed(today = todayKST()): DemoData {
     a('event_updated', PERSON_A, 60 * 50, trip),
   ];
 
+  // 기본 달력 '근무'의 일정: 날마다 다른 것을 일정처럼 적는다
+  const shifts = [
+    ...[-20, -18, -13, -11, -6, -4, 1, 3, 8, 10].map((n) => baseEvent({ title: '출근', categoryId: CAT.shift, startDate: d(n) })),
+    ...[-19, -12, -5, 2, 9].map((n) => baseEvent({ title: '재택', categoryId: CAT.shift, startDate: d(n) })),
+    baseEvent({ title: '거래처 미팅', categoryId: CAT.shift, startDate: d(3), startTime: '14:00', endTime: '15:00', memo: '견적서 출력해 가기' }),
+  ];
+
   return {
     me: PERSON_A,
     members: [
       // 미리보기에서는 '출근'을 가려 둔 상태로 시작 — 카테고리 버튼에서 켜 볼 수 있다
-      // 탭 달력 예시 넷: 찍을 것이 여럿인 근무(지우, 쉬는 날 찾기에 씀) · 각자 쓰는 운동 · 생리 주기 · 함께 쓰는 당번
+      // 탭 달력 예시 넷: 기본 달력 '근무'(일정처럼 쓴다) · 체크 달력 '운동'(각자) · 생리 주기 · 체크 달력 '영양제'(함께)
       {
         userId: PERSON_A,
         role: 'a',
@@ -289,21 +299,10 @@ export function seed(today = todayKST()): DemoData {
           calTabs: {
             at: ago(9000),
             list: [
-              {
-                id: 'cal-shift',
-                name: '근무',
-                kind: 'mark',
-                color: 'blue',
-                busy: true,
-                items: [
-                  { id: '0', name: '주간', color: 'blue' },
-                  { id: '1', name: '야간', color: 'purple' },
-                  { id: '2', name: '비번', color: 'green', rest: true },
-                ],
-              },
-              { id: 'cal-gym', name: '운동', kind: 'mark', color: 'orange' },
+              { id: CAT.shift, name: '근무', kind: 'events', color: 'indigo' },
+              { id: 'cal-gym', name: '운동', kind: 'mark', color: 'green' },
               { id: 'period', name: '생리', kind: 'period', color: 'red' },
-              { id: 'cal-duty', name: '당번', kind: 'mark', color: 'teal', who: 'together', items: [{ id: '0', name: '분리수거', color: 'teal' }, { id: '1', name: '장보기', color: 'brown' }] },
+              { id: 'cal-pill', name: '영양제', kind: 'mark', color: 'orange', who: 'together' },
             ],
           },
           marks: {
@@ -312,20 +311,17 @@ export function seed(today = todayKST()): DemoData {
             dates: [],
             days: { [d(9)]: ['🏃'] },
             cals: {
-              'cal-shift': [-20, -19, -15, -14, -8, -7, -1, 0, 5, 6, 12, 13].map(d),
-              'cal-shift.1': [-18, -17, -12, -11, -5, -4, 2, 3, 8, 9].map(d),
-              'cal-shift.2': [-16, -13, -10, -9, -6, -3, -2, 1, 4, 7, 10, 11].map(d),
               'cal-gym': [-19, -16, -12, -9, -5, -2, 2, 6, 9].map(d),
-              'cal-duty': [-14, -7, 0, 7].map(d),
+              'cal-pill': [-12, -11, -10, -8, -7, -6, -5, -3, -2, -1, 0].map(d),
             },
           },
         },
       },
       // 하늘의 생리 기록 두 번(28일 간격) → 나흘 뒤가 다음 예정일이라 달력 위 띠에도 보인다
-      { userId: PERSON_B, role: 'b', name: '하늘', prefs: { marks: { days: { [d(3)]: ['🎂'] }, period: [-52, -51, -50, -49, -48, -24, -23, -22, -21, -20].map(d), cals: { 'cal-gym': [-18, -12, -11, -4, 3, 6].map(d), 'cal-duty.1': [-10, -3, 4].map(d) } } } },
+      { userId: PERSON_B, role: 'b', name: '하늘', prefs: { marks: { days: { [d(3)]: ['🎂'] }, period: [-52, -51, -50, -49, -48, -24, -23, -22, -21, -20].map(d), cals: { 'cal-gym': [-18, -12, -11, -4, 3, 6].map(d) } } } },
     ],
     categories,
-    events: [brunch, walk, trip, hike, recycle, grandma, met, firstTrip, dinner, friends, gym, work, ...past, ...todos],
+    events: [brunch, walk, trip, hike, recycle, grandma, met, firstTrip, dinner, friends, gym, work, ...shifts, ...past, ...todos],
     comments,
     memos,
     activity,

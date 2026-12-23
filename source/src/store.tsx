@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { NOTIFY_ITEMS, notifyGroupOf, wantsNotify, type NotifyGroup } from './lib/notify';
 import type { Activity, CalTab, CalEvent, Category, Comment, DiaryPhoto, DiaryPost, Member, Memo } from './lib/types';
+import { isEventCat } from './lib/types';
 import type { AuthUser, Repo, Table } from './lib/repo';
 import { isDemo } from './lib/config';
 import { localRepo } from './lib/localRepo';
@@ -202,7 +203,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // 할 일 카테고리가 없으면 처음 적을 때 숨은 카테고리를 만든다(addTodo)
   const canWriteTodo = Boolean(me && (!todoCategory || todoCategory.owner === 'both' || todoCategory.owner === me.role));
   /** 일정 카테고리가 하나뿐이면 일정마다 카테고리 이름을 적지 않는다 */
-  const oneCategory = useMemo(() => categories.filter((c) => c.kind !== 'todo').length <= 1, [categories]);
+  const oneCategory = useMemo(() => categories.filter(isEventCat).length <= 1, [categories]);
   const unread = useMemo(() => {
     if (!me) return 0;
     const seen = me.prefs.seenAt ?? '';
@@ -227,7 +228,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const catOf = useCallback((e: CalEvent | null | undefined) => (e?.categoryId && catMap.get(e.categoryId)) || FALLBACK, [catMap]);
 
   const defaultCategoryId = useCallback(
-    () => (categories.find((c) => c.kind === 'event' && c.owner === 'both') ?? categories.find((c) => c.kind === 'event'))?.id ?? null,
+    () => (categories.find((c) => isEventCat(c) && c.owner === 'both') ?? categories.find(isEventCat))?.id ?? null,
     [categories],
   );
 
@@ -248,7 +249,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [me, hidden, showToast],
   );
 
-  const calTabs = useMemo(() => calTabsOf(members), [members]);
+  // 기본 달력(tab 표시가 붙은 카테고리)까지 끼운 탭 달력 목록
+  const calTabs = useMemo(() => calTabsOf(members, categories), [members, categories]);
   /** 서버와 같은 규칙(lib/calTabs.ts)으로 바뀐 사람들을 먼저 화면에 넣고 보낸다 */
   const editMembers = useCallback(
     (fn: string, p: Record<string, unknown>, changed: Member[]) => {
@@ -268,13 +270,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const saveCalTab = useCallback(
     (tab: TabDraft) => {
       // 서버와 같은 함수로 다듬어(색 정하기 등) 먼저 보인 모양과 저장된 모양이 같다
-      const clean = cleanTab(calTabsOf(members), tab);
-      if (me && clean) editMembers('saveCalTab', { tab }, saveTab(members, me.userId, clean, new Date().toISOString()));
+      const clean = cleanTab(calTabsOf(members, categories), tab);
+      if (me && clean) editMembers('saveCalTab', { tab }, saveTab(members, me.userId, clean, new Date().toISOString(), categories));
     },
-    [members, me, editMembers],
+    [members, categories, me, editMembers],
   );
-  const orderCalTabs = useCallback((ids: string[]) => me && editMembers('orderCalTabs', { ids }, orderTabs(members, me.userId, ids, new Date().toISOString())), [members, me, editMembers]);
-  const deleteCalTab = useCallback((id: string) => me && editMembers('deleteCalTab', { id }, deleteTab(members, me.userId, id, new Date().toISOString())), [members, me, editMembers]);
+  const orderCalTabs = useCallback((ids: string[]) => me && editMembers('orderCalTabs', { ids }, orderTabs(members, me.userId, ids, new Date().toISOString(), categories)), [members, categories, me, editMembers]);
+  const deleteCalTab = useCallback((id: string) => me && editMembers('deleteCalTab', { id }, deleteTab(members, me.userId, id, new Date().toISOString(), categories)), [members, categories, me, editMembers]);
   const setSticker = useCallback((p: { date: string; emoji: string; on: boolean }) => me && editMembers('setSticker', p, editSticker(members, me.userId, p)), [members, me, editMembers]);
 
   const setNotify = useCallback(

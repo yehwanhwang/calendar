@@ -387,6 +387,29 @@ describe('탭 달력에 날짜 맡기기', () => {
     expect((await marksOf(s, a)).a.cals).toEqual({ 'tab-000002': ['2026-12-28', '2026-12-29'] });
   });
 
+  it('기본 달력(따로 보는 일정 달력)은 날짜를 찍지 않고 그 달력의 일정으로 넣는다', async () => {
+    const s = setup();
+    const { a } = await couple(s);
+    await s.call('setAiConsent', a, { on: true });
+    const cat = { id: 'cat-000001', name: '근무', color: 'indigo', owner: 'both', kind: 'event', notify: false, sort: 9, tab: true };
+    await s.call('saveCategory', a, { category: cat });
+    await s.call('saveEvent', a, { event: { id: 'evt-000001', title: '출근', categoryId: cat.id, startDate: '2026-12-24', endDate: '2026-12-24', startTime: null, endTime: null, repeat: 'none', repeatDays: [], memo: '', checklist: [] } });
+    const add = (over) => ({ kind: 'event', title: '', date: '', endDate: '', startTime: '', endTime: '', repeat: 'none', category: '', memo: '', ...over });
+    s.queue.push(answer({ reply: '넣었어요.', adds: [add({ title: '출근', date: '2026-12-29', category: '근무' }), add({ title: '치과', date: '2026-12-30' })], marks: [mark({ calendar: '근무', dates: ['2026-12-31'] })] }));
+    const r = await s.call('askAi', a, { id: 'msg_000001', text: '29일 출근이고 30일은 치과야' });
+    const sent = s.ai.at(-1).messages[0].content[0].text;
+    // 카테고리 목록·기본 카테고리에는 없고 따로 적힌다. 받은 일정에는 어느 달력 것인지 붙는다
+    expect(sent).toContain('[따로 보는 일정 달력] 근무');
+    expect(sent).not.toMatch(/\[카테고리\][^\n]*근무/);
+    expect(sent).toContain('출근 · 근무 달력');
+    expect(sent).not.toContain('- 근무');
+    const events = (await s.call('sync', a)).data.changes.events;
+    expect(events.find((e) => e.title === '출근' && e.startDate === '2026-12-29').categoryId).toBe(cat.id);
+    expect(events.find((e) => e.title === '치과').categoryId).not.toBe(cat.id);
+    // 날짜 찍기(marks)로는 들어가지 않는다
+    expect(r.data.reply.added.items.map((x) => x.kind)).toEqual(['event', 'event']);
+  });
+
   it('생리는 시작한 날만 말해도 평균만큼 채우고, 끝난 날을 말하면 거기까지', async () => {
     const s = setup();
     const { a, b } = await couple(s);

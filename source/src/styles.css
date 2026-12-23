@@ -5236,6 +5236,112 @@ button.news-card:disabled {
 .screen.calendar.tabbed {
   padding-bottom: calc(var(--tabbar) + var(--safe-b));
 }
+
+/* 체크 달력은 체크 표시(.pcheck, 2026-12-23 23:18 사용자 "표시도 체크로 바꿀까?"), 생리 달력은 원(.pdot). 날짜 아래, 칸 한가운데(2026-12-23 사용자: 삼성 헬스 여성 건강 달력처럼, "다만 원이 날짜 아래쪽으로" → "원이 칸의 중간에 찍히는 게 낫지 않을까?").
+   칸이 낮아 한가운데가 숫자와 겹치면 숫자 바로 아래로 내린다. 생리 달력의 분홍·파랑은 사용자가 고른 색이라 흑백 규칙의 예외다 */
+:root {
+  --p-rec: #f0628f;
+  --p-pred: #f8bfd0;
+  --p-fertile: #7d95ec;
+  --p-ovul: #4a5fd8;
+  --p-none: #dedede;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --p-rec: #f26b96;
+    --p-pred: #7c3a50;
+    --p-fertile: #7f96ee;
+    --p-ovul: #aab8ff;
+    --p-none: #3a3a3c;
+  }
+}
+.tab-dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: max(35px, calc(50% - 7px));
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+}
+.pdot {
+  flex: none;
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--c, var(--label));
+}
+.pdot.theirs {
+  background: var(--label3);
+}
+.pdot.rec {
+  background: var(--p-rec);
+}
+.pdot.pred {
+  background: var(--p-pred);
+}
+.pdot.fertile {
+  background: var(--p-fertile);
+}
+.pdot.ovul {
+  background: var(--p-ovul);
+}
+.pdot.none {
+  background: var(--p-none);
+}
+.screen.calendar.wide .tab-dots {
+  top: max(38px, calc(50% - 8px));
+}
+.screen.calendar.wide .pdot {
+  width: 16px;
+  height: 16px;
+}
+/* 체크 달력의 체크: 내 것은 달력 색, 상대 것은 회색 */
+.tab-dots.checks {
+  top: max(32px, calc(50% - 10.5px));
+  gap: 0;
+}
+.screen.calendar.wide .tab-dots.checks {
+  top: max(36px, calc(50% - 12px));
+}
+.pcheck {
+  flex: none;
+  display: inline-flex;
+  color: var(--c, var(--label));
+}
+.pcheck.theirs {
+  color: var(--label3);
+}
+.tp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--label2);
+}
+.tp-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.tp-legend .pdot {
+  width: 9px;
+  height: 9px;
+}
+.cal-tpl .row {
+  gap: 12px;
+}
+.tpl-ic {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1px var(--sep);
+}
 .tab-panel {
   flex: none;
   display: flex;

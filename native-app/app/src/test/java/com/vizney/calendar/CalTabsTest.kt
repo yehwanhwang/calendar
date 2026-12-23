@@ -2,6 +2,7 @@ package com.vizney.calendar
 
 import com.vizney.calendar.domain.CalTab
 import com.vizney.calendar.domain.CalTabs
+import com.vizney.calendar.domain.Category
 import com.vizney.calendar.domain.Marks
 import com.vizney.calendar.domain.Member
 import com.vizney.calendar.domain.MemberPrefs
@@ -142,6 +143,63 @@ class CalTabsTest {
         assertEquals(listOf("생리", "가임기", "배란일", "", "생리 예정"), bars.occs.take(5).map { it.event.title })
         assertEquals(listOf(false, false, false, false, true), bars.occs.take(5).map { bars.style[it.key]!!.soft })
         assertEquals("예정 D-8", CalTabs.summary(period, list, "a", "2026-12", today))
+    }
+
+    @Test fun eventCalendarsFromTabCategories() {
+        var list = listOf(member("a", "지우"), member("b", "하늘"))
+        val work = Category(id = "cat-000001", name = "근무", color = "indigo", notify = false, sort = 9, tab = true)
+        val cats = listOf(Category(id = "cat-000000", name = "일정", sort = 1), work, Category(id = "cat-todo", name = "할 일", kind = "todo", tab = true))
+        assertEquals(true, cats[0].isEvent)
+        assertEquals(false, work.isEvent)
+        list = list.with(CalTabs.save(list, "a", tab("tab-000001", "운동"), at, cats))
+        // 기본 달력 = tab 표시가 붙은 일정 카테고리. 이름·색은 카테고리 것
+        assertEquals(
+            listOf(CalTab("cat-000001", "근무", "events", "indigo"), CalTab("tab-000001", "운동", "mark", "blue")),
+            CalTabs.of(list, cats),
+        )
+        // 날짜를 찍는 규칙은 기본 달력을 보지 않는다
+        assertEquals(listOf("tab-000001"), CalTabs.of(list).map { it.id })
+        assertEquals(emptyList<Member>(), CalTabs.editDays(list, "a", "cat-000001", null, listOf(today), emptyList(), today))
+        // 순서를 바꾸고 탭 줄에서 숨긴다(이름은 못 바꾼다)
+        list = list.with(CalTabs.order(list, "b", listOf("tab-000001", "cat-000001"), "2026-12-23T00:00:01Z", cats))
+        val hidden = CalTabs.clean(CalTabs.of(list, cats), "cat-000001", "다른 이름", "mark", emptyList(), null, false, true)!!
+        assertEquals(CalTab("cat-000001", "근무", "events", "indigo", hidden = true), hidden)
+        list = list.with(CalTabs.save(list, "b", hidden, "2026-12-23T00:00:02Z", cats))
+        assertEquals(listOf("tab-000001" to false, "cat-000001" to true), CalTabs.of(list, cats).map { it.id to it.hidden })
+        assertEquals(null, CalTabs.clean(CalTabs.of(list, cats), "cat-000009", "새것", "events", emptyList(), null, false, false))
+        // 카테고리 이름·색을 고치면 따라오고, 카테고리가 없어지면 목록에서 빠진다
+        assertEquals(CalTab("cat-000001", "회사", "events", "teal", hidden = true), CalTabs.of(list, listOf(work.copy(name = "회사", color = "teal")))[1])
+        assertEquals(listOf("tab-000001"), CalTabs.of(list, cats.take(1)).map { it.id })
+        // 그릴 것·한 마디·요약은 화면이 일정으로 한다
+        assertEquals(0, CalTabs.bars(hidden, list, "a", today).occs.size)
+        assertEquals("", CalTabs.summary(hidden, list, "a", "2026-12", today))
+        assertEquals("", CalTabs.dayLabel(hidden, list, "a", today))
+    }
+
+    @Test fun dotsUnderDates() {
+        var list = listOf(member("a", "지우"), member("b", "하늘"))
+        list = list.with(CalTabs.save(list, "a", tab("tab-000001", "운동"), at))
+        list = list.with(CalTabs.editDays(list, "a", "tab-000001", null, listOf("2026-12-24", "2026-12-25"), emptyList(), today))
+        list = list.with(CalTabs.editDays(list, "b", "tab-000001", null, listOf("2026-12-25"), emptyList(), today))
+        var dots = CalTabs.dots(CalTabs.of(list)[0], list, "a", today)
+        // 각자 쓰는 달력을 둘 다 쓰면 내 원 + 상대 원(회색)
+        assertEquals(listOf("mine"), dots["2026-12-24"]!!.map { it.kind })
+        assertEquals(listOf("mine" to "blue", "theirs" to "gray"), dots["2026-12-25"]!!.map { it.kind to it.color })
+        // 함께 쓰는 달력은 누가 찍든 원 하나
+        list = list.with(CalTabs.save(list, "a", tab("tab-000002", "영양제", who = "together", tabs = CalTabs.of(list)), at))
+        list = list.with(CalTabs.editDays(list, "b", "tab-000002", null, listOf("2026-12-24"), emptyList(), today))
+        list = list.with(CalTabs.editDays(list, "a", "tab-000002", null, listOf("2026-12-24"), emptyList(), today))
+        assertEquals(listOf("mine"), CalTabs.dots(CalTabs.of(list)[1], list, "a", today)["2026-12-24"]!!.map { it.kind })
+        // 생리 달력: 날마다 하나, 생리·예정·가임기·배란일
+        val period = CalTabs.clean(emptyList(), "period", "생리", "period", emptyList(), null, false, false)!!
+        val days = listOf("2026-11-01", "2026-11-02", "2026-11-03", "2026-11-29", "2026-11-30", "2026-12-01")
+        val both = listOf(member("a", "지우"), member("b", "하늘", Marks(period = days)))
+        dots = CalTabs.dots(period, both, "a", today)
+        assertEquals(listOf(CalTabs.Dot("rec", "red", "생리")), dots["2026-11-29"])
+        assertEquals(listOf("pred"), dots["2026-12-27"]!!.map { it.kind })
+        assertEquals(listOf("ovul"), dots["2026-12-13"]!!.map { it.kind })
+        assertEquals(listOf("fertile" to "가임기"), dots["2026-12-14"]!!.map { it.kind to it.label })
+        assertEquals(true, dots.values.all { it.size == 1 })
     }
 
     @Test fun words() {

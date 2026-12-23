@@ -20,7 +20,12 @@ export interface Category {
   /** 바뀌면 상대에게 알림을 보낼지 */
   notify: boolean;
   sort: number;
+  /** 탭 달력으로 따로 쓰는 카테고리('기본 달력' 템플릿): 이 일정은 일정 달력에서 빠지고 제 탭에서만 보인다. 일정 편집·대화는 보통 일정 그대로 */
+  tab?: boolean;
 }
+
+/** 일정 달력에서 카테고리로 보이는 것: 할 일(숨은 카테고리)과 탭 달력으로 따로 쓰는 카테고리는 뺀다 */
+export const isEventCat = (c: Category): boolean => c.kind !== 'todo' && !c.tab;
 
 export interface ChecklistItem {
   id: string;
@@ -157,8 +162,8 @@ export interface CalTab {
   /** 직접 만든 달력 id | 'period'(생리) | 'work'(예전 출근 밑줄을 잇는 달력) */
   id: string;
   name: string;
-  /** mark = 날짜 찍기, period = 생리 주기. 종류를 더하면 여기에 */
-  kind: 'mark' | 'period';
+  /** events = 기본 달력(일정 달력과 똑같이 쓴다. id 는 tab 표시가 붙은 카테고리 id, 이름·색도 그 카테고리 것), mark = 원 하나 찍는 달력, period = 생리 주기 */
+  kind: 'events' | 'mark' | 'period';
   color: ColorName;
   /** 찍을 것. 없으면 달력 이름 한 가지로 찍는다 */
   items?: CalTabItem[];

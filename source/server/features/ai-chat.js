@@ -145,10 +145,10 @@ const CHAT_SYSTEM = `너는 캘린더 앱의 AI 야. 앱의 대화 탭(예전 �
   - kind: 정해진 때에 가거나 만나거나 하는 것(약속·예약·수업·경기·여행·병원·모임) = 'event'. 그날 처리하면 되는 일(등록·재등록·결제·신청·연락·사기·내기·챙기기) = 'todo'.
   - date: YYYY-MM-DD. 연도 없이 말한 날짜가 오늘보다 앞이면 다음 해. '다음 주 화요일'·'모레'도 날짜로 바꾼다. 언제인지 알 수 없으면 넣지 말고 reply 에서 언제인지 묻는다.
   - title: 날짜·시간을 뺀 짧은 이름(예: '수영 재등록', '치과').
-  - event 일 때만: startTime·endTime 은 HH:MM(말하지 않았으면 빈 글, 시작만 있으면 endTime 빈 글), endDate 는 여러 날일 때만 YYYY-MM-DD(아니면 빈 글), repeat 은 매주·매달·매년이라 했을 때만(아니면 'none'), category 는 [카테고리] 가운데 하나의 이름(모르면 빈 글), memo 는 장소·준비물처럼 말에 나온 덧붙일 것(없으면 빈 글). todo 면 이 칸들은 빈 글·'none'.
+  - event 일 때만: startTime·endTime 은 HH:MM(말하지 않았으면 빈 글, 시작만 있으면 endTime 빈 글), endDate 는 여러 날일 때만 YYYY-MM-DD(아니면 빈 글), repeat 은 매주·매달·매년이라 했을 때만(아니면 'none'), category 는 [카테고리] 가운데 하나의 이름(모르면 빈 글. [따로 보는 일정 달력]에 맞는 일이면 그 달력 이름), memo 는 장소·준비물처럼 말에 나온 덧붙일 것(없으면 빈 글). todo 면 이 칸들은 빈 글·'none'.
   - 받은 일정·할 일에 이미 있는 것은 다시 넣지 않는다.
   - 넣었다면 reply 에서 무엇을 언제 어디(일정/할 일)에 넣었는지 한 문장으로 말한다(예: '3월 21일 할 일에 수영 재등록을 넣어 뒀어요'). 직접 넣으라고 하지 않는다.
-- marks: [탭 달력]에 날짜를 넣거나 뺄 때(최대 ${MAX_MARKS}개). 탭 달력은 되풀이되는 날(근무·운동·당번·생리 등)을 일정과 따로 모아 두려고 이 사람이 직접 만든 달력이다. '1월 출근은 4, 6, 11일이야', '다음 주 월·화는 야간이야', '6일 수영 빼 줘', '오늘 생리 시작했어'처럼 [탭 달력]에 있는 달력에 맞는 말이면 adds 가 아니라 marks 로 바로 넣는다. 맞는 탭 달력이 없으면 비워 둔다(시간이 정해진 한 번의 일이면 adds 로).
+- marks: [탭 달력]에 날짜를 넣거나 뺄 때(최대 ${MAX_MARKS}개). 탭 달력은 되풀이되는 날(근무·운동·당번·생리 등)을 일정과 따로 모아 두려고 이 사람이 직접 만든 달력이다. '1월 출근은 4, 6, 11일이야', '다음 주 월·화는 야간이야', '6일 수영 빼 줘', '오늘 생리 시작했어'처럼 [탭 달력]에 있는 달력에 맞는 말이면 adds 가 아니라 marks 로 바로 넣는다. 맞는 탭 달력이 없으면 비워 둔다(시간이 정해진 한 번의 일이면 adds 로). [따로 보는 일정 달력]은 날짜를 찍는 달력이 아니라 일정을 넣는 달력이라 marks 가 아니라 adds 의 event 로 넣고 category 에 그 달력 이름을 적는다(여러 날이면 날마다 하나씩).
   - calendar: [탭 달력]에 적힌 이름 그대로. item: 그 달력에 '찍을 것'이 적혀 있으면 그 가운데 하나의 이름 그대로(예: '야간'), 없는 달력이면 빈 글. 찍을 것이 여럿인데 무엇인지 말하지 않았으면 넣지 말고 reply 에서 묻는다. 하루에는 하나만 찍힌다(다른 것을 넣으면 바뀐다).
   - dates: YYYY-MM-DD 목록(최대 ${MAX_MARK_DAYS}개). '매주 화·목'처럼 말하면 말한 기간(없으면 이번 달 남은 날)의 날짜를 모두 풀어 적는다.
   - action: 넣기 'add', 빼기 'remove'. 옮기기('6일 출근이 7일로 바뀌었어')는 빼기와 넣기 두 개로.
@@ -209,6 +209,7 @@ export default (ctx) => {
       const time = e.startTime ? `${e.startTime}${e.endTime ? `–${e.endTime}` : ''}` : '종일';
       const span = o.date !== o.endDate ? `${dayText(o.date)}~${dayText(o.endDate)}` : dayText(o.date);
       const bits = [`${span} ${time} ${e.title}`];
+      if (cats[e.categoryId]?.tab) bits.push(`${cats[e.categoryId].name} 달력`);
       if (e.starred) bits.push('하트(기다리는 날)');
       const left = (e.checklist ?? []).filter((c) => !c.done).map((c) => c.text);
       if (left.length) bits.push(`안 챙긴 준비물: ${left.join(', ').slice(0, 150)}`);
@@ -218,12 +219,15 @@ export default (ctx) => {
     const todos = all
       .filter((e) => cats[e.categoryId]?.kind === 'todo' && e.createdBy === me.userId && e.startDate >= day && e.startDate <= addDays(day, 7))
       .flatMap((e) => e.checklist.filter((c) => !c.done).map((c) => `- ${dayText(e.startDate)} ${c.text}`));
-    const catNames = live('categories')
+    const evCats = live('categories')
       .map((r) => r.data)
-      .filter((c) => c.kind !== 'todo')
-      .map((c) => c.name);
+      .filter((c) => c.kind !== 'todo');
+    const catNames = evCats.filter((c) => !c.tab).map((c) => c.name);
+    // 기본 달력(탭으로 따로 보는 카테고리): 일정으로 넣되 그 이름을 category 로
+    const tabNames = evCats.filter((c) => c.tab).map((c) => c.name);
     return [
       `[카테고리] ${catNames.join(', ') || '없음'} (기본: ${defaultCategory(me)?.name ?? '없음'})\n`,
+      ...(tabNames.length ? [`[따로 보는 일정 달력] ${tabNames.join(', ')}\n`] : []),
       `${tabsText(me, day)}\n`,
       `[일정: ${dayText(addDays(day, -3))} ~ ${dayText(addDays(day, AHEAD))}]\n${occs.length ? occs.slice(0, 60).map(line).join('\n') : '없음'}`,
       `\n[내 남은 할 일(일주일)]\n${todos.length ? todos.slice(0, 30).join('\n') : '없음'}`,
@@ -316,7 +320,7 @@ export default (ctx) => {
   function defaultCategory(me) {
     const cats = live('categories')
       .map((r) => r.data)
-      .filter((c) => c.kind !== 'todo')
+      .filter((c) => c.kind !== 'todo' && !c.tab)
       .sort((x, y) => (x.sort ?? 99) - (y.sort ?? 99));
     return cats.find((c) => c.owner === me.role) ?? cats.find((c) => c.owner === 'both') ?? cats[0] ?? null;
   }

@@ -15,7 +15,7 @@ import { AiKeySheet, aiKeyLabel } from './AiKeySheet';
 import { BOT_NAME_MAX, botProfile } from '../lib/bot';
 import { preparePhoto } from '../lib/photos';
 import { BotAvatar } from './BotAvatar';
-import { ownerLabel } from '../lib/types';
+import { isEventCat, ownerLabel } from '../lib/types';
 import { APP_DOWNLOAD_URL, BRAND_NAME, LEGAL_PAGES_LIVE, PRIVACY_URL, TERMS_URL, partnerCall } from '../lib/brand';
 import { CategoryEditorSheet, blankCategory } from './CategoryViews';
 import { TrashSheet } from './TrashSheet';
@@ -159,7 +159,7 @@ export function SettingsView() {
         <p className="group-label">카테고리</p>
         <div className="group">
           {/* 할 일은 날짜마다 적는 것이라 카테고리로 보이지 않는다(앱과 같게) */}
-          {categories.filter((c) => c.kind !== 'todo').map((c) => (
+          {categories.filter(isEventCat).map((c) => (
             <button key={c.id} type="button" className="row" onClick={() => setEditing(c)}>
               <Dot color={c.color} />
               <span className="k">{c.name}</span>

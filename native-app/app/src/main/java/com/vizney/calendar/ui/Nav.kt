@@ -22,10 +22,12 @@ sealed interface Screen {
     data class DiaryPost(val id: String) : Screen
     data object Settings : Screen
     data object Search : Screen
-    data class CategoryEdit(val id: String? = null) : Screen
+    /** tab = 새 기본 달력(탭 달력으로 따로 쓰는 카테고리) 만들기, open = 만든 뒤 그 탭을 바로 열기 */
+    data class CategoryEdit(val id: String? = null, val tab: Boolean = false, val open: Boolean = false) : Screen
     /** 탭 달력 만들기(id 없음)·이름 바꾸기·지우기 */
     /** open = 저장하면 그 달력을 바로 연다(달력 화면의 목록에서 새로 만들 때) */
-    data class CalTabEdit(val id: String? = null, val open: Boolean = false) : Screen
+    /** id 가 없으면 새 달력: kind 가 없으면 템플릿 고르기부터, 'mark' 면 체크 달력 만들기 */
+    data class CalTabEdit(val id: String? = null, val open: Boolean = false, val kind: String? = null) : Screen
     /** 둘 다 쉬는 날 목록·물어보기, 내 쉬는 날 설정 */
     data object FreeTime : Screen
     data object OffPattern : Screen
@@ -58,12 +60,13 @@ object Nav {
     var copyFrom by mutableStateOf<String?>(null)
     val copyPicks = mutableStateListOf<String>()
 
-    fun startCopy(eventId: String, fromDate: String) {
+    /** inTab = 기본 달력(탭 달력)의 일정을 복사할 때 그 탭(복사한 일정이 보이는 달력에서 날을 고르게) */
+    fun startCopy(eventId: String, fromDate: String, inTab: String = "") {
         copyPicks.clear()
         copyFrom = eventId
         stack.clear()
         tab = Tab.Calendar
-        calTab = ""
+        calTab = inTab
         sheetOpen = false
         selected = fromDate
         jumpTo = fromDate
@@ -99,11 +102,11 @@ object Nav {
         stack.add(s)
     }
 
-    /** 일정을 저장·삭제한 뒤: 달력의 그 날로 */
-    fun goHome(date: String?) {
+    /** 일정을 저장·삭제한 뒤: 달력의 그 날로. 기본 달력(탭 달력)의 일정이면 그 탭(inTab)으로 */
+    fun goHome(date: String?, inTab: String = "") {
         stack.clear()
         tab = Tab.Calendar
-        calTab = ""
+        calTab = inTab
         if (date != null) {
             selected = date
             jumpTo = date

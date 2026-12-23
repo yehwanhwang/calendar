@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { go, useStore } from '../store';
 import type { Category, ColorName, Member, Who } from '../lib/types';
-import { COLORS, ROLE_PAIR, ownerLabel } from '../lib/types';
+import { COLORS, ROLE_PAIR, isEventCat, ownerLabel } from '../lib/types';
 import { partnerCall } from '../lib/brand';
 import { newId } from '../lib/dates';
 import { Dot, Icon, Segmented, Sheet, Switch, TintButton } from './ui';
@@ -36,7 +36,7 @@ export function CategoryFilterSheet({ onClose }: { onClose: () => void }) {
       <div className="group-wrap">
         <div className="group">
           {/* 할 일은 날짜마다 적는 것이라 카테고리로 보이지 않는다 */}
-          {categories.filter((c) => c.kind !== 'todo').map((c) => {
+          {categories.filter(isEventCat).map((c) => {
             const on = !hidden.has(c.id);
             return (
               <button key={c.id} type="button" className={`row c-${c.color}`} role="checkbox" aria-checked={on} onClick={() => void toggleHidden(c.id)}>
@@ -70,7 +70,7 @@ export function CategoryFilterSheet({ onClose }: { onClose: () => void }) {
 /** 일정 편집에서 카테고리 고르기 */
 export function CategoryPickerSheet({ value, onPick, onClose }: { value: string | null; onPick: (c: Category) => void; onClose: () => void }) {
   const { categories, me, partner, alone } = useStore();
-  const list = categories.filter((c) => c.kind !== 'todo');
+  const list = categories.filter(isEventCat);
   return (
     <Sheet title="카테고리" onClose={onClose}>
       <div className="group-wrap">
@@ -94,14 +94,23 @@ export function blankCategory(sort: number, owner: Who = 'both'): Category {
   return { id: newId(), name: '', color: 'blue', owner, kind: 'event', notify: true, sort };
 }
 
-/** 카테고리 이름·색·누구·알림 고치기 */
-export function CategoryEditorSheet({ category, onClose }: { category: Category; onClose: () => void }) {
+/** 새 기본 달력(탭으로 따로 쓰는 카테고리). 되풀이되는 일정을 담는 곳이라 상대 알림은 꺼 둔 채로 시작한다 */
+export function blankTabCategory(categories: readonly Category[], owner: Who = 'both'): Category {
+  const used = new Set(categories.map((c) => c.color));
+  const color = (['blue', 'green', 'orange', 'purple', 'teal', 'pink', 'brown', 'indigo', 'mint', 'yellow'] as ColorName[]).find((c) => !used.has(c)) ?? 'blue';
+  return { id: newId(), name: '', color, owner, kind: 'event', notify: false, sort: categories.reduce((n, c) => Math.max(n, c.sort), 0) + 1, tab: true };
+}
+
+/** 카테고리 이름·색·누구·알림 고치기. 기본 달력(tab 이 붙은 카테고리)도 이 창으로 만들고 고친다 */
+export function CategoryEditorSheet({ category, onClose, onSaved }: { category: Category; onClose: () => void; onSaved?: (id: string) => void }) {
   const { categories, events, repo, reload, showToast, confirm, me, partner, alone } = useStore();
   const partnerName = partner?.name?.trim() || '상대방';
   const isNew = !categories.some((c) => c.id === category.id);
   const [c, setC] = useState<Category>(category);
   const [busy, setBusy] = useState(false);
-  const others = categories.filter((x) => x.id !== c.id && x.kind === 'event');
+  // 지울 때 일정을 옮길 곳: 일정 달력의 카테고리(없으면 다른 달력)
+  const others = [...categories.filter((x) => x.id !== c.id && isEventCat(x)), ...categories.filter((x) => x.id !== c.id && x.kind === 'event' && x.tab)];
+  const what = c.tab ? '달력' : '카테고리';
   const set = (p: Partial<Category>) => setC((x) => ({ ...x, ...p }));
 
   const save = async () => {
@@ -114,6 +123,7 @@ export function CategoryEditorSheet({ category, onClose }: { category: Category;
     try {
       await repo.saveCategory({ ...c, name });
       await reload('categories');
+      onSaved?.(c.id);
       onClose();
     } catch (e) {
       showToast((e as Error).message);
@@ -126,7 +136,11 @@ export function CategoryEditorSheet({ category, onClose }: { category: Category;
     const to = others.find((x) => x.owner === 'both') ?? others[0];
     if (!to) return;
     const n = events.filter((e) => e.categoryId === c.id).length;
-    const msg = n ? `'${c.name}'을 지울까요? 일정 ${n}개는 '${to.name}'로 옮겨져요.` : `'${c.name}'을 지울까요?`;
+    const msg = c.tab
+      ? `'${c.name}' 달력을 지울까요?${n ? ` 일정 ${n}개는 일정 달력의 '${to.name}'로 옮겨져요.` : ''}`
+      : n
+        ? `'${c.name}'을 지울까요? 일정 ${n}개는 '${to.name}'로 옮겨져요.`
+        : `'${c.name}'을 지울까요?`;
     if (!(await confirm(msg))) return;
     setBusy(true);
     try {
@@ -141,7 +155,7 @@ export function CategoryEditorSheet({ category, onClose }: { category: Category;
 
   return (
     <Sheet
-      title={isNew ? '새 카테고리' : '카테고리 편집'}
+      title={c.tab ? (isNew ? '기본 달력' : '달력 고치기') : isNew ? '새 카테고리' : '카테고리 편집'}
       onClose={onClose}
       left={<TintButton onClick={onClose}>취소</TintButton>}
       right={
@@ -154,7 +168,7 @@ export function CategoryEditorSheet({ category, onClose }: { category: Category;
         <div className="group">
           <label className="row">
             <Dot color={c.color} />
-            <input value={c.name} placeholder="이름 (예: 운동, 출근)" autoFocus={isNew} aria-label="카테고리 이름" onChange={(e) => set({ name: e.target.value })} />
+            <input value={c.name} maxLength={c.tab ? 8 : 20} placeholder={c.tab ? '달력 이름 (예: 근무, 운동, 아이)' : '이름 (예: 운동, 출근)'} autoFocus={isNew} aria-label={`${what} 이름`} onChange={(e) => set({ name: e.target.value })} />
           </label>
         </div>
 
@@ -205,14 +219,14 @@ export function CategoryEditorSheet({ category, onClose }: { category: Category;
                 <Switch label={`${partnerName}에게 알림`} checked={c.notify} onChange={(notify) => set({ notify })} />
               </label>
             </div>
-            <p className="group-foot">끄면 이 카테고리 일정은 {partnerCall(partner?.name)}에게 폰 알림이 가지 않고 대화 탭에도 남지 않아요. 출근·운동처럼 늘 반복되는 일정에 좋아요.</p>
+            <p className="group-foot">끄면 이 {what} 일정은 {partnerCall(partner?.name)}에게 폰 알림이 가지 않고 대화 탭에도 남지 않아요. 출근·운동처럼 늘 반복되는 일정에 좋아요.</p>
           </>
         )}
 
         {!isNew && others.length > 0 && (
           <div className="group">
             <button type="button" className="row tint" disabled={busy} onClick={remove}>
-              카테고리 삭제
+              {what} 삭제
             </button>
           </div>
         )}

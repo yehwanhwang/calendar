@@ -2,7 +2,10 @@
 // 되풀이되는 날을 일정 달력에 섞지 않고 달력 위 탭에서 따로 넣고 본다.
 // 미리 들어 있는 달력은 없다(같은 날 사용자: "지금의 요구사항만 충족… 확장성이 전혀 없어. 출근 달력은 공통이 아니잖아? 더 생길 수도 있으니").
 // 달력마다 정하는 것: 찍을 것(items: 주간·야간·비번처럼 하루에 하나) · 누구 기록(who: 각자/함께) · 쉬는 날 찾기에 쓰기(busy) · 숨기기(hidden).
-// 종류(kind)는 날짜 찍기(mark)와 생리 주기(period) 둘. 다른 종류(숫자 기록 등)는 kind 를 늘려 붙인다.
+// 종류(kind)는 셋(같은 날 저녁 사용자: "기본 일정 달력이랑 똑같이 가자", "템플릿에 기본 달력이랑 생리 주기, 원 하나 찍는 달력"):
+//   events = 기본 달력. tab 표시가 붙은 카테고리 하나가 달력 하나다. 일정 달력과 같은 화면·같은 일정 편집을 쓰고, 그 일정은 일정 달력에서 빠진다.
+//   mark   = 원 하나 찍는 달력. 날짜 아래 원 하나, 두 번 눌러 찍고 지운다.
+//   period = 생리 주기. 날짜 아래 원(생리·예정·가임기·배란일).
 // 서버(server/features/cal-tabs.js)·웹·미리보기가 같은 함수를 쓰고, 앱은 domain/CalTabs.kt 에 같은 규칙을 둔다.
 //
 // 넣은 날은 사람마다 member.prefs.marks 에 둔다: cals[달력 id] (찍을 것이 여럿이면 둘째부터 cals['달력 id.찍을 것 id']), 생리는 period.
@@ -36,8 +39,17 @@ export interface TabMember {
 
 const uniq = (xs: readonly string[]) => [...new Set(xs)].sort();
 
-/** 지금 쓰는 탭 달력(순서대로). 한 번도 정한 적이 없으면 예전에 해 둔 출근 밑줄·생리 기록이 있는 것만 달력으로 보인다 */
-export function calTabsOf(members: readonly TabMember[]): CalTab[] {
+/** 기본 달력이 되는 카테고리에서 읽는 것 */
+export interface TabCat {
+  id: string;
+  name: string;
+  color: ColorName;
+  kind?: string;
+  sort?: number;
+  tab?: boolean;
+}
+
+function storedTabs(members: readonly TabMember[]): CalTab[] {
   const saved = members.map((m) => m.prefs?.calTabs).filter((t) => !!t && Array.isArray(t.list)).sort((a, b) => (a!.at < b!.at ? 1 : -1))[0];
   if (saved) return saved.list;
   const marks = members.map((m) => m.prefs?.marks);
@@ -45,6 +57,25 @@ export function calTabsOf(members: readonly TabMember[]): CalTab[] {
   const out: CalTab[] = [];
   if (work.length) out.push({ id: WORK_TAB, name: work[0]?.name?.trim().slice(0, TAB_NAME_MAX) || '출근', kind: 'mark', color: 'blue', ...(work.some((m) => m?.work !== false) ? { busy: true } : {}) });
   if (marks.some((m) => !!m?.period?.length)) out.push({ id: PERIOD_TAB, name: '생리', kind: 'period', color: 'red' });
+  return out;
+}
+
+/**
+ * 지금 쓰는 탭 달력(순서대로). 한 번도 정한 적이 없으면 예전에 해 둔 출근 밑줄·생리 기록이 있는 것만 달력으로 보인다.
+ * cats(카테고리)를 주면 기본 달력(tab 표시가 붙은 카테고리)을 끼운다: 저장해 둔 순서·숨기기 자리에, 아직 자리가 없으면 맨 뒤에. 이름·색은 늘 카테고리 것.
+ * cats 를 주지 않으면 체크 달력·생리 달력만 돌려준다(날짜를 찍는 규칙은 이것만 본다).
+ */
+export function calTabsOf(members: readonly TabMember[], cats?: readonly TabCat[]): CalTab[] {
+  const list = storedTabs(members);
+  if (!cats) return list.filter((t) => t.kind !== 'events');
+  const tabCats = cats.filter((c) => c.tab && c.kind !== 'todo').sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
+  const asTab = (c: TabCat, old?: CalTab): CalTab => ({ id: c.id, name: c.name, kind: 'events', color: c.color, ...(old?.hidden ? { hidden: true } : {}) });
+  const out = list.flatMap((t) => {
+    if (t.kind !== 'events') return [t];
+    const c = tabCats.find((x) => x.id === t.id);
+    return c ? [asTab(c, t)] : [];
+  });
+  for (const c of tabCats) if (!out.some((t) => t.id === c.id)) out.push(asTab(c));
   return out;
 }
 
@@ -174,6 +205,9 @@ export function newItemId(items: readonly { id: string }[]): string {
  */
 export function cleanTab(tabs: readonly CalTab[], raw: TabDraft): CalTab | null {
   const old = tabs.find((t) => t.id === raw.id);
+  // 기본 달력은 카테고리가 본체라 여기서는 탭 줄에서 숨기기만 바꾼다(이름·색은 카테고리에서)
+  if (old?.kind === 'events') return { id: old.id, name: old.name, kind: 'events', color: old.color, ...(raw.hidden ? { hidden: true } : {}) };
+  if (raw.kind === 'events') return null;
   const kind = old?.kind ?? (raw.kind === 'period' ? 'period' : 'mark');
   const name = String(raw.name ?? '').trim().slice(0, TAB_NAME_MAX);
   if (!name) return null;
@@ -211,8 +245,8 @@ function withTabs<T extends TabMember>(before: readonly T[], members: readonly T
  * 달력 만들기·고치기(같은 id 면 갈아 끼운다). tab 은 cleanTab 을 거친 것.
  * 없앤 '찍을 것'에 넣어 둔 날은 같이 지운다. 옛 출근 달력의 이름·쉬는 날 스위치는 옛 앱이 읽는 marks 에도 넣는다.
  */
-export function saveTab<T extends TabMember>(members: readonly T[], me: string, tab: CalTab, at: string): T[] {
-  const tabs = calTabsOf(members);
+export function saveTab<T extends TabMember>(members: readonly T[], me: string, tab: CalTab, at: string, cats: readonly TabCat[] = []): T[] {
+  const tabs = calTabsOf(members, cats);
   const old = tabs.find((t) => t.id === tab.id);
   const list = old ? tabs.map((t) => (t.id === tab.id ? tab : t)) : [...tabs, tab];
   const keep = new Set(tabSlots(tab).map((s) => s.key));
@@ -228,8 +262,8 @@ export function saveTab<T extends TabMember>(members: readonly T[], me: string, 
 }
 
 /** 달력 지우기: 두 사람이 넣은 날도 같이 지운다 */
-export function deleteTab<T extends TabMember>(members: readonly T[], me: string, id: string, at: string): T[] {
-  const tabs = calTabsOf(members);
+export function deleteTab<T extends TabMember>(members: readonly T[], me: string, id: string, at: string, cats: readonly TabCat[] = []): T[] {
+  const tabs = calTabsOf(members, cats);
   const keys = tabs.filter((t) => t.id === id).flatMap((t) => tabSlots(t).map((s) => s.key));
   const next = members.map((m) => {
     let prefs = m.prefs;
@@ -240,8 +274,8 @@ export function deleteTab<T extends TabMember>(members: readonly T[], me: string
 }
 
 /** 달력 순서 바꾸기: ids 순서대로, 빠진 것은 원래 순서로 뒤에 */
-export function orderTabs<T extends TabMember>(members: readonly T[], me: string, ids: readonly string[], at: string): T[] {
-  const tabs = calTabsOf(members);
+export function orderTabs<T extends TabMember>(members: readonly T[], me: string, ids: readonly string[], at: string, cats: readonly TabCat[] = []): T[] {
+  const tabs = calTabsOf(members, cats);
   const at0 = (t: CalTab) => (ids.includes(t.id) ? ids.indexOf(t.id) : ids.length + tabs.indexOf(t));
   return withTabs(members, members, me, [...tabs].sort((a, b) => at0(a) - at0(b)), at);
 }
@@ -287,6 +321,7 @@ const nameOf = (m: Named) => m.name?.trim() || '상대방';
  * 생리 달력은 이어진 막대: 생리 · 생리 예정(점선) · 가임기 · 배란일.
  */
 export function tabBars(tab: CalTab, members: readonly Named[], me: string | null, today: string): TabBar[] {
+  if (tab.kind === 'events') return [];
   if (tab.kind === 'period') {
     return periodSegs(allTabDays(members, tab.id), today).map((s, i, all) => {
       // 배란일 뒤 하루짜리 가임기에는 글자를 또 쓰지 않는다
@@ -314,12 +349,38 @@ export function tabBars(tab: CalTab, members: readonly Named[], me: string | nul
   return out;
 }
 
+/** 날짜 아래에 그리는 원 하나. kind: 생리 달력은 rec(생리)·pred(생리 예정)·fertile(가임기)·ovul(배란일), 체크 달력은 mine(내 것·함께 쓰는 것)·theirs(상대 것) */
+export interface TabDot {
+  kind: 'rec' | 'pred' | 'fertile' | 'ovul' | 'mine' | 'theirs';
+  color: ColorName;
+  label: string;
+}
+
+/**
+ * 체크 달력·생리 달력의 날짜마다 그릴 원(2026-12-23 사용자: 삼성 헬스 여성 건강 달력처럼 날짜마다 원, "다만 원이 날짜 아래쪽으로").
+ * 체크 달력은 하루에 원 하나(각자 쓰는 달력을 둘 다 쓰면 내 것 + 상대 것 회색). 막대(tabBars)와 같은 기록을 날짜별로 편 것이다.
+ */
+export function tabDots(tab: CalTab, members: readonly Named[], me: string | null, today: string): Map<string, TabDot[]> {
+  const out = new Map<string, TabDot[]>();
+  for (const b of tabBars(tab, members, me, today)) {
+    const seg = b.event.id.slice(1) as TabDot['kind'];
+    const kind: TabDot['kind'] = tab.kind === 'period' ? seg : b.color === 'gray' ? 'theirs' : 'mine';
+    for (let d = b.date; d <= b.endDate; d = addDays(d, 1)) {
+      const list = out.get(d) ?? [];
+      if (tab.kind === 'period' && list.length) continue;
+      list.push({ kind, color: b.color, label: tab.kind === 'period' ? PERIOD_SEG_LABEL[seg as keyof typeof PERIOD_SEG_LABEL] : b.event.title });
+      out.set(d, list);
+    }
+  }
+  return out;
+}
+
 /**
  * 일정 달력의 고른 날 한 줄에 말로 알릴 것: '지우·하늘 운동', '근무 야간', '지우 야간 · 하늘 비번'. 없으면 빈 글.
  * 일정 달력 칸에는 탭 달력이 보이지 않아서 이 줄로만 알린다. 생리는 lib/period.ts 의 periodLabel 을 쓴다.
  */
 export function tabDayLabel(tab: CalTab, members: readonly Named[], me: string | null, date: string): string {
-  if (tab.kind === 'period') return '';
+  if (tab.kind !== 'mark') return '';
   const one = (s: TabSlot) => (s.item ? `${tab.name} ${s.item.name}` : tab.name);
   if (isTogether(tab) || members.length < 2) {
     const s = tabRecord(tab, members, me).get(date);
@@ -349,6 +410,8 @@ export function monthCounts(tab: CalTab, members: readonly TabMember[], who: str
  * 찍을 것이 여럿이면 '주간 11 · 야간 8', 각자 쓰는 달력을 둘 다 쓰면 '지우 9 · 하늘 6', 그 밖에는 '이 달 9번', 생리는 '생리 2일째'·'예정 D-4'.
  */
 export function tabSummary(tab: CalTab, members: readonly Named[], me: string | null, ym: string, today: string): string {
+  // 기본 달력의 이 달 일정 수는 일정을 아는 화면이 센다
+  if (tab.kind === 'events') return '';
   if (tab.kind === 'period') {
     const days = allTabDays(members, tab.id);
     const sum = periodSummary(days, today);

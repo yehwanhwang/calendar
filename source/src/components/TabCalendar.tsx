@@ -1,12 +1,15 @@
-// 탭 달력(직접 만드는 달력)의 탭 줄·달력 목록·아래 칸·만들기 창, 그리고 날짜 스티커 창. 달력 칸과 막대는 CalendarView 가 일정과 같은 방식으로 그린다.
+// 탭 달력(직접 만드는 달력)의 탭 줄·달력 목록·아래 칸·만들기 창, 그리고 날짜 스티커 창.
+// 달력 종류는 셋: 기본 달력(일정 달력과 똑같이 쓴다 = tab 표시가 붙은 카테고리) · 체크 달력 · 생리 주기. 달력 칸은 CalendarView 가 그린다.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ITEM_MAX, ITEM_NAME_MAX, PERIOD_TAB, TAB_MAX, TAB_NAME_MAX, allTabDays, cleanTab, dayGap, isTogether, itemKey, newItemId, shownTabs, tabRecord, tabSlots, tabSummary } from '../lib/calTabs';
-import { diffDays, formatDay, newId, parts, todayKST } from '../lib/dates';
+import { addDays, daysInMonth, diffDays, formatDay, newId, parts, todayKST } from '../lib/dates';
+import { expandAll } from '../lib/recurrence';
 import { STICKER_MAX, dayStickers, stickersOf } from '../lib/marks';
 import { clearPeriod, endPeriod, extendable, periodDay, periodDayText, periodHistory, periodRuns, periodSummary, startPeriod } from '../lib/period';
 import type { CalTab } from '../lib/types';
 import { useStore } from '../store';
 import { Dot, Icon, Segmented, Sheet, Switch, TintButton } from './ui';
+import { CategoryEditorSheet, blankTabCategory } from './CategoryViews';
 
 /**
  * 달력 위 탭 줄: 일정 · (직접 만든 달력들). 칸을 나누지 않고 글자 너비만큼 왼쪽부터 놓아 달력이 하나든 열이든 같은 모양이다.
@@ -36,9 +39,16 @@ export function CalTabBar({ tabs, value, onChange, onList }: { tabs: CalTab[]; v
 
 /** 달력 목록: 모든 달력과 이 달 한 줄 요약. 고르기 · 새 달력 · 순서 바꾸기와 탭 줄에서 숨기기 */
 export function CalListSheet({ value, ym, onPick, onEdit, onClose }: { value: string; ym: string; onPick: (id: string) => void; onEdit: (tab: CalTab | null) => void; onClose: () => void }) {
-  const { calTabs, members, me, saveCalTab, orderCalTabs } = useStore();
+  const { calTabs, members, me, events, saveCalTab, orderCalTabs } = useStore();
   const [manage, setManage] = useState(false);
   const today = todayKST();
+  /** 이 달 한 줄: 기본 달력은 이 달 일정 수, 나머지는 lib/calTabs 의 요약 */
+  const summary = (t: CalTab) => {
+    if (t.kind !== 'events') return tabSummary(t, members, me?.userId ?? null, ym, today);
+    const p = parts(`${ym}-01`);
+    const n = expandAll(events.filter((e) => e.categoryId === t.id), `${ym}-01`, addDays(`${ym}-01`, daysInMonth(p.y, p.m) - 1)).length;
+    return n ? `이 달 일정 ${n}개` : '';
+  };
   const move = (i: number, by: number) => {
     const ids = calTabs.map((t) => t.id);
     const [id] = ids.splice(i, 1);
@@ -86,7 +96,7 @@ export function CalListSheet({ value, ym, onPick, onEdit, onClose }: { value: st
               <button key={t.id} type="button" className={`row ${t.hidden ? 'dim' : ''}`} aria-current={value === t.id} onClick={() => onPick(t.id)}>
                 <Dot color={t.color} />
                 <span className="k">{t.name}</span>
-                <span className="v">{t.hidden ? '숨김' : tabSummary(t, members, me?.userId ?? null, ym, today)}</span>
+                <span className="v">{t.hidden ? '숨김' : summary(t)}</span>
                 {value === t.id && <Icon name="check" size={18} weight={2.4} />}
               </button>
             ),
@@ -97,7 +107,7 @@ export function CalListSheet({ value, ym, onPick, onEdit, onClose }: { value: st
             </button>
           )}
         </div>
-        <p className="group-foot">{manage ? '스위치를 끄면 탭 줄에서만 빠지고 이 목록에서는 계속 열 수 있어요.' : '되풀이되는 날을 일정과 따로 모아 보는 달력이에요. 일정 달력에는 보이지 않아요.'}</p>
+        <p className="group-foot">{manage ? '스위치를 끄면 탭 줄에서만 빠지고 이 목록에서는 계속 열 수 있어요.' : '되풀이되는 일을 일정과 따로 모아 보는 달력이에요. 일정 달력에는 섞이지 않아요.'}</p>
       </div>
     </Sheet>
   );
@@ -107,8 +117,9 @@ const md = (d: string) => `${parts(d).m}월 ${parts(d).d}일`;
 const range = (a: string, b: string) => (a === b ? md(a) : a.slice(0, 7) === b.slice(0, 7) ? `${md(a)}~${parts(b).d}일` : `${md(a)}~${md(b)}`);
 
 /**
- * 날짜를 찍는 달력의 아래 칸.
- * 찍을 것이 여럿이면 고르는 칩(붓)을 두고 날짜를 눌러 찍는다. 각자 쓰는 달력을 둘이 쓰면 고른 날에 누구 것이 있는지 칩으로 넣고 뺀다.
+ * 체크 달력의 아래 칸. 날짜는 한 번 누르면 고르기만 하고 두 번 누르면 원이 찍힌다(다시 두 번 누르면 지워진다).
+ * 고른 날은 여기 칩으로도 넣고 뺀다. 각자 쓰는 달력을 둘이 쓰면 사람마다 칩이 있어 상대 것도 넣고 뺀다.
+ * (찍을 것을 여러 개 둔 예전 달력은 고르는 칩 줄이 하나 더 보인다.)
  */
 export function MarkPanel({ tab, date, ym, brush, onBrush, onEdit }: { tab: CalTab; date: string; ym: string; brush: string | null; onBrush: (item: string) => void; onEdit: () => void }) {
   const { me, partner, members, alone, setCalDays } = useStore();
@@ -136,30 +147,28 @@ export function MarkPanel({ tab, date, ym, brush, onBrush, onEdit }: { tab: CalT
           ))}
         </div>
       )}
-      {(each || !multi) && (
-        <div className="tp-acts">
-          {people.map((m) => {
-            const slot = tabRecord(tab, members, m.userId).get(date);
-            const name = each ? m.name : tab.name;
-            const label = slot?.item && each ? `${name} ${slot.item.name}` : name;
-            return (
-              <button
-                key={m.userId}
-                type="button"
-                className={`tp-chip ${slot ? 'on' : ''}`}
-                aria-pressed={!!slot}
-                aria-label={`${label} ${slot ? '빼기' : '넣기'}`}
-                onClick={() => setCalDays({ id: tab.id, partner: m !== me, ...(slot ? { remove: [date] } : { item: brush, add: [date] }) })}
-              >
-                {!slot && <Icon name="plus" size={14} weight={2.4} />}
-                {label}
-                {slot && <Icon name="close" size={13} weight={2.4} />}
-              </button>
-            );
-          })}
-        </div>
-      )}
-      <p className="tp-hint">{multi ? '고른 것을 날짜에 눌러 찍어요. 다시 누르면 지워져요.' : `날짜를 누르면 ${each ? '내 것이 ' : ''}들어가고, 다시 누르면 빠져요.`}</p>
+      <div className="tp-acts">
+        {people.map((m) => {
+          const slot = tabRecord(tab, members, m.userId).get(date);
+          const name = each ? m.name : tab.name;
+          const label = slot?.item && each ? `${name} ${slot.item.name}` : name;
+          return (
+            <button
+              key={m.userId}
+              type="button"
+              className={`tp-chip ${slot ? 'on' : ''}`}
+              aria-pressed={!!slot}
+              aria-label={`${label} ${slot ? '지우기' : '찍기'}`}
+              onClick={() => setCalDays({ id: tab.id, partner: m !== me, ...(slot ? { remove: [date] } : { item: brush, add: [date] }) })}
+            >
+              {!slot && <Icon name="plus" size={14} weight={2.4} />}
+              {label}
+              {slot && <Icon name="close" size={13} weight={2.4} />}
+            </button>
+          );
+        })}
+      </div>
+      <p className="tp-hint">날짜를 두 번 누르면 체크돼요. 다시 두 번 누르면 지워져요.</p>
     </section>
   );
 }
@@ -218,6 +227,12 @@ export function PeriodPanel({ date, wide, onPick }: { date: string; wide: boolea
           <span className="tp-hint">오늘이나 지난 날을 고르면 기록할 수 있어요.</span>
         )}
       </div>
+      <p className="tp-legend" aria-hidden="true">
+        <span><i className="pdot rec" />생리</span>
+        <span><i className="pdot pred" />예정</span>
+        <span><i className="pdot fertile" />가임기</span>
+        <span><i className="pdot ovul" />배란일</span>
+      </p>
       {tiles ? (
         <div className="tp-tiles">
           {tiles.map((t) => (
@@ -292,19 +307,79 @@ interface DraftItem {
 }
 
 /**
- * 달력 만들기·고치기·지우기. 달력마다 정하는 것: 이름 · 종류(만들 때만) · 찍을 것 · 누구 기록 · 쉬는 날 찾기에 쓰기.
- * 색은 저절로 정한다. 혼자 쓰면 '누구 기록'과 '쉬는 날 찾기'는 보이지 않는다.
+ * 새 달력의 틀(템플릿) 셋(2026-12-23 사용자: "템플릿에 기본 달력이랑 생리 주기, 원 하나 찍는 달력으로").
+ * 기본 달력 = 일정 달력과 똑같이 쓰는 달력, 체크 달력 = 날짜를 두 번 눌러 원 하나, 생리 주기 = 하나뿐이라 이미 있으면 빠진다.
+ */
+const TEMPLATES = [
+  { key: 'events', name: '기본 달력', note: '일정 달력과 똑같이 써요. 제목·시간·반복·메모까지', color: 'blue' },
+  { key: 'mark', name: '체크 달력', note: '날짜를 두 번 눌러 체크해요. 출근·운동·약처럼', color: 'green' },
+  { key: 'period', name: '생리 주기', note: '생리·예정일·가임기·배란일을 원으로 보여 줘요', color: 'pink' },
+] as const;
+type TemplateKey = (typeof TEMPLATES)[number]['key'];
+
+/**
+ * 달력 만들기·고치기·지우기. 새 달력(tab = null)은 틀을 먼저 고른다.
+ * 기본 달력은 카테고리 창(CategoryEditorSheet)을 그대로 쓰고(이름·색·누구 일정·상대 알림), 체크 달력은 이름 · 누구 기록 · 쉬는 날 찾기에 쓰기.
  */
 export function CalTabSheet({ tab, onClose, onSaved }: { tab: CalTab | null; onClose: () => void; onSaved?: (id: string) => void }) {
+  const { calTabs, categories, alone, me, saveCalTab } = useStore();
+  const [picked, setPicked] = useState<TemplateKey | null>(null);
+  const [blank] = useState(() => blankTabCategory(categories, alone && me ? me.role : 'both'));
+  if (tab?.kind === 'events' || picked === 'events') {
+    const cat = tab ? categories.find((c) => c.id === tab.id) : blank;
+    return cat ? <CategoryEditorSheet category={cat} onClose={onClose} onSaved={tab ? undefined : onSaved} /> : null;
+  }
+  if (tab || picked === 'mark') return <CalTabForm tab={tab} onClose={onClose} onSaved={onSaved} />;
+  const pick = (key: TemplateKey) => {
+    if (key !== 'period') return setPicked(key);
+    saveCalTab({ id: PERIOD_TAB, name: '생리', kind: 'period' });
+    onSaved?.(PERIOD_TAB);
+    onClose();
+  };
+  return (
+    <Sheet title="새 달력" onClose={onClose}>
+      <div className="group-wrap cal-tpl">
+        <div className="group">
+          {TEMPLATES.filter((t) => t.key !== 'period' || !calTabs.some((x) => x.kind === 'period')).map((t) => (
+            <button key={t.key} type="button" className="row" onClick={() => pick(t.key)}>
+              <span className={`tpl-ic ${t.key}`} aria-hidden="true">
+                {t.key === 'events' ? (
+                  <Icon name="calendar" size={18} />
+                ) : t.key === 'period' ? (
+                  <i className="pdot rec" />
+                ) : (
+                  <i className="pcheck mine c-green">
+                    <Icon name="check" size={20} weight={3} />
+                  </i>
+                )}
+              </span>
+              <span className="k two-line">
+                {t.name}
+                <span className="sub">{t.note}</span>
+              </span>
+              <span className="chev">
+                <Icon name="right" size={16} />
+              </span>
+            </button>
+          ))}
+        </div>
+        <p className="group-foot">만든 달력은 달력 위 탭에서 따로 보이고, 일정 달력에는 섞이지 않아요.</p>
+      </div>
+    </Sheet>
+  );
+}
+
+/** 체크 달력(과 생리 달력의 이름·지우기) 만들기·고치기. 색은 저절로 정한다. 혼자 쓰면 '누구 기록'과 '쉬는 날 찾기'는 보이지 않는다 */
+function CalTabForm({ tab, onClose, onSaved }: { tab: CalTab | null; onClose: () => void; onSaved?: (id: string) => void }) {
   const { calTabs, members, alone, saveCalTab, deleteCalTab, confirm } = useStore();
   const [name, setName] = useState(tab?.name ?? '');
-  const [kind, setKind] = useState<CalTab['kind']>(tab?.kind ?? 'mark');
+  const kind: CalTab['kind'] = tab?.kind ?? 'mark';
+  // 찍을 것을 여러 개 둔 예전 달력만 그 줄이 보인다(새 달력은 원 하나)
   const [items, setItems] = useState<DraftItem[]>(() => (tab?.items ?? []).map((x) => ({ id: x.id, name: x.name, rest: !!x.rest })));
   const [who, setWho] = useState<NonNullable<CalTab['who']>>(tab?.who ?? 'each');
   const [busy, setBusy] = useState(!!tab?.busy);
   const [id] = useState(() => tab?.id ?? newId());
-  const canPeriod = !tab && !calTabs.some((t) => t.kind === 'period');
-  const draft = { id: kind === 'period' && !tab ? PERIOD_TAB : id, name: name.trim() || (kind === 'period' ? '생리' : ''), kind, items, who, busy, hidden: tab?.hidden };
+  const draft = { id, name: name.trim() || (kind === 'period' ? '생리' : ''), kind, items, who, busy, hidden: tab?.hidden };
   const clean = cleanTab(calTabs, draft);
   const gone = (tab?.items ?? []).filter((x) => !items.some((y) => y.id === x.id && y.name.trim()));
   const save = async () => {
@@ -325,7 +400,7 @@ export function CalTabSheet({ tab, onClose, onSaved }: { tab: CalTab | null; onC
   const setItem = (i: number, over: Partial<DraftItem>) => setItems(items.map((x, j) => (j === i ? { ...x, ...over } : x)));
   return (
     <Sheet
-      title={tab ? '달력 고치기' : '새 달력'}
+      title={tab ? '달력 고치기' : '체크 달력'}
       onClose={onClose}
       left={<TintButton onClick={onClose}>취소</TintButton>}
       right={
@@ -338,56 +413,42 @@ export function CalTabSheet({ tab, onClose, onSaved }: { tab: CalTab | null; onC
         <div className="group">
           <label className="row">
             <Dot color={clean?.color ?? tab?.color ?? 'gray'} />
-            <input value={name} maxLength={TAB_NAME_MAX} placeholder={kind === 'period' ? '생리' : '이름 (예: 근무, 운동, 당번)'} autoFocus={!tab} aria-label="달력 이름" onChange={(e) => setName(e.target.value)} />
+            <input value={name} maxLength={TAB_NAME_MAX} placeholder={kind === 'period' ? '생리' : '달력 이름 (예: 출근, 운동, 약)'} autoFocus={!tab} aria-label="달력 이름" onChange={(e) => setName(e.target.value)} />
           </label>
         </div>
-        {canPeriod && (
-          <>
-            <p className="group-label">종류</p>
-            <div className="group">
-              <div className="row-block">
-                <Segmented<CalTab['kind']>
-                  label="달력 종류"
-                  value={kind}
-                  onChange={setKind}
-                  options={[
-                    { value: 'mark', label: '날짜 찍기' },
-                    { value: 'period', label: '생리 주기' },
-                  ]}
-                />
-              </div>
-            </div>
-          </>
-        )}
         {kind === 'period' ? (
           <p className="group-foot">시작한 날을 넣으면 다음 예정일과 배란일·가임기를 보여 줘요. 두 사람이 한 기록을 같이 봐요.</p>
         ) : (
           <>
-            <p className="group-label">찍을 것</p>
-            <div className="group">
-              {items.map((x, i) => (
-                <div key={x.id} className="row cal-item">
-                  <Dot color={clean?.items?.find((y) => y.id === x.id)?.color ?? 'gray'} small />
-                  <input value={x.name} maxLength={ITEM_NAME_MAX} placeholder="이름 (예: 주간, 야간)" aria-label={`찍을 것 ${i + 1}`} autoFocus={!x.name} onChange={(e) => setItem(i, { name: e.target.value })} />
-                  {busy && !alone && (
-                    <button type="button" className={`rest ${x.rest ? 'on' : ''}`} aria-pressed={x.rest} onClick={() => setItem(i, { rest: !x.rest })}>
-                      쉬는 날
+            {items.length > 0 ? (
+              <>
+                <p className="group-label">찍을 것</p>
+                <div className="group">
+                  {items.map((x, i) => (
+                    <div key={x.id} className="row cal-item">
+                      <Dot color={clean?.items?.find((y) => y.id === x.id)?.color ?? 'gray'} small />
+                      <input value={x.name} maxLength={ITEM_NAME_MAX} placeholder="이름" aria-label={`찍을 것 ${i + 1}`} onChange={(e) => setItem(i, { name: e.target.value })} />
+                      {busy && !alone && (
+                        <button type="button" className={`rest ${x.rest ? 'on' : ''}`} aria-pressed={x.rest} onClick={() => setItem(i, { rest: !x.rest })}>
+                          쉬는 날
+                        </button>
+                      )}
+                      <button type="button" className="del" aria-label={`${x.name || '찍을 것'} 없애기`} onClick={() => setItems(items.filter((_, j) => j !== i))}>
+                        <Icon name="close" size={15} weight={2.2} />
+                      </button>
+                    </div>
+                  ))}
+                  {items.length < ITEM_MAX && (
+                    <button type="button" className="row blue" onClick={() => setItems([...items, { id: newItemId(items), name: '', rest: false }])}>
+                      <Icon name="plus" size={18} weight={2.2} /> 찍을 것 추가
                     </button>
                   )}
-                  <button type="button" className="del" aria-label={`${x.name || '찍을 것'} 없애기`} onClick={() => setItems(items.filter((_, j) => j !== i))}>
-                    <Icon name="close" size={15} weight={2.2} />
-                  </button>
                 </div>
-              ))}
-              {items.length < ITEM_MAX && (
-                <button type="button" className="row blue" onClick={() => setItems([...items, { id: newItemId(items), name: '', rest: false }])}>
-                  <Icon name="plus" size={18} weight={2.2} /> 찍을 것 추가
-                </button>
-              )}
-            </div>
-            <p className="group-foot">
-              {items.length ? '하루에 하나씩, 색이 다른 막대로 찍혀요. 주간·야간·비번처럼 나눠 적을 때 써요.' : '비워 두면 달력 이름 한 가지로 찍어요. 주간·야간·비번처럼 나눠 적으려면 추가해 주세요.'}
-            </p>
+                <p className="group-foot">하루에 하나씩, 색이 다른 원으로 찍혀요.</p>
+              </>
+            ) : (
+              <p className="group-foot">날짜를 두 번 누르면 날짜 아래에 원 하나가 찍혀요. 제목이나 시간까지 적으려면 기본 달력을 만들어 주세요.</p>
+            )}
             {!alone && (
               <>
                 <p className="group-label">누구 기록</p>
@@ -404,12 +465,12 @@ export function CalTabSheet({ tab, onClose, onSaved }: { tab: CalTab | null; onC
                     />
                   </div>
                 </div>
-                <p className="group-foot">{who === 'each' ? '각자는 이름으로 나눠 보여요. 상대 것도 넣고 뺄 수 있어요.' : '함께는 누가 넣든 한 기록을 같이 써요.'}</p>
+                <p className="group-foot">{who === 'each' ? '각자는 내 원과 상대 원(회색)이 따로 찍혀요. 상대 것도 넣고 뺄 수 있어요.' : '함께는 누가 찍든 한 기록을 같이 써요.'}</p>
                 <div className="group">
                   <label className="row">
                     <span className="k two-line">
                       쉬는 날 찾기에 쓰기
-                      <span className="sub">넣은 날을 바쁜 날로 봐요</span>
+                      <span className="sub">찍은 날을 바쁜 날로 봐요</span>
                     </span>
                     <Switch label="쉬는 날 찾기에 쓰기" checked={busy} onChange={setBusy} />
                   </label>
@@ -435,7 +496,7 @@ export function CalTabSheet({ tab, onClose, onSaved }: { tab: CalTab | null; onC
 export function CalTabsGroup() {
   const { calTabs } = useStore();
   const [editing, setEditing] = useState<CalTab | null | undefined>(undefined);
-  const about = (t: CalTab) => (t.kind === 'period' ? '생리 주기' : [t.items?.map((x) => x.name).join('·'), t.who === 'together' ? '함께' : '', t.hidden ? '숨김' : ''].filter(Boolean).join(' · '));
+  const about = (t: CalTab) => [t.kind === 'period' ? '생리 주기' : t.kind === 'events' ? '기본 달력' : '체크', t.kind === 'mark' && t.who === 'together' ? '함께' : '', t.hidden ? '숨김' : ''].filter(Boolean).join(' · ');
   return (
     <>
       <p className="group-label">탭 달력</p>
@@ -456,7 +517,7 @@ export function CalTabsGroup() {
           </button>
         )}
       </div>
-      <p className="group-foot">근무·운동·당번·생리처럼 되풀이되는 날을 일정과 따로 모아 보는 달력을 직접 만들어요. 달력 위에 탭으로 보여요.</p>
+      <p className="group-foot">되풀이되는 일을 일정과 따로 모아 보는 달력을 직접 만들어요. 일정 달력과 똑같이 쓰는 기본 달력, 날짜만 체크하는 체크 달력, 생리 주기 가운데 골라요. 달력 위에 탭으로 보여요.</p>
       {editing !== undefined && <CalTabSheet tab={editing} onClose={() => setEditing(undefined)} />}
     </>
   );

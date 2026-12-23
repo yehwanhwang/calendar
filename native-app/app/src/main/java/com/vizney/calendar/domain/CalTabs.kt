@@ -4,7 +4,11 @@ package com.vizney.calendar.domain
  * 탭 달력(2026-12-23 사용자: "아예 탭으로 별도의 달력들을 만들어 각각의 달력을 쓰는 방식", "일정엔 안 보이게", "일정처럼 항목을 표시").
  * 되풀이되는 날을 일정 달력에 섞지 않고 달력 위 탭에서 따로 넣고 본다. 웹 src/lib/calTabs.ts(서버도 같은 파일)와 같은 규칙.
  * 미리 들어 있는 달력은 없다(같은 날 사용자: "확장성이 전혀 없어. 출근 달력은 공통이 아니잖아? 더 생길 수도 있으니").
- * 달력마다 정하는 것: 찍을 것(items: 주간·야간·비번처럼 하루에 하나) · 누구 기록(who: 각자/함께) · 쉬는 날 찾기에 쓰기(busy) · 숨기기(hidden).
+ * 종류는 셋(같은 날 사용자: "템플릿에 기본 달력이랑 생리 주기, 원 하나 찍는 달력으로"):
+ *   events 기본 달력 = 일정 달력과 똑같이 쓰는 달력(tab 표시가 붙은 카테고리 하나. 일정은 보통 일정 그대로)
+ *   mark 체크 달력 = 날짜 아래 원 하나(두 번 눌러 찍고 지운다). 누구 기록(who: 각자/함께) · 쉬는 날 찾기에 쓰기(busy)
+ *   period 생리 주기 = 날짜마다 원(생리·예정·가임기·배란일)
+ * 찍을 것(items: 주간·야간·비번)은 예전에 만든 달력에만 남아 있다(하루에 하나).
  *
  * 넣은 날은 사람마다 prefs.marks 에 둔다: cals[달력 id] (찍을 것이 여럿이면 둘째부터 cals["달력 id.찍을 것 id"]), 생리는 period.
  * 예전 출근 밑줄(marks.dates)은 id 'work' 인 달력으로 이어 보인다. 누구 것이든 둘 다 넣고 뺄 수 있다.
@@ -26,8 +30,26 @@ object CalTabs {
     private val PALETTE = listOf("blue", "green", "orange", "purple", "teal", "pink", "brown", "indigo", "mint", "yellow")
     private val ITEM_ID = Regex("^[0-9a-z]{1,8}$")
 
-    /** 지금 쓰는 탭 달력(순서대로). 한 번도 정한 적이 없으면 예전에 해 둔 출근 밑줄·생리 기록이 있는 것만 달력으로 보인다 */
-    fun of(members: Collection<Member>): List<CalTab> {
+    /**
+     * 지금 쓰는 탭 달력(순서대로).
+     * cats(카테고리)를 주면 기본 달력(tab 표시가 붙은 카테고리)을 끼운다: 저장해 둔 순서·숨기기 자리에, 아직 자리가 없으면 맨 뒤에. 이름·색은 늘 카테고리 것.
+     * cats 를 주지 않으면 체크 달력·생리 달력만 돌려준다(날짜를 찍는 규칙은 이것만 본다).
+     */
+    fun of(members: Collection<Member>, cats: Collection<Category>? = null): List<CalTab> {
+        val list = stored(members)
+        if (cats == null) return list.filter { it.kind != "events" }
+        val tabCats = cats.filter { it.tab && !it.isTodo }.sortedBy { it.sort }
+        fun asTab(c: Category, old: CalTab?) = CalTab(c.id, c.name, "events", c.color, hidden = old?.hidden ?: false)
+        val out = ArrayList<CalTab>()
+        for (t in list) {
+            if (t.kind != "events") out += t else tabCats.firstOrNull { it.id == t.id }?.let { out += asTab(it, t) }
+        }
+        for (c in tabCats) if (out.none { it.id == c.id }) out += asTab(c, null)
+        return out
+    }
+
+    /** 저장해 둔 목록. 한 번도 정한 적이 없으면 예전에 해 둔 출근 밑줄·생리 기록이 있는 것만 달력으로 보인다 */
+    private fun stored(members: Collection<Member>): List<CalTab> {
         members.mapNotNull { it.prefs.calTabs }.maxByOrNull { it.at }?.let { return it.list }
         val marks = members.mapNotNull { it.prefs.marks }
         val work = marks.filter { it.dates.isNotEmpty() }
@@ -142,6 +164,9 @@ object CalTabs {
      */
     fun clean(tabs: List<CalTab>, id: String, name: String, kind: String, items: List<DraftItem>, who: String?, busy: Boolean, hidden: Boolean): CalTab? {
         val old = tabs.firstOrNull { it.id == id }
+        // 기본 달력은 카테고리가 본체라 여기서는 탭 줄에서 숨기기만 바꾼다(이름·색은 카테고리에서)
+        if (old?.kind == "events") return CalTab(old.id, old.name, "events", old.color, hidden = hidden)
+        if (kind == "events") return null
         val k = old?.kind ?: if (kind == "period") "period" else "mark"
         val n = name.trim().take(NAME_MAX)
         if (n.isEmpty()) return null
@@ -165,8 +190,8 @@ object CalTabs {
      * 달력 만들기·고치기(같은 id 면 갈아 끼운다). tab 은 clean 을 거친 것.
      * 없앤 '찍을 것'에 넣어 둔 날은 같이 지운다. 옛 출근 달력의 이름·쉬는 날 스위치는 옛 앱이 읽는 marks 에도 넣는다.
      */
-    fun save(members: Collection<Member>, me: String, tab: CalTab, at: String): List<Member> {
-        val tabs = of(members)
+    fun save(members: Collection<Member>, me: String, tab: CalTab, at: String, cats: Collection<Category> = emptyList()): List<Member> {
+        val tabs = of(members, cats)
         val old = tabs.firstOrNull { it.id == tab.id }
         val list = if (old != null) tabs.map { if (it.id == tab.id) tab else it } else tabs + tab
         val keep = slots(tab).map { it.key }.toSet()
@@ -181,16 +206,16 @@ object CalTabs {
     }
 
     /** 달력 지우기: 두 사람이 넣은 날도 같이 지운다 */
-    fun delete(members: Collection<Member>, me: String, id: String, at: String): List<Member> {
-        val tabs = of(members)
+    fun delete(members: Collection<Member>, me: String, id: String, at: String, cats: Collection<Category> = emptyList()): List<Member> {
+        val tabs = of(members, cats)
         val keys = tabs.filter { it.id == id }.flatMap { t -> slots(t).map { it.key } }
         val next = members.map { m -> keys.fold(m) { x, k -> if (days(x, k).isEmpty()) x else x.withDays(k, emptyList()) } }
         return withTabs(members, next, me, tabs.filter { it.id != id }, at)
     }
 
     /** 달력 순서 바꾸기: ids 순서대로, 빠진 것은 원래 순서로 뒤에 */
-    fun order(members: Collection<Member>, me: String, ids: List<String>, at: String): List<Member> {
-        val tabs = of(members)
+    fun order(members: Collection<Member>, me: String, ids: List<String>, at: String, cats: Collection<Category> = emptyList()): List<Member> {
+        val tabs = of(members, cats)
         return withTabs(members, members, me, tabs.sortedBy { t -> ids.indexOf(t.id).let { if (it < 0) ids.size + tabs.indexOf(t) else it } }, at)
     }
 
@@ -217,6 +242,8 @@ object CalTabs {
             occs += o
             style[o.key] = st
         }
+        // 기본 달력은 보통 일정을 그대로 그린다
+        if (tab.kind == "events") return Bars(occs, style)
         if (tab.kind == "period") {
             val segs = Period.segs(allDays(members, tab.id), today)
             segs.forEachIndexed { i, s ->
@@ -241,6 +268,30 @@ object CalTabs {
         return Bars(occs, style)
     }
 
+    /** 날짜 아래 원 하나. kind = rec·pred·fertile·ovul(생리 달력) | mine·theirs(체크 달력: 내 것·상대 것) */
+    data class Dot(val kind: String, val color: String, val label: String)
+
+    /**
+     * 체크 달력·생리 달력의 날짜마다 그릴 원(2026-12-23 사용자: 삼성 헬스 여성 건강 달력처럼 날짜마다 원, "다만 원이 날짜 아래쪽으로").
+     * 체크 달력은 하루에 원 하나(각자 쓰는 달력을 둘 다 쓰면 내 것 + 상대 것 회색). 막대(bars)와 같은 기록을 날짜별로 편 것이다.
+     */
+    fun dots(tab: CalTab, members: Collection<Member>, me: String?, today: String): Map<String, List<Dot>> {
+        val out = LinkedHashMap<String, MutableList<Dot>>()
+        val b = bars(tab, members, me, today)
+        for (o in b.occs) {
+            val seg = o.event.id.drop(1)
+            val color = b.style[o.key]?.color ?: tab.color
+            val kind = if (tab.kind == "period") seg else if (color == "gray") "theirs" else "mine"
+            var d = o.date
+            while (d <= o.endDate) {
+                val list = out.getOrPut(d) { ArrayList() }
+                if (tab.kind != "period" || list.isEmpty()) list += Dot(kind, color, if (tab.kind == "period") Period.SEG_LABEL.getValue(seg) else o.event.title)
+                d = Dates.addDays(d, 1)
+            }
+        }
+        return out
+    }
+
     /** 한 기록의 이 달 셈: 찍을 것마다 몇 번 */
     fun monthCounts(tab: CalTab, members: Collection<Member>, who: String?, ym: String): List<Pair<Slot, Int>> {
         val rec = record(tab, members, who)
@@ -252,6 +303,8 @@ object CalTabs {
      * 찍을 것이 여럿이면 '주간 11 · 야간 8', 각자 쓰는 달력을 둘 다 쓰면 '지우 9 · 하늘 6', 그 밖에는 '이 달 9번', 생리는 '생리 2일째'·'예정 D-4'.
      */
     fun summary(tab: CalTab, members: Collection<Member>, me: String?, ym: String, today: String): String {
+        // 기본 달력은 화면이 그 달 일정 수를 센다
+        if (tab.kind == "events") return ""
         if (tab.kind == "period") {
             val days = allDays(members, tab.id)
             val sum = Period.summary(days, today) ?: return ""
@@ -274,7 +327,7 @@ object CalTabs {
      * 일정 달력 칸에는 탭 달력이 보이지 않아서 이 줄로만 알린다. 생리는 Period.label 을 쓴다.
      */
     fun dayLabels(tab: CalTab, members: Collection<Member>, me: String?): Map<String, String> {
-        if (tab.kind == "period") return emptyMap()
+        if (tab.kind != "mark") return emptyMap()
         fun one(s: Slot) = if (s.item != null) "${tab.name} ${s.item.name}" else tab.name
         if (isTogether(tab) || members.size < 2) return record(tab, members, me).mapValues { one(it.value) }
         val recs = members.sortedByDescending { it.userId == me }.map { it to record(tab, members, it.userId) }
