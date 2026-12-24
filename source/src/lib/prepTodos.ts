@@ -12,8 +12,8 @@ export interface PrepTodo {
 }
 
 /**
- * 준비물이 할 일에 같이 보이는 일정을 날짜별로(아직 준비물이 없는 일정도). '할 일 추가' 칸에서 고를 수 있는 일정이 이것이라,
- * 넣은 준비물은 늘 그 날 목록에 바로 보인다.
+ * 그날 할 일로 세는 준비물의 일정을 날짜별로(아직 준비물이 없는 일정도). 그날 목록에서 이 일정들 바로 아래에
+ * 준비물과 '준비물 추가' 칸이 딸려 나온다.
  */
 export function prepEvents(events: CalEvent[], catOf: (e: CalEvent) => Pick<Category, 'kind' | 'owner'>, myRole: Role | null, showPartner: boolean, today: string): Map<string, Occurrence[]> {
   const occs: Occurrence[] = [];

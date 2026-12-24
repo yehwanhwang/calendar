@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBackClose } from '../lib/backstack';
 import { SHOW_PHOTOS } from '../lib/features';
 import { back, go, goHome, useStore } from '../store';
@@ -12,6 +12,7 @@ import { preparePhoto } from '../lib/photos';
 import { botProfile, worthReading } from '../lib/bot';
 import { sameRun } from '../lib/chatRun';
 import { BotAvatar, Face } from './BotAvatar';
+import { EventChecks } from './EventChecks';
 import { PhotoImg, Viewer } from './DiaryView';
 import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
 
@@ -19,7 +20,7 @@ import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
 const MAX_PHOTOS = 10;
 
 export function EventRoom({ id, date }: { id: string; date: string | null }) {
-  const { events, repo, user, nameOf, saveEvent, deleteEvent, addComment, addCheck, showToast, versions, confirm, catOf, canWriteTodo, me, partner, members, alone, oneCategory } = useStore();
+  const { events, repo, user, nameOf, saveEvent, deleteEvent, addComment, showToast, versions, confirm, catOf, canWriteTodo, me, partner, members, alone, oneCategory } = useStore();
   const bot = botProfile([me, partner].filter((m): m is NonNullable<typeof m> => !!m));
   const event = events.find((e) => e.id === id);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -132,30 +133,6 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
         : event.repeat !== 'none'
           ? `${REPEAT_LABEL[event.repeat]} 반복`
           : '';
-
-  const toggleCheck = async (itemId: string) => {
-    if (!canCheck) return;
-    const list = event.checklist.map((c) => (c.id === itemId ? { ...c, done: !c.done, doneBy: !c.done ? (user?.id ?? null) : null } : c));
-    try {
-      await saveEvent({ ...event, checklist: list }, false);
-    } catch (e) {
-      showToast((e as Error).message);
-    }
-  };
-
-  // 준비물 글자를 눌러 바로 고친다. 비우면 뺀다(할 일 목록이 비면 목록째 지운다)
-  const editCheck = async (itemId: string, value: string) => {
-    const t = value.trim();
-    const list = t ? event.checklist.map((c) => (c.id === itemId ? { ...c, text: t } : c)) : event.checklist.filter((c) => c.id !== itemId);
-    try {
-      if (isTodo && list.length === 0) {
-        await deleteEvent(event);
-        goHome(occ.date);
-      } else await saveEvent({ ...event, checklist: list }, false);
-    } catch (e) {
-      showToast((e as Error).message);
-    }
-  };
 
   // 하트: 편집에 들어가지 않고 여기서 바로 켜고 끈다(2026-12-18 사용자). 서버 답을 기다리지 않고 먼저 바꿔 보인다
   const hearted = heartNow ?? isHearted(event);
@@ -350,26 +327,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
           <div className="room-more">
             {repeatText && <div className="d-memo">{repeatText}</div>}
             {event.memo && <div className="d-memo">{event.memo}</div>}
-            {(canCheck || event.checklist.length > 0) && (
-              <div className={`d-checks c-${cat.color}`}>
-                {event.checklist.map((c) => (
-                  <div key={c.id} className={`todo-item ${c.done ? 'done' : ''}`}>
-                    {canCheck ? (
-                      <button type="button" role="checkbox" aria-checked={c.done} aria-label={c.text} className={`circle-check ${c.done ? 'on' : ''}`} onClick={() => toggleCheck(c.id)}>
-                        {c.done && <Icon name="check" size={13} weight={2.6} />}
-                      </button>
-                    ) : (
-                      <span className={`circle-check ${c.done ? 'on' : ''}`} role="img" aria-label={c.done ? '했어요' : '아직'}>
-                        {c.done && <Icon name="check" size={13} weight={2.6} />}
-                      </span>
-                    )}
-                    <CheckText text={c.text} onSave={canCheck ? (v) => void editCheck(c.id, v) : undefined} />
-                    {c.done && c.doneBy && c.doneBy !== user?.id && <span className="by">{nameOf(c.doneBy)}</span>}
-                  </div>
-                ))}
-                {canCheck && <CheckAdd label={`${checkWord} 추가`} focus={focusAdd} count={event.checklist.length} onAdd={(t) => addCheck(event.id, t)} />}
-              </div>
-            )}
+            <EventChecks event={event} todo={isTodo} canEdit={canCheck} focusAdd={focusAdd} onEmptied={() => goHome(occ.date)} />
             <button type="button" className="room-fold" onClick={() => setDetailOpen(false)}>
               접기
             </button>
@@ -576,92 +534,5 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
       </div>
       {viewer && <Viewer photos={viewer.photos} start={viewer.start} onClose={() => setViewer(null)} />}
     </div>
-  );
-}
-
-/** 한글 조합 중 엔터는 글자 확정용이라 넘긴다 */
-const isEnter = (e: KeyboardEvent) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229;
-
-/** 준비물 한 줄의 글자: 누르면 그 자리에서 고치고, 비우거나 X 를 누르면 뺀다 */
-function CheckText({ text, onSave }: { text: string; onSave?: (value: string) => void }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  if (!onSave) return <span className="txt">{text}</span>;
-  if (draft === null)
-    return (
-      <button type="button" className="txt" aria-label={`${text} 고치기`} onClick={() => setDraft(text)}>
-        {text}
-      </button>
-    );
-  const done = (value: string) => {
-    setDraft(null);
-    if (value.trim() !== text) onSave(value);
-  };
-  return (
-    <>
-      <input
-        className="txt"
-        autoFocus
-        value={draft}
-        maxLength={200}
-        enterKeyHint="done"
-        aria-label={`${text} 고치기`}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => done(draft)}
-        onKeyDown={(e) => {
-          if (isEnter(e)) e.currentTarget.blur();
-        }}
-      />
-      <button type="button" className="txt-x" aria-label={`${text} 빼기`} onMouseDown={(e) => e.preventDefault()} onClick={() => done('')}>
-        <Icon name="close" size={16} />
-      </button>
-    </>
-  );
-}
-
-/** 준비물 추가 칸: 엔터(완료)를 누르면 바로 저장하고, 칸을 비운 채 커서를 둬 연달아 적는다. 칸을 벗어나도 적은 것은 저장한다 */
-function CheckAdd({ label, focus, count, onAdd }: { label: string; focus: boolean; count: number; onAdd: (text: string) => Promise<void> }) {
-  const { showToast } = useStore();
-  const [text, setText] = useState('');
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (focus) ref.current?.focus();
-  }, [focus]);
-  // 줄이 늘어도 적는 칸이 보이게
-  useEffect(() => {
-    if (document.activeElement === ref.current) ref.current?.scrollIntoView({ block: 'nearest' });
-  }, [count]);
-  const add = async () => {
-    const t = text.trim();
-    if (!t) return;
-    setText('');
-    try {
-      await onAdd(t);
-    } catch (e) {
-      showToast((e as Error).message);
-      setText(t);
-    }
-  };
-  return (
-    <label className="todo-add">
-      <span className="plus" aria-hidden="true">
-        <Icon name="plus" size={18} weight={2.2} />
-      </span>
-      <input
-        ref={ref}
-        value={text}
-        maxLength={200}
-        placeholder={label}
-        aria-label={label}
-        enterKeyHint="done"
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => void add()}
-        onKeyDown={(e) => {
-          if (isEnter(e)) {
-            e.preventDefault();
-            void add();
-          }
-        }}
-      />
-    </label>
   );
 }
