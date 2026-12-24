@@ -10,7 +10,7 @@ import { SearchView } from './components/SearchView';
 import { InviteView } from './components/InviteView';
 import { SettingsView } from './components/SettingsView';
 import { JoinView, LoginView } from './components/AuthViews';
-import { Avatar, Icon, type IconName } from './components/ui';
+import { Avatar, Icon, TabIcon, type IconName } from './components/ui';
 import { parts, todayKST } from './lib/dates';
 import { enablePush, registerServiceWorker } from './lib/push';
 import { APK_URL, isNativeApp, minimizeApp, needsAppUpdate, onBackButton, onNotificationTap } from './lib/native';
@@ -167,11 +167,11 @@ function Shell() {
 
 type Tab = 'calendar' | 'diary' | 'activity' | 'memo';
 
-const TABS: Array<{ id: Tab; path: string; label: string; icon: IconName }> = [
-  { id: 'calendar', path: '/', label: '일정', icon: 'calendar' },
-  { id: 'diary', path: '/diary', label: '일기', icon: 'album' },
-  { id: 'activity', path: '/activity', label: '대화', icon: 'talk' },
-  { id: 'memo', path: '/memo', label: '메모', icon: 'note' },
+const TABS: Array<{ id: Tab; path: string; label: string }> = [
+  { id: 'calendar', path: '/', label: '일정' },
+  { id: 'diary', path: '/diary', label: '일기' },
+  { id: 'activity', path: '/activity', label: '대화' },
+  { id: 'memo', path: '/memo', label: '메모' },
 ];
 /** 알림 탭은 혼자 쓸 때도 있다(2026-12-18 사용자: AI 브리핑·AI 가 남긴 말이 쌓이는 곳) */
 const useTabs = () => TABS;
@@ -222,16 +222,15 @@ function Routes({ route, cursor, setCursor, wide }: { route: ReturnType<typeof u
       {tab === 'memo' && <MemoView openId={route.query.get('open')} />}
       <nav className="tabbar" aria-label="탭">
         {tabs.map((t) => (
-          <button key={t.id} type="button" className={tab === t.id ? 'on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => go(t.path, true)}>
+          <button key={t.id} type="button" className={tab === t.id ? 'on' : ''} aria-label={t.id === 'activity' && unread > 0 ? `${t.label}, 새 알림 ${unread}개` : t.label} aria-current={tab === t.id ? 'page' : undefined} onClick={() => go(t.path, true)}>
             <span className="tab-icon">
-              <Icon name={t.icon} size={25} weight={tab === t.id ? 2 : 1.7} />
+              <TabIcon tab={t.id} on={tab === t.id} />
               {t.id === 'activity' && unread > 0 && (
-                <span className="badge-num" aria-label={`새 알림 ${unread}개`}>
+                <span className="badge-num">
                   {unread > 99 ? '99+' : unread}
                 </span>
               )}
             </span>
-            <span>{t.label}</span>
           </button>
         ))}
       </nav>
@@ -279,12 +278,12 @@ const SIDE_LINKS: Array<{ path: string; label: string; icon: IconName }> = [
 function WideNav({ active, onNew }: { active: string; onNew: () => void }) {
   const { unread, me, partner } = useStore();
   const tabs = useTabs();
-  const item = (path: string, label: string, icon: IconName, badge = 0): ReactNode => {
+  const item = (path: string, label: string, icon: (on: boolean) => ReactNode, badge = 0): ReactNode => {
     const on = active === path;
     return (
       <button key={path} type="button" className={`wnav-item ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} title={label} onClick={() => go(path, true)}>
         <span className="tab-icon">
-          <Icon name={icon} size={22} weight={on ? 2 : 1.7} />
+          {icon(on)}
           {badge > 0 && (
             <span className="badge-num" aria-label={`새 알림 ${badge}개`}>
               {badge > 99 ? '99+' : badge}
@@ -303,9 +302,9 @@ function WideNav({ active, onNew }: { active: string; onNew: () => void }) {
         <Icon name="plus" size={18} weight={2.2} />
         <span className="wnav-label">새 일정</span>
       </button>
-      {tabs.map((t) => item(t.path, t.label, t.icon, t.id === 'activity' ? unread : 0))}
+      {tabs.map((t) => item(t.path, t.label, (on) => <TabIcon tab={t.id} on={on} size={23} />, t.id === 'activity' ? unread : 0))}
       <span className="wnav-space" />
-      {SIDE_LINKS.map((l) => item(l.path, l.label, l.icon))}
+      {SIDE_LINKS.map((l) => item(l.path, l.label, (on) => <Icon name={l.icon} size={22} weight={on ? 2 : 1.7} />))}
       {names && (
         <div className="wnav-who" title={names}>
           {me && <Avatar mine name={me.name} />}
