@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
@@ -34,6 +35,9 @@ import androidx.compose.ui.unit.dp
 import com.vizney.calendar.domain.ChecklistItem
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
+
+/** 적는 칸 옆 단추: 눌러도 포커스(키보드)를 가져가지 않게 */
+val KeepTyping = Modifier.focusProperties { canFocus = false }
 
 /**
  * 준비물 한 줄의 글자(일정 방): 누르면 그 자리에서 고치고, 완료를 누르거나 칸을 벗어나면 저장한다.
@@ -59,7 +63,7 @@ fun RowScope.CheckText(item: ChecklistItem, onSave: (String) -> Unit) {
             focused = f.isFocused
         },
     )
-    if (focused) IconBtn(Ic.close, "빼기", tint = p.muted, size = 18.dp) { onSave("") }
+    if (focused) Box(KeepTyping) { IconBtn(Ic.close, "빼기", tint = p.muted, size = 18.dp) { onSave("") } }
 }
 
 /**
@@ -97,6 +101,6 @@ fun CheckAdd(label: String, focusNow: Boolean, onFocus: (Boolean) -> Unit, onAdd
             },
             decorationBox = { inner -> Box { if (text.isEmpty()) Text(label, style = T.body, color = p.muted); inner() } },
         )
-        if (text.isNotBlank()) Pill("추가", filled = true) { add() }
+        if (text.isNotBlank()) Box(KeepTyping) { Pill("추가", filled = true) { add() } }
     }
 }

@@ -806,8 +806,8 @@ private fun DaySheet(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 28.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Chip("할 일", addToEvent == null) { addTo = null }
-                for (t in prepTargets) Chip(if (t.title.length > 14) t.title.take(13) + "…" else t.title, addToEvent?.id == t.id) { addTo = t.id }
+                Box(KeepTyping) { Chip("할 일", addToEvent == null) { addTo = null } }
+                for (t in prepTargets) Box(KeepTyping) { Chip(if (t.title.length > 14) t.title.take(13) + "…" else t.title, addToEvent?.id == t.id) { addTo = t.id } }
             }
             val myTodos = todoItems.any { (e, _) -> !isPrep(e) && (e.createdBy == null || e.createdBy == s.userId) }
             when {
