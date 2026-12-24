@@ -8,6 +8,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
+/**
+ * 아래 탭 아이콘. 이름 글자가 없어서 고른 탭은 속을 채운다.
+ * [solid] 위에 [cut](안쪽 선)을 바탕색으로 겹쳐 그린다. 한 그림에 두 색을 넣으면 tint 가 다 덮어 버린다.
+ */
+class TabIcon(val line: ImageVector, val solid: ImageVector, val cut: ImageVector?)
+
 /** 24×24 선 아이콘 (시안과 같은 모양). 색은 Icon 의 tint 로 정한다. */
 object Ic {
     private fun circle(cx: Float, cy: Float, r: Float) = "M${cx + r},$cy A$r,$r 0 1,1 ${cx - r},$cy A$r,$r 0 1,1 ${cx + r},$cy Z"
@@ -32,6 +38,25 @@ object Ic {
         return b.build()
     }
 
+    /** body = 바깥 모양, full = 채울 때 쓰는 바깥 모양, inner = 채우면 바탕색으로 뚫리는 선, spark = 채울 때 같이 채우는 것, extra = 늘 선 */
+    private fun tab(name: String, width: Float, body: String, full: String = body, inner: String? = null, spark: String? = null, extra: String? = null): TabIcon {
+        val solid = ImageVector.Builder("$name-on", 24.dp, 24.dp, 24f, 24f)
+        for ((d, filled) in listOf(full to true, spark to true, extra to false)) {
+            if (d == null) continue
+            solid.addPath(
+                pathData = PathParser().parsePathString(d).toNodes(),
+                fill = if (filled) SolidColor(Color.Black) else null,
+                stroke = SolidColor(Color.Black), strokeLineWidth = width,
+                strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
+            )
+        }
+        return TabIcon(
+            line = line(name, width, *listOfNotNull(body, inner, spark, extra).toTypedArray()),
+            solid = solid.build(),
+            cut = inner?.let { line("$name-cut", 1.6f, it) },
+        )
+    }
+
     val search = line("search", 1.8f, circle(11f, 11f, 7f), "M20 20l-3.5-3.5")
     val layers = line("layers", 1.8f, "M12 3l9 5-9 5-9-5 9-5z", "M3 13l9 5 9-5")
     val settings = line(
@@ -41,10 +66,22 @@ object Ic {
     val calendar = line("calendar", 1.9f, rrect(3.5f, 5f, 17f, 15f, 2.5f), "M3.5 10h17M8 3v4M16 3v4")
     val photo = line("photo", 1.8f, rrect(3.5f, 4f, 17f, 16f, 2.5f), circle(9f, 9.5f, 1.6f), "M20 16l-5-5-8 9")
     val bell = line("bell", 1.8f, "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16z", "M10 20.5a2 2 0 0 0 4 0")
-    val memo = line("memo", 1.8f, rrect(5f, 3.5f, 14f, 17f, 2.5f), "M9 8.5h6M9 12h6M9 15.5h4")
     val plus = line("plus", 2.4f, "M12 5v14M5 12h14")
-    /** 대화 탭(말풍선 + 반짝임: AI 와 나누는 대화) */
-    val talk = line("talk", 1.8f, "M12.5 4.5H7A3.5 3.5 0 0 0 3.5 8v6A3.5 3.5 0 0 0 7 17.5h.5v3.2l4-3.2H16a3.5 3.5 0 0 0 3.5-3.5v-1.5", "M18.3 2.8l1 2.4 2.4 1-2.4 1-1 2.4-1-2.4-2.4-1 2.4-1z")
+
+    // ---- 아래 탭(이름 없이 아이콘만). 웹 components/ui.tsx 의 TAB_SHAPES 와 같은 모양 ----
+    val tabCalendar = tab("tabCalendar", 1.9f, rrect(3.5f, 5f, 17f, 15f, 2.5f), inner = "M3.5 10h17", extra = "M8 3v4M16 3v4")
+    /** 책등이 있는 공책 + 하트 */
+    val tabDiary = tab("tabDiary", 1.8f, rrect(4.5f, 3.5f, 15f, 17f, 2.5f), inner = "M8.3 3.5v17M13.9 14.2l-2.3-2.3a1.45 1.45 0 0 1 2.3-1.75 1.45 1.45 0 0 1 2.3 1.75z")
+    /** 말풍선 + 반짝임: AI 와 나누는 대화 */
+    val tabTalk = tab(
+        "tabTalk", 1.8f,
+        "M12.5 4.5H7A3.5 3.5 0 0 0 3.5 8v6A3.5 3.5 0 0 0 7 17.5h.5v3.2l4-3.2H16a3.5 3.5 0 0 0 3.5-3.5v-1.5",
+        full = "M11.3 4.5H7A3.5 3.5 0 0 0 3.5 8v6A3.5 3.5 0 0 0 7 17.5h.5v3.2l4-3.2H16a3.5 3.5 0 0 0 3.5-3.5v-.7C15 12.7 11.3 9 11.3 4.5z",
+        spark = "M18.3 2.8l1 2.4 2.4 1-2.4 1-1 2.4-1-2.4-2.4-1 2.4-1z",
+    )
+    /** 모서리를 접은 쪽지 */
+    val tabMemo = tab("tabMemo", 1.8f, "M6 4h12a2.5 2.5 0 0 1 2.5 2.5V14l-6 6H6a2.5 2.5 0 0 1-2.5-2.5v-11A2.5 2.5 0 0 1 6 4z", inner = "M20 14h-3a2.5 2.5 0 0 0-2.5 2.5v3M8 9h8M8 13h3.5")
+
     /** 일정 대화의 AI 참여자 프사 */
     val robot = line(
         "robot", 1.8f,

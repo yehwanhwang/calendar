@@ -11,8 +11,8 @@ await page.reload({ waitUntil: 'networkidle0' });
 await wait();
 
 // 탭 4개와 오른쪽 위 설정
-const tabs = await page.$$eval('.tabbar button', (b) => b.map((x) => x.innerText.replace(/\d+/g, '').trim()));
-check('아래 탭: 일정·일기·알림·메모', tabs.join(',') === '일정,일기,알림,메모', tabs.join(','));
+const tabs = await page.$$eval('.tabbar button', (b) => b.map((x) => x.getAttribute('aria-label').split(',')[0]));
+check('아래 탭: 일정·일기·대화·메모', tabs.join(',') === '일정,일기,대화,메모', tabs.join(','));
 check('알림 배지 3 (안 본 하늘 기록)', (await page.$eval('.tabbar .badge-num', (e) => e.textContent)) === '3');
 await page.click('[aria-label="설정"]');
 await wait();

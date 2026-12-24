@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { go } from '../store';
 import { useBackClose } from '../lib/backstack';
 import type { ColorName } from '../lib/types';
@@ -77,8 +77,6 @@ const paths = {
   layers: <path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8zM3.5 12l8.5 4.5 8.5-4.5M3.5 16l8.5 4.5 8.5-4.5" />,
   more: <path d="M5.5 12h.01M12 12h.01M18.5 12h.01" strokeWidth={3.2} />,
   pencil: <path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" />,
-  /** 대화 탭(말풍선 + 반짝임: AI 와 나누는 대화) */
-  talk: <path d="M12.5 4.5H7A3.5 3.5 0 0 0 3.5 8v6A3.5 3.5 0 0 0 7 17.5h.5v3.2l4-3.2H16a3.5 3.5 0 0 0 3.5-3.5v-1.5M18.3 2.8l1 2.4 2.4 1-2.4 1-1 2.4-1-2.4-2.4-1 2.4-1z" />,
   /** 일정 대화의 AI 참여자 프사 */
   robot: <path d="M7 8.5h10a2.5 2.5 0 0 1 2.5 2.5v5.5A2.5 2.5 0 0 1 17 19H7a2.5 2.5 0 0 1-2.5-2.5V11A2.5 2.5 0 0 1 7 8.5zM12 8.5V5.5M12 3.6h.01M9.5 13v1M14.5 13v1M10 16.5h4M2.5 12.5v3M21.5 12.5v3" />,
   /** 자동 입력(AI 가 채워 주는 것) */
@@ -107,6 +105,42 @@ export function Icon({ name, size = 22, filled = false, weight = 1.8 }: { name: 
       aria-hidden="true"
     >
       {paths[name]}
+    </svg>
+  );
+}
+
+/**
+ * 아래 탭(넓은 화면은 왼쪽 메뉴) 아이콘. 앱 Icons.kt 의 tabCalendar·tabDiary·tabTalk·tabMemo 와 같은 모양.
+ * body = 바깥 모양, full = 채울 때 쓰는 바깥 모양(없으면 body), inner = 채우면 뚫리는 선, spark = 같이 채우는 것, extra = 늘 선
+ */
+const TAB_SHAPES = {
+  calendar: { body: 'M6 5h12a2.5 2.5 0 0 1 2.5 2.5v10A2.5 2.5 0 0 1 18 20H6a2.5 2.5 0 0 1-2.5-2.5v-10A2.5 2.5 0 0 1 6 5z', inner: 'M3.5 10h17', extra: 'M8 3v4M16 3v4' },
+  /** 책등이 있는 공책 + 하트 */
+  diary: { body: 'M7 3.5h10A2.5 2.5 0 0 1 19.5 6v12a2.5 2.5 0 0 1-2.5 2.5H7A2.5 2.5 0 0 1 4.5 18V6A2.5 2.5 0 0 1 7 3.5z', inner: 'M8.3 3.5v17M13.9 14.2l-2.3-2.3a1.45 1.45 0 0 1 2.3-1.75 1.45 1.45 0 0 1 2.3 1.75z' },
+  /** 말풍선 + 반짝임: AI 와 나누는 대화 */
+  activity: { body: 'M12.5 4.5H7A3.5 3.5 0 0 0 3.5 8v6A3.5 3.5 0 0 0 7 17.5h.5v3.2l4-3.2H16a3.5 3.5 0 0 0 3.5-3.5v-1.5', full: 'M11.3 4.5H7A3.5 3.5 0 0 0 3.5 8v6A3.5 3.5 0 0 0 7 17.5h.5v3.2l4-3.2H16a3.5 3.5 0 0 0 3.5-3.5v-.7C15 12.7 11.3 9 11.3 4.5z', spark: 'M18.3 2.8l1 2.4 2.4 1-2.4 1-1 2.4-1-2.4-2.4-1 2.4-1z' },
+  /** 모서리를 접은 쪽지 */
+  memo: { body: 'M6 4h12a2.5 2.5 0 0 1 2.5 2.5V14l-6 6H6a2.5 2.5 0 0 1-2.5-2.5v-11A2.5 2.5 0 0 1 6 4z', inner: 'M20 14h-3a2.5 2.5 0 0 0-2.5 2.5v3M8 9h8M8 13h3.5' },
+} satisfies Record<string, TabShape>;
+
+interface TabShape { body: string; full?: string; inner?: string; spark?: string; extra?: string }
+
+export function TabIcon({ tab, on, size = 26 }: { tab: keyof typeof TAB_SHAPES; on: boolean; size?: number }) {
+  const s: TabShape = TAB_SHAPES[tab];
+  const id = useId();
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {/* 선은 한 줄기로 그린다(따로 그리면 반투명 회색이 겹치는 곳만 진해진다) */}
+      {!on && <path d={[s.body, s.inner, s.spark, s.extra].filter(Boolean).join('')} />}
+      {on && s.inner && (
+        <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+          <rect width="24" height="24" fill="#fff" stroke="none" />
+          <path d={s.inner} stroke="#000" strokeWidth={1.6} />
+        </mask>
+      )}
+      {on && <path d={s.full ?? s.body} fill="currentColor" mask={s.inner ? `url(#${id})` : undefined} />}
+      {on && s.spark && <path d={s.spark} fill="currentColor" />}
+      {on && s.extra && <path d={s.extra} />}
     </svg>
   );
 }
