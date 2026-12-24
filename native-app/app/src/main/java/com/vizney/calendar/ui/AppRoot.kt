@@ -15,11 +15,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,6 +30,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -40,7 +39,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -52,12 +50,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.kakao.sdk.auth.model.OAuthToken
 import com.kakao.sdk.common.model.ClientError
 import com.kakao.sdk.common.model.ClientErrorCause
@@ -229,12 +224,12 @@ private fun BottomNav(unseen: Int) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().background(p.bg).navigationBarsPadding()) {
         Divider()
-        Row(Modifier.fillMaxWidth().height(68.dp), verticalAlignment = Alignment.CenterVertically) {
-            NavItem(Ic.calendar, "일정", Tab.Calendar)
-            NavItem(Ic.photo, "일기", Tab.Diary)
+        Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+            NavItem(Ic.tabCalendar, "일정", Tab.Calendar)
+            NavItem(Ic.tabDiary, "일기", Tab.Diary)
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Box(
-                    Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(p.ink)
+                    Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(p.ink)
                         .clickable(onClickLabel = "새로 만들기", role = Role.Button) {
                             when (Nav.tab) {
                                 Tab.Diary -> Nav.push(Screen.DiaryWrite())
@@ -243,30 +238,29 @@ private fun BottomNav(unseen: Int) {
                             }
                         },
                     contentAlignment = Alignment.Center,
-                ) { Icon(Ic.plus, "새로 만들기", tint = p.onInk, modifier = Modifier.size(24.dp)) }
+                ) { Icon(Ic.plus, "새로 만들기", tint = p.onInk, modifier = Modifier.size(22.dp)) }
             }
-            NavItem(Ic.talk, "대화", Tab.Activity, badge = unseen)
-            NavItem(Ic.memo, "메모", Tab.Memo)
+            NavItem(Ic.tabTalk, "대화", Tab.Activity, badge = unseen)
+            NavItem(Ic.tabMemo, "메모", Tab.Memo)
         }
     }
 }
 
+/** 아래 탭 하나: 이름 글자 없이 아이콘만(이름 [label] 은 화면 읽어 주기에만). 고른 탭은 속을 채운다 */
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.NavItem(icon: ImageVector, label: String, tab: Tab, badge: Int = 0) {
+private fun androidx.compose.foundation.layout.RowScope.NavItem(icon: TabIcon, label: String, tab: Tab, badge: Int = 0) {
     val p = LocalPalette.current
     val on = Nav.tab == tab
-    Column(
-        Modifier.weight(1f).height(60.dp).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Tab) {
+    Box(
+        Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(14.dp)).selectable(selected = on, role = Role.Tab) {
             if (Nav.tab == tab && tab == Tab.Calendar) Nav.goHome(com.vizney.calendar.domain.Dates.today()) else Nav.tab = tab
         },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        contentAlignment = Alignment.Center,
     ) {
         Box {
-            Icon(icon, null, tint = if (on) p.ink else p.faint, modifier = Modifier.size(24.dp))
+            Icon(if (on) icon.solid else icon.line, label, tint = if (on) p.ink else p.muted, modifier = Modifier.size(26.dp))
+            if (on && icon.cut != null) Icon(icon.cut, null, tint = p.bg, modifier = Modifier.size(26.dp))
             if (badge > 0) Badge(badge, Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-6).dp))
         }
-        Spacer(Modifier.height(3.dp))
-        Text(label, style = T.sans(10.5.sp, if (on) FontWeight.Bold else FontWeight.Normal), color = if (on) p.ink else p.muted)
     }
 }
