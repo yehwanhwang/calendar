@@ -618,7 +618,7 @@ function CheckText({ text, onSave }: { text: string; onSave?: (value: string) =>
   );
 }
 
-/** 준비물 추가 칸: 엔터(완료)나 '추가'를 누르면 바로 저장하고, 칸을 비운 채 커서를 둬 연달아 적는다. 칸을 벗어나도 적은 것은 저장한다 */
+/** 준비물 추가 칸: 엔터(완료)를 누르면 바로 저장하고, 칸을 비운 채 커서를 둬 연달아 적는다. 칸을 벗어나도 적은 것은 저장한다 */
 function CheckAdd({ label, focus, count, onAdd }: { label: string; focus: boolean; count: number; onAdd: (text: string) => Promise<void> }) {
   const { showToast } = useStore();
   const [text, setText] = useState('');
@@ -662,11 +662,6 @@ function CheckAdd({ label, focus, count, onAdd }: { label: string; focus: boolea
           }
         }}
       />
-      {text.trim() && (
-        <button type="button" className="add-now" onMouseDown={(e) => e.preventDefault()} onClick={() => void add()}>
-          추가
-        </button>
-      )}
     </label>
   );
 }

@@ -67,7 +67,7 @@ fun RowScope.CheckText(item: ChecklistItem, onSave: (String) -> Unit) {
 }
 
 /**
- * 준비물 추가 칸(일정 방): 키보드 완료나 '추가'를 누르면 바로 저장하고, 칸을 비운 채 키보드를 그대로 둬 연달아 적는다.
+ * 준비물 추가 칸(일정 방): 키보드 완료(엔터)를 누르면 바로 저장하고, 칸을 비운 채 키보드를 그대로 둬 연달아 적는다.
  * 빈 칸에서 완료를 누르면 키보드를 닫는다. 적다가 접거나 뒤로 가도 적은 것은 저장한다.
  */
 @Composable
@@ -101,6 +101,5 @@ fun CheckAdd(label: String, focusNow: Boolean, onFocus: (Boolean) -> Unit, onAdd
             },
             decorationBox = { inner -> Box { if (text.isEmpty()) Text(label, style = T.body, color = p.muted); inner() } },
         )
-        if (text.isNotBlank()) Box(KeepTyping) { Pill("추가", filled = true) { add() } }
     }
 }
