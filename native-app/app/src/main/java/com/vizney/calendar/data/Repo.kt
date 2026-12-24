@@ -743,12 +743,11 @@ object Repo {
 
     private fun days(list: List<String>) = JsonArray(list.map { JsonPrimitive(it) })
 
-    /** 탭 달력에 날짜 넣고 빼기. item = 찍을 것 id(없으면 첫 번째 것에 넣고, 빼기는 무엇이 찍혀 있든). partner 면 상대 것에 */
-    fun setCalDays(id: String, add: List<String> = emptyList(), remove: List<String> = emptyList(), partner: Boolean = false, item: String? = null) {
-        val p = buildJsonObject { put("id", id); if (item != null) put("item", item); put("partner", partner); put("add", days(add)); put("remove", days(remove)) }
+    /** 탭 달력에 날짜 넣고 빼기. item = 찍을 것 id(없으면 첫 번째 것에 넣고, 빼기는 무엇이 찍혀 있든). 각자 쓰는 달력은 내 것에만 */
+    fun setCalDays(id: String, add: List<String> = emptyList(), remove: List<String> = emptyList(), item: String? = null) {
+        val p = buildJsonObject { put("id", id); if (item != null) put("item", item); put("add", days(add)); put("remove", days(remove)) }
         editMembers("setCalDays", p) { members, uid ->
-            val who = if (partner) members.firstOrNull { it.userId != uid }?.userId else uid
-            if (who == null) emptyList() else CalTabs.editDays(members, who, id, item, add, remove, Dates.today())
+            CalTabs.editDays(members, uid, id, item, add, remove, Dates.today())
         }
     }
 

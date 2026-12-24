@@ -229,7 +229,7 @@ fun CalendarScreen() {
         if (calTab != null) {
             Nav.selected = date
             // 체크 달력: 한 번 누르면 고르기만 하고, 같은 날을 두 번 누르면 찍는다(2026-12-23 사용자 "찍는 액션은 더블 탭으로". 다른 날로 옮기려다 찍히지 않게).
-            // 내 것(함께 쓰는 달력이면 둘의 것)이 찍혀 있으면 지우고 없으면 찍는다. 찍을 것을 여러 개 둔 예전 달력은 고른 것으로 바꾼다. 상대 것은 아래 칩에서 넣고 뺀다
+            // 내 것(함께 쓰는 달력이면 둘의 것)이 찍혀 있으면 지우고 없으면 찍는다. 찍을 것을 여러 개 둔 예전 달력은 고른 것으로 바꾼다. 상대 것은 건드리지 않는다
             // 생리 달력: '생리일 입력'을 누른 동안에만 날짜를 누를 때마다 넣고 뺀다. 평소에는 고르기만
             val now = android.os.SystemClock.uptimeMillis()
             val twice = calTab.kind != "period" && lastTap.date == date && now - lastTap.at <= DOUBLE_TAP_MS
@@ -321,13 +321,18 @@ fun CalendarScreen() {
             val sheetH by animateDpAsState(if (Nav.sheetOpen) (full * 0.56f) else SHEET_PEEK, tween(240), label = "sheet")
             Column(Modifier.fillMaxSize()) {
                 if (!typing) HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), beyondViewportPageCount = 1) { page ->
-                    MonthGrid(monthOf(page), calEvents, dots, calTab?.kind == "period", curTab != null, todoLists, preps, s, today, marks, ::openDay, ::longDay)
+                    MonthGrid(
+                        monthOf(page), calEvents, dots, calTab?.kind == "period", curTab != null, todoLists, preps, s, today, marks,
+                        // ::openDay 로 넘기면 안 된다: 지역 함수 참조는 잡아 둔 값이 달라도 서로 같다(equals)고 나와서
+                        // 날짜 칸이 맨 처음 것(일정 달력용)을 계속 쓴다. 탭 달력에서 두 번 누르기·생리일 입력이 안 먹던 까닭(2026-12-24)
+                        { date, has -> openDay(date, has) }, { longDay(it) },
+                    )
                 }
                 if (copying != null) CopyBar(copying) else
                 if (calTab?.kind == "period") PeriodPanel(periodDays, Nav.selected, today, editing, Modifier.fillMaxWidth().height(SHEET_PEEK)) { periodEdit = it } else
-                if (calTab != null) MarkPanel(calTab, Nav.selected, month, today, s, alone, brushOf(calTab), Modifier.fillMaxWidth().height(SHEET_PEEK)) { item ->
+                if (calTab != null) MarkPanel(calTab, Nav.selected, month, today, s, Modifier.fillMaxWidth().height(SHEET_PEEK)) { item ->
                     lastTap.date = ""
-                    if (item != null) brush[calTab.id] = item
+                    brush[calTab.id] = item
                 } else
                 DaySheet(
                     Nav.selected, today, calEvents, todoLists, preps[Nav.selected].orEmpty(), s, marks, evTab?.id,

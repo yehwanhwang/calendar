@@ -1,7 +1,7 @@
 // 탭 달력(직접 만드는 달력)의 탭 줄·달력 목록·아래 칸·만들기 창, 그리고 날짜 스티커 창.
 // 달력 종류는 셋: 기본 달력(일정 달력과 똑같이 쓴다 = tab 표시가 붙은 카테고리) · 체크 달력 · 생리 주기. 달력 칸은 CalendarView 가 그린다.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ITEM_MAX, ITEM_NAME_MAX, PERIOD_TAB, TAB_MAX, TAB_NAME_MAX, allTabDays, cleanTab, dayGap, isTogether, itemKey, newItemId, shownTabs, tabRecord, tabSlots, tabSummary } from '../lib/calTabs';
+import { ITEM_MAX, ITEM_NAME_MAX, PERIOD_TAB, TAB_MAX, TAB_NAME_MAX, allTabDays, cleanTab, dayGap, itemKey, newItemId, shownTabs, tabRecord, tabSlots, tabSummary } from '../lib/calTabs';
 import { addDays, daysInMonth, diffDays, formatDay, newId, parts, todayKST } from '../lib/dates';
 import { expandAll } from '../lib/recurrence';
 import { STICKER_MAX, dayStickers, stickersOf } from '../lib/marks';
@@ -132,35 +132,34 @@ function TabPanel({ title, date, sub, label, children }: { title?: string; date:
 }
 
 /**
- * 체크 달력의 아래 한 줄. 날짜를 두 번 누르는 대신 여기 칩으로도 넣고 뺀다. 각자 쓰는 달력을 둘이 쓰면 사람마다 칩이 있어 상대 것도 넣고 뺀다.
- * (찍을 것을 여러 개 둔 예전 달력은 찍을 것마다 칩이 있고, 넘치면 옆으로 민다.)
+ * 체크 달력의 아래 한 줄: 고른 날짜와 이 달 셈. 넣고 빼기는 날짜를 두 번 눌러 각자 제 것만 한다
+ * (2026-12-24 사용자 "밑에 이름도 의미가 없는 거 아니야? 각자 더블 탭 하면 될 것 같은데" → 사람 이름 칩을 없앴다).
+ * 찍을 것을 여러 개 둔 예전 달력에만 무엇을 찍을지 고르는 칩이 있다.
  */
-export function MarkPanel({ tab, date, ym, brush, onPick }: { tab: CalTab; date: string; ym: string; brush: string | null; onPick: (item: string | null) => void }) {
-  const { me, partner, members, alone, setCalDays } = useStore();
+export function MarkPanel({ tab, date, ym, onPick }: { tab: CalTab; date: string; ym: string; onPick: (item: string) => void }) {
+  const { me, members, setCalDays } = useStore();
   const items = tabSlots(tab).flatMap((s) => (s.item ? [s.item] : []));
-  const each = !isTogether(tab) && !alone;
-  const sum = tabSummary(tab, members, me?.userId ?? null, ym, todayKST());
-  const chip = (key: string, label: string, on: boolean, partnerSide: boolean, item: string | null) => (
-    <button
-      key={key}
-      type="button"
-      className={`tp-chip ${on ? 'on' : ''}`}
-      aria-pressed={on}
-      onClick={() => {
-        onPick(partnerSide ? null : item);
-        setCalDays({ id: tab.id, partner: partnerSide, ...(on ? { remove: [date] } : { item, add: [date] }) });
-      }}
-    >
-      <Icon name={on ? 'check' : 'plus'} size={14} weight={2.4} />
-      {label}
-    </button>
-  );
   const mine = tabRecord(tab, members, me?.userId ?? null).get(date);
-  const theirs = each && partner ? tabRecord(tab, members, partner.userId).get(date) : undefined;
   return (
-    <TabPanel date={date} sub={sum} label={tab.name}>
-      {items.length ? items.map((it) => chip(it.id, it.name, mine?.item?.id === it.id, false, it.id)) : chip('me', each && me ? me.name : '체크', !!mine, false, null)}
-      {each && partner && chip('partner', theirs?.item ? `${partner.name} ${theirs.item.name}` : partner.name, !!theirs, true, brush)}
+    <TabPanel date={date} sub={tabSummary(tab, members, me?.userId ?? null, ym, todayKST()) || '날짜를 두 번 누르면 체크돼요'} label={tab.name}>
+      {items.map((it) => {
+        const on = mine?.item?.id === it.id;
+        return (
+          <button
+            key={it.id}
+            type="button"
+            className={`tp-chip ${on ? 'on' : ''}`}
+            aria-pressed={on}
+            onClick={() => {
+              onPick(it.id);
+              setCalDays({ id: tab.id, ...(on ? { remove: [date] } : { item: it.id, add: [date] }) });
+            }}
+          >
+            <Icon name={on ? 'check' : 'plus'} size={14} weight={2.4} />
+            {it.name}
+          </button>
+        );
+      })}
     </TabPanel>
   );
 }
@@ -347,7 +346,7 @@ function CalTabForm({ tab, onClose, onSaved }: { tab: CalTab | null; onClose: ()
                     />
                   </div>
                 </div>
-                <p className="group-foot">{who === 'each' ? '각자는 내 원과 상대 원(회색)이 따로 찍혀요. 상대 것도 넣고 뺄 수 있어요.' : '함께는 누가 찍든 한 기록을 같이 써요.'}</p>
+                <p className="group-foot">{who === 'each' ? '각자는 내 체크와 상대 체크(회색)가 따로 찍혀요.' : '함께는 누가 찍든 한 기록을 같이 써요.'}</p>
                 <div className="group">
                   <label className="row">
                     <span className="k two-line">

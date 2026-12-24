@@ -260,32 +260,28 @@ private fun PanelChip(text: String, on: Boolean = false, icon: ImageVector? = nu
 }
 
 /**
- * 체크 달력의 아래 한 줄. 날짜를 두 번 누르는 대신 여기 칩으로도 넣고 뺀다(각자 쓰는 달력을 둘이 쓰면 상대 것도).
- * 찍을 것을 여러 개 둔 예전 달력은 찍을 것마다 칩이 있고, 넘치면 옆으로 민다. onPick = 칩을 눌렀을 때(내가 고른 찍을 것)
+ * 체크 달력의 아래 한 줄: 고른 날짜와 이 달 셈. 넣고 빼기는 날짜를 두 번 눌러 각자 제 것만 한다
+ * (2026-12-24 사용자 "밑에 이름도 의미가 없는 거 아니야? 각자 더블 탭 하면 될 것 같은데" → 사람 이름 칩을 없앴다).
+ * 찍을 것을 여러 개 둔 예전 달력에만 무엇을 찍을지 고르는 칩이 있고, 넘치면 옆으로 민다. onPick = 고른 찍을 것
  */
 @Composable
-fun MarkPanel(tab: CalTab, date: String, month: YearMonth, today: String, s: Snapshot, alone: Boolean, brush: String?, modifier: Modifier, onPick: (String?) -> Unit) {
+fun MarkPanel(tab: CalTab, date: String, month: YearMonth, today: String, s: Snapshot, modifier: Modifier, onPick: (String) -> Unit) {
     val members = s.members.values
     val items = CalTabs.slots(tab).mapNotNull { it.item }
-    val each = !CalTabs.isTogether(tab) && !alone
-    val mine = CalTabs.record(tab, members, s.userId)[date]
-    @Composable
-    fun Chip(label: String, on: Boolean, partner: Boolean, item: String?) = PanelChip(label, on, if (on) Ic.check else Ic.plus) {
-        onPick(if (partner) null else item)
-        if (on) Repo.setCalDays(tab.id, remove = listOf(date), partner = partner)
-        else Repo.setCalDays(tab.id, item = item, add = listOf(date), partner = partner)
-    }
-    TabPanel(Dates.formatDay(date), CalTabs.summary(tab, members, s.userId, month.toString(), today), modifier) {
+    val sum = CalTabs.summary(tab, members, s.userId, month.toString(), today).ifEmpty { "날짜를 두 번 누르면 체크돼요" }
+    TabPanel(Dates.formatDay(date), sum, modifier) {
+        if (items.isEmpty()) return@TabPanel
+        val mine = CalTabs.record(tab, members, s.userId)[date]
         Row(
             Modifier.weight(1.6f).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
         ) {
-            if (items.isEmpty()) Chip(if (each) s.me?.name?.trim().orEmpty().ifEmpty { "나" } else "체크", mine != null, false, null)
-            for (item in items) Chip(item.name, mine?.item?.id == item.id, false, item.id)
-            s.partner?.takeIf { each }?.let { m ->
-                val slot = CalTabs.record(tab, members, m.userId)[date]
-                val name = m.name.trim().ifEmpty { "상대방" }
-                Chip(if (slot?.item != null) "$name ${slot.item.name}" else name, slot != null, true, brush)
+            for (item in items) {
+                val on = mine?.item?.id == item.id
+                PanelChip(item.name, on, if (on) Ic.check else Ic.plus) {
+                    onPick(item.id)
+                    if (on) Repo.setCalDays(tab.id, remove = listOf(date)) else Repo.setCalDays(tab.id, item = item.id, add = listOf(date))
+                }
             }
         }
     }
@@ -518,7 +514,7 @@ fun CalTabEditScreen(screen: Screen.CalTabEdit) {
                         Chip("각자", who != "together") { who = "each" }
                         Chip("함께", who == "together") { who = "together" }
                     }
-                    Text(if (who == "together") "함께는 누가 넣든 한 기록을 같이 써요." else "각자는 이름으로 나눠 보여요. 상대 것도 넣고 뺄 수 있어요.", style = T.small, color = p.muted)
+                    Text(if (who == "together") "함께는 누가 넣든 한 기록을 같이 써요." else "각자는 내 체크와 상대 체크(회색)가 따로 찍혀요.", style = T.small, color = p.muted)
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Switch) { busy = !busy },
                         verticalAlignment = Alignment.CenterVertically,
