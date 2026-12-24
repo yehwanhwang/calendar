@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CalEvent, Category } from './types';
-import { prepTodos } from './prepTodos';
+import { prepEvents, prepTodos } from './prepTodos';
 
 const today = '2026-12-22';
 const cats: Record<string, Pick<Category, 'kind' | 'owner'>> = {
@@ -32,5 +32,10 @@ describe('할 일에 같이 보이는 일정 준비물', () => {
     const list = [ev('내것', '2026-12-28', { categoryId: 'mine' }), ev('상대것', '2026-12-28', { categoryId: 'theirs' })];
     expect(view(list)).toEqual({ '2026-12-28': ['내것-난로'] });
     expect(view(list, true)['2026-12-28']).toHaveLength(2);
+  });
+  it('준비물이 없는 일정도 할 일 추가 칸에서 고를 수 있다(지난 일정·할 일 목록은 빼고)', () => {
+    const list = [ev('저녁', '2026-12-28', { startTime: '18:00' }, []), ev('아침', '2026-12-28', { startTime: '08:00' }), ev('지난', '2026-12-21', {}, []), ev('할일', '2026-12-28', { categoryId: 'todo' })];
+    const out = prepEvents(list, (e) => cats[e.categoryId!], 'a', false, today);
+    expect([...out].map(([d, l]) => [d, l.map((o) => o.event.id)])).toEqual([['2026-12-28', ['아침', '저녁']]]);
   });
 });

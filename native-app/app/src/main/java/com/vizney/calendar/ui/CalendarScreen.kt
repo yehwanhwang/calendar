@@ -34,6 +34,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -181,6 +183,8 @@ fun CalendarScreen() {
     val todoLists = remember(s, evTab?.id) { if (evTab != null) emptyList() else s.visibleTodoLists }
     // 일정 준비물도 그날 할 일로 같이 보인다(2026-12-22 사용자 '준비물도 할 일에 포함돼서 밖에서 같이 보여야')
     val preps = remember(s, today, evTab?.id) { if (evTab != null) emptyMap() else PrepTodos.byDate(calEvents, s.categories, s.myRole, s.showPartnerTodos, today) }
+    // '할 일 추가' 칸에서 고를 수 있는 그날 일정(준비물이 아직 없어도)
+    val prepEvents = remember(s, today, evTab?.id) { if (evTab != null) emptyMap() else PrepTodos.eventsByDate(calEvents, s.categories, s.myRole, s.showPartnerTodos, today) }
     val dots = remember(calTab, s.members, today) { calTab?.let { CalTabs.dots(it, s.members.values, s.userId, today) } }
     val periodDays = remember(calTabs, s.members) { if (calTabs.any { it.kind == "period" }) CalTabs.allDays(s.members.values, CalTabs.PERIOD) else emptyList() }
     val anniversaries = remember(s.events, today, periodDays, tabCats) {
@@ -335,7 +339,7 @@ fun CalendarScreen() {
                     brush[calTab.id] = item
                 } else
                 DaySheet(
-                    Nav.selected, today, calEvents, todoLists, preps[Nav.selected].orEmpty(), s, marks, evTab?.id,
+                    Nav.selected, today, calEvents, todoLists, preps[Nav.selected].orEmpty(), prepEvents[Nav.selected].orEmpty().map { it.event }, s, marks, evTab?.id,
                     if (typing) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(sheetH),
                 )
             }
@@ -616,7 +620,10 @@ private fun numNudgeX(day: Int) = if (day == 1 || day in 10..19) (-0.5).dp else 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DaySheet(
-    date: String, today: String, calEvents: List<CalEvent>, todoLists: List<CalEvent>, preps: List<PrepTodo>, s: Snapshot, marks: MarkInput,
+    date: String, today: String, calEvents: List<CalEvent>, todoLists: List<CalEvent>, preps: List<PrepTodo>,
+    /** '할 일 추가' 칸에서 준비물을 넣을 수 있는 그날 일정 */
+    prepTargets: List<CalEvent>,
+    s: Snapshot, marks: MarkInput,
     /** 기본 달력(탭 달력)을 보고 있으면 그 카테고리 id: 새 일정은 그 달력에 넣고, 할 일·스티커·다른 탭 달력의 한 마디는 보이지 않는다 */
     tabCat: String?,
     modifier: Modifier,
@@ -642,6 +649,9 @@ private fun DaySheet(
     val holiday = Holidays.name(date)
     val commentsBy = remember(s.comments) { s.comments.values.groupingBy { it.eventId }.eachCount() }
     var adding by remember(date) { mutableStateOf("") }
+    // 어디에 넣을지: null = 이 날 할 일, 아니면 그 일정의 준비물. 칸을 벗어나면 할 일로 돌아간다
+    var addTo by remember(date) { mutableStateOf<String?>(null) }
+    val addToEvent = prepTargets.firstOrNull { it.id == addTo }
     // '할 일 추가' 칸을 누르면 키보드가 다 올라온 뒤 맨 아래(그 칸)까지 내리고, 하나 넣을 때마다 다시 내린다
     val listState = rememberLazyListState()
     var addFocused by remember { mutableStateOf(false) }
@@ -776,21 +786,29 @@ private fun DaySheet(
                 keyboardActions = KeyboardActions(onDone = {
                     // 쓴 게 있으면 넣고 칸을 비워 그대로 다음 할 일을 받는다. 빈 칸에서 완료를 누르면 키보드를 닫는다.
                     if (adding.isNotBlank()) {
-                        Repo.addTodo(date, adding.trim())
+                        if (addToEvent != null) Repo.addCheck(addToEvent.id, adding) else Repo.addTodo(date, adding.trim())
                         adding = ""
                         runCatching { addRequester.requestFocus() }
                     } else addFocus.clearFocus()
                 }),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 12.dp)
                     .focusRequester(addRequester)
-                    .onFocusChanged { addFocused = it.isFocused },
+                    .onFocusChanged { addFocused = it.isFocused; if (!it.isFocused) addTo = null },
                 decorationBox = { inner ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(Ic.plus, null, tint = p.muted, modifier = Modifier.size(18.dp))
-                        Box { if (adding.isEmpty()) Text("할 일 추가", style = T.body, color = p.muted); inner() }
+                        Box { if (adding.isEmpty()) Text(if (addToEvent != null) "준비물 추가" else "할 일 추가", style = T.body, color = p.muted); inner() }
                     }
                 },
             )
+            // 그날 일정이 있으면 적는 동안 어디에 넣을지 고른다(골라 둔 채 연달아 넣는다)
+            if (addFocused && prepTargets.isNotEmpty()) Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 28.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Chip("할 일", addToEvent == null) { addTo = null }
+                for (t in prepTargets) Chip(if (t.title.length > 14) t.title.take(13) + "…" else t.title, addToEvent?.id == t.id) { addTo = t.id }
+            }
             val myTodos = todoItems.any { (e, _) -> !isPrep(e) && (e.createdBy == null || e.createdBy == s.userId) }
             when {
                 occs.isNotEmpty() && myTodos -> "일정과 할 일은 왼쪽으로 밀면 지워져요. 할 일은 눌러서 고쳐요."

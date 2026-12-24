@@ -710,6 +710,67 @@ textarea {
   padding: 8px 0;
 }
 
+/* 어디에 넣을지: 이 날 할 일 또는 그날 일정의 준비물 */
+.todo-to {
+  display: flex;
+  gap: 6px;
+  padding: 2px 0 10px 32px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.todo-to button {
+  flex: none;
+  max-width: 180px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--label3);
+  border-radius: 999px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--label);
+}
+
+.todo-to button.on {
+  background: var(--label);
+  border-color: var(--label);
+  color: var(--bg);
+}
+
+.todo-add .add-now {
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--label);
+  color: var(--bg);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 일정 방의 준비물은 글자를 누르면 그 자리에서 고친다 */
+.todo-item button.txt {
+  min-height: 40px;
+  text-align: left;
+  color: inherit;
+}
+
+.todo-item input.txt {
+  min-width: 0;
+  padding: 8px 0;
+}
+
+.todo-item .txt-x {
+  flex: none;
+  width: 36px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  color: var(--label2);
+}
+
 /* ---- 아래 탭 ---- */
 .tabbar {
   position: fixed;
@@ -4197,6 +4258,10 @@ a.row:active,
   border-radius: 999px;
   font-size: 12px;
   white-space: nowrap;
+}
+.room-chip.add {
+  border-color: var(--label);
+  font-weight: 600;
 }
 .room-more-label {
   margin-left: auto;

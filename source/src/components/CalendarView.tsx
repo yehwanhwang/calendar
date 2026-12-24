@@ -9,7 +9,7 @@ import type { CalEvent, CalTab, ChecklistItem, Occurrence } from '../lib/types';
 import { REPEAT_LABEL } from '../lib/types';
 import { formatLunar } from '../lib/lunar';
 import { dayStickers, stickersOf } from '../lib/marks';
-import { PARTNER_TODOS, prepTodos, type PrepTodo } from '../lib/prepTodos';
+import { PARTNER_TODOS, prepEvents, prepTodos, type PrepTodo } from '../lib/prepTodos';
 import { periodBand, periodLabel, periodView, togglePeriod } from '../lib/period';
 import { isDemo } from '../lib/config';
 import { Icon, IconBtn, SettingsButton, Sheet } from './ui';
@@ -166,6 +166,8 @@ export function CalendarView({
   }, [todoLists]);
   // 일정 준비물도 그날 할 일로 같이 센다(2026-12-22 사용자 '준비물도 할 일에 포함돼서 밖에서 같이 보여야')
   const prepByDate = useMemo(() => prepTodos(calEvents, catOf, me?.role ?? null, hidden.has(PARTNER_TODOS), today), [calEvents, catOf, me?.role, hidden, today]);
+  // '할 일 추가' 칸에서 고를 수 있는 그날 일정(준비물이 아직 없어도)
+  const prepEventsByDate = useMemo(() => prepEvents(calEvents, catOf, me?.role ?? null, hidden.has(PARTNER_TODOS), today), [calEvents, catOf, me?.role, hidden, today]);
   // 날짜마다 그날 일정 (칸마다 다시 세지 않게 한 번에)
   const byDate = useMemo(() => {
     const m = new Map<string, Occurrence[]>();
@@ -280,6 +282,7 @@ export function CalendarView({
 
   const selectedTodos = todoByDate.get(cursor.selected) ?? [];
   const selectedPreps = prepByDate.get(cursor.selected) ?? [];
+  const selectedPrepEvents = prepEventsByDate.get(cursor.selected) ?? [];
   const showTodoCard = !inTab && (selectedTodos.length > 0 || selectedPreps.length > 0 || canWriteTodo);
   const isThisYear = cursor.y === parts(today).y;
 
@@ -478,6 +481,7 @@ export function CalendarView({
         occs={dayOccs}
         todos={evTab ? NO_EVENTS : selectedTodos}
         preps={evTab ? NO_PREPS : selectedPreps}
+        prepTargets={selectedPrepEvents}
         showTodoCard={showTodoCard}
       />
       )}
@@ -525,6 +529,7 @@ export function CalendarView({
               occs={dayOccs}
               todos={evTab ? NO_EVENTS : selectedTodos}
               preps={evTab ? NO_PREPS : selectedPreps}
+              prepTargets={selectedPrepEvents}
               showTodoCard={showTodoCard}
             />
           ))}
@@ -546,6 +551,7 @@ function DayPanel({
   occs,
   todos,
   preps,
+  prepTargets,
   showTodoCard,
 }: {
   date: string;
@@ -560,6 +566,8 @@ function DayPanel({
   todos: CalEvent[];
   /** 그날 시작하는 일정의 준비물 */
   preps: PrepTodo[];
+  /** 할 일 추가 칸에서 준비물을 넣을 수 있는 일정 */
+  prepTargets: Occurrence[];
   showTodoCard: boolean;
 }) {
   const items = [...todos.flatMap((e) => e.checklist), ...preps.map((x) => x.c)];
@@ -574,7 +582,7 @@ function DayPanel({
         {onSticker && <IconBtn icon="smile" label="스티커 붙이기" onClick={onSticker} />}
       </header>
       <div className="dp-body">
-        {showTodoCard && <TodoCard date={date} lists={todos} preps={preps} />}
+        {showTodoCard && <TodoCard date={date} lists={todos} preps={preps} targets={prepTargets} />}
         {occs.length === 0 ? (
           !showTodoCard && <p className="empty-day">일정 없음</p>
         ) : (
@@ -609,6 +617,7 @@ function DaySheet({
   occs,
   todos,
   preps,
+  prepTargets,
   showTodoCard,
 }: {
   open: boolean;
@@ -625,6 +634,8 @@ function DaySheet({
   todos: CalEvent[];
   /** 그날 시작하는 일정의 준비물 */
   preps: PrepTodo[];
+  /** 할 일 추가 칸에서 준비물을 넣을 수 있는 일정 */
+  prepTargets: Occurrence[];
   showTodoCard: boolean;
 }) {
   const sheetRef = useRef<HTMLElement>(null);
@@ -719,7 +730,7 @@ function DaySheet({
         </div>
       </div>
       <div className="sheet-body">
-        {showTodoCard && <TodoCard date={date} lists={todos} preps={preps} />}
+        {showTodoCard && <TodoCard date={date} lists={todos} preps={preps} targets={prepTargets} />}
         {occs.length === 0 ? (
           !showTodoCard && <p className="empty-day">일정 없음</p>
         ) : (
@@ -896,10 +907,15 @@ function EventRow({ o, day }: { o: Occurrence; day: string }) {
 }
 
 /** 그날 할 일: 미리 알림 앱처럼 동그라미를 눌러 체크하고, 바로 아래 줄에 이어서 적는다. 그날 일정의 준비물도 일정 이름을 달고 같이 보인다 */
-function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; preps: PrepTodo[] }) {
-  const { todoCategory, canWriteTodo, saveEvent, addTodo, showToast, user, partner } = useStore();
+function TodoCard({ date, lists, preps, targets }: { date: string; lists: CalEvent[]; preps: PrepTodo[]; targets: Occurrence[] }) {
+  const { todoCategory, canWriteTodo, saveEvent, addTodo, addCheck, showToast, user, partner } = useStore();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  // 어디에 넣을지: null = 이 날 할 일, 아니면 그 일정의 준비물. 칸을 벗어나면 할 일로 돌아간다
+  const [typing, setTyping] = useState(false);
+  const [target, setTarget] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const targetEvent = targets.find((o) => o.event.id === target)?.event ?? null;
   const items: Array<{ e: CalEvent; c: ChecklistItem; occ?: Occurrence }> = [...lists.flatMap((e) => e.checklist.map((c) => ({ e, c }))), ...preps];
   const done = items.filter((x) => x.c.done).length;
 
@@ -918,7 +934,8 @@ function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; pre
     setBusy(true);
     setText('');
     try {
-      await addTodo(date, t);
+      if (targetEvent) await addCheck(targetEvent.id, t);
+      else await addTodo(date, t);
     } catch (err) {
       showToast((err as Error).message);
       setText(t);
@@ -970,20 +987,52 @@ function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; pre
         </div>
       ))}
       {canWriteTodo && (
-        <label className="todo-add">
-          <span className="plus" aria-hidden="true">
-            <Icon name="plus" size={18} weight={2.2} />
-          </span>
-          <input
-            value={text}
-            placeholder="새로운 할 일"
-            enterKeyHint="done"
-            aria-label={`${formatDay(date)} 할 일 추가`}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={onKey}
-            onBlur={() => void add()}
-          />
-        </label>
+        <>
+          <label className="todo-add">
+            <span className="plus" aria-hidden="true">
+              <Icon name="plus" size={18} weight={2.2} />
+            </span>
+            <input
+              ref={inputRef}
+              value={text}
+              maxLength={200}
+              placeholder={targetEvent ? '준비물 추가' : '할 일 추가'}
+              enterKeyHint="done"
+              aria-label={targetEvent ? `${targetEvent.title} 준비물 추가` : `${formatDay(date)} 할 일 추가`}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={onKey}
+              onFocus={() => setTyping(true)}
+              onBlur={() => {
+                void add();
+                setTyping(false);
+                setTarget(null);
+              }}
+            />
+          </label>
+          {/* 그날 일정이 있으면 어디에 넣을지 고른다. 누르는 동안 입력 칸(키보드)이 닫히지 않게 한다 */}
+          {typing && targets.length > 0 && (
+            <div className="todo-to" role="radiogroup" aria-label="어디에 넣을까요" onMouseDown={(e) => e.preventDefault()}>
+              {[{ id: null as string | null, title: '할 일' }, ...targets.map((o) => ({ id: o.event.id as string | null, title: o.event.title }))].map((x) => {
+                const on = (targetEvent?.id ?? null) === x.id;
+                return (
+                  <button
+                    type="button"
+                    role="radio"
+                    key={x.id ?? 'todo'}
+                    aria-checked={on}
+                    className={on ? 'on' : ''}
+                    onClick={() => {
+                      setTarget(x.id);
+                      inputRef.current?.focus();
+                    }}
+                  >
+                    {x.title}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

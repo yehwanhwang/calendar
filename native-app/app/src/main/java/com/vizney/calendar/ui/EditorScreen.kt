@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +34,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +61,7 @@ import com.vizney.calendar.domain.Labels
 import com.vizney.calendar.domain.Lunar
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
+import kotlinx.coroutines.delay
 import com.vizney.calendar.ui.theme.categoryColor
 import java.time.LocalTime
 
@@ -72,6 +76,7 @@ private fun defaultStart(date: String): String {
     return if (now.hour >= 23) "23:00" else "%02d:00".format(now.hour + 1)
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun EditorScreen(screen: Screen.Editor) {
     val p = LocalPalette.current
@@ -274,6 +279,10 @@ fun EditorScreen(screen: Screen.Editor) {
                             IconBtn(Ic.close, "빼기", tint = p.muted, size = 18.dp) { e = e.copy(checklist = e.checklist.filterNot { it.id == c.id }) }
                         }
                     }
+                    // 한 줄 늘어날 때마다 적는 칸이 키보드 뒤로 숨지 않게 따라 내린다
+                    val addView = remember { BringIntoViewRequester() }
+                    var addFocused by remember { mutableStateOf(false) }
+                    LaunchedEffect(e.checklist.size) { if (addFocused) { delay(60); addView.bringIntoView() } }
                     BasicTextField(
                         checkDraft, { checkDraft = it.take(200) },
                         singleLine = true,
@@ -283,7 +292,7 @@ fun EditorScreen(screen: Screen.Editor) {
                         keyboardActions = KeyboardActions(onDone = {
                             if (checkDraft.isNotBlank()) { e = e.copy(checklist = e.checklist + ChecklistItem(Dates.newId(), checkDraft.trim())); checkDraft = "" }
                         }),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth().bringIntoViewRequester(addView).onFocusChanged { addFocused = it.isFocused }.heightIn(min = 44.dp).padding(vertical = 12.dp),
                         decorationBox = { inner -> Box { if (checkDraft.isEmpty()) Text("준비물·할 일 추가", style = T.body, color = p.muted); inner() } },
                     )
                 }

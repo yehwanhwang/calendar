@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useBackClose } from '../lib/backstack';
 import { SHOW_PHOTOS } from '../lib/features';
 import { back, go, goHome, useStore } from '../store';
@@ -19,7 +19,7 @@ import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
 const MAX_PHOTOS = 10;
 
 export function EventRoom({ id, date }: { id: string; date: string | null }) {
-  const { events, repo, user, nameOf, saveEvent, deleteEvent, addComment, showToast, versions, confirm, catOf, canWriteTodo, me, partner, members, alone, oneCategory } = useStore();
+  const { events, repo, user, nameOf, saveEvent, deleteEvent, addComment, addCheck, showToast, versions, confirm, catOf, canWriteTodo, me, partner, members, alone, oneCategory } = useStore();
   const bot = botProfile([me, partner].filter((m): m is NonNullable<typeof m> => !!m));
   const event = events.find((e) => e.id === id);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -37,6 +37,8 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   // 대화가 없으면 화면이 허전하지 않게 메모·준비물을 펼쳐서 연다(처음 불러올 때 한 번).
   const [detailOpen, setDetailOpen] = useState(false);
   const openDecided = useRef(false);
+  // 접힌 요약의 '+ 준비물'을 누르면 펼치면서 바로 적을 수 있게 입력 칸에 커서를 둔다
+  const [focusAdd, setFocusAdd] = useState(false);
 
   // 물을 만한 말을 보낸 뒤나 AI 가 찾아보는 중(•••)이면 2분까지 자주 받아 온다
   const waitingBot = comments.some((c) => c.bot && c.pending);
@@ -136,6 +138,20 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
     const list = event.checklist.map((c) => (c.id === itemId ? { ...c, done: !c.done, doneBy: !c.done ? (user?.id ?? null) : null } : c));
     try {
       await saveEvent({ ...event, checklist: list }, false);
+    } catch (e) {
+      showToast((e as Error).message);
+    }
+  };
+
+  // 준비물 글자를 눌러 바로 고친다. 비우면 뺀다(할 일 목록이 비면 목록째 지운다)
+  const editCheck = async (itemId: string, value: string) => {
+    const t = value.trim();
+    const list = t ? event.checklist.map((c) => (c.id === itemId ? { ...c, text: t } : c)) : event.checklist.filter((c) => c.id !== itemId);
+    try {
+      if (isTodo && list.length === 0) {
+        await deleteEvent(event);
+        goHome(occ.date);
+      } else await saveEvent({ ...event, checklist: list }, false);
     } catch (e) {
       showToast((e as Error).message);
     }
@@ -260,7 +276,9 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   };
 
   const doneCount = event.checklist.filter((c) => c.done).length;
-  const hasDetail = !!repeatText || !!event.memo || event.checklist.length > 0;
+  // 준비물을 바로 넣는 칸이 있어 늘 펼칠 수 있다(넣을 수 없는 상대 할 일 목록만 빼고)
+  const hasDetail = canCheck || !!repeatText || !!event.memo || event.checklist.length > 0;
+  const checkWord = isTodo ? '할 일' : '준비물';
   const whenLine = multi
     ? `${formatDay(occ.date, withYear)}${event.startTime ? ` ${formatTime(event.startTime)}` : ''} – ${formatDay(occ.endDate, withYear)}${event.endTime ? ` ${formatTime(event.endTime)}` : ''}`
     : `${formatDay(occ.date, withYear)} · ${event.startTime ? `${formatTime(event.startTime)} – ${formatTime(event.endTime)}` : '하루 종일'}`;
@@ -287,7 +305,10 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
 
       {/* 일정 요약은 위에 고정하고 아래 대화만 넘긴다. 누르면 메모·준비물이 펼쳐진다. */}
       <section className={`room-sum ${detailOpen ? 'open' : ''} ${isTodo ? '' : 'has-heart'}`}>
-        <button type="button" className="room-sum-head" disabled={!hasDetail} aria-expanded={hasDetail ? detailOpen : undefined} onClick={() => setDetailOpen((v) => !v)}>
+        <button type="button" className="room-sum-head" disabled={!hasDetail} aria-expanded={hasDetail ? detailOpen : undefined} onClick={(e) => {
+            setFocusAdd(!detailOpen && !!(e.target as HTMLElement).closest('.room-chip.add'));
+            setDetailOpen((v) => !v);
+          }}>
           {/* 일정 카테고리가 하나뿐이면 이름을 적지 않는다 */}
           {(isTodo || !oneCategory) && (
             <span className="room-cat">
@@ -306,9 +327,10 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
               {event.memo && <span className="room-chip">메모</span>}
               {event.checklist.length > 0 && (
                 <span className="room-chip">
-                  {isTodo ? '할 일' : '준비물'} <b>{doneCount}/{event.checklist.length}</b>
+                  {checkWord} <b>{doneCount}/{event.checklist.length}</b>
                 </span>
               )}
+              {canCheck && event.checklist.length === 0 && <span className="room-chip add">+ {checkWord}</span>}
               <span className="room-more-label">자세히</span>
             </span>
           )}
@@ -328,7 +350,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
           <div className="room-more">
             {repeatText && <div className="d-memo">{repeatText}</div>}
             {event.memo && <div className="d-memo">{event.memo}</div>}
-            {event.checklist.length > 0 && (
+            {(canCheck || event.checklist.length > 0) && (
               <div className={`d-checks c-${cat.color}`}>
                 {event.checklist.map((c) => (
                   <div key={c.id} className={`todo-item ${c.done ? 'done' : ''}`}>
@@ -341,10 +363,11 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
                         {c.done && <Icon name="check" size={13} weight={2.6} />}
                       </span>
                     )}
-                    <span className="txt">{c.text}</span>
+                    <CheckText text={c.text} onSave={canCheck ? (v) => void editCheck(c.id, v) : undefined} />
                     {c.done && c.doneBy && c.doneBy !== user?.id && <span className="by">{nameOf(c.doneBy)}</span>}
                   </div>
                 ))}
+                {canCheck && <CheckAdd label={`${checkWord} 추가`} focus={focusAdd} count={event.checklist.length} onAdd={(t) => addCheck(event.id, t)} />}
               </div>
             )}
             <button type="button" className="room-fold" onClick={() => setDetailOpen(false)}>
@@ -553,5 +576,97 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
       </div>
       {viewer && <Viewer photos={viewer.photos} start={viewer.start} onClose={() => setViewer(null)} />}
     </div>
+  );
+}
+
+/** 한글 조합 중 엔터는 글자 확정용이라 넘긴다 */
+const isEnter = (e: KeyboardEvent) => e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229;
+
+/** 준비물 한 줄의 글자: 누르면 그 자리에서 고치고, 비우거나 X 를 누르면 뺀다 */
+function CheckText({ text, onSave }: { text: string; onSave?: (value: string) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  if (!onSave) return <span className="txt">{text}</span>;
+  if (draft === null)
+    return (
+      <button type="button" className="txt" aria-label={`${text} 고치기`} onClick={() => setDraft(text)}>
+        {text}
+      </button>
+    );
+  const done = (value: string) => {
+    setDraft(null);
+    if (value.trim() !== text) onSave(value);
+  };
+  return (
+    <>
+      <input
+        className="txt"
+        autoFocus
+        value={draft}
+        maxLength={200}
+        enterKeyHint="done"
+        aria-label={`${text} 고치기`}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => done(draft)}
+        onKeyDown={(e) => {
+          if (isEnter(e)) e.currentTarget.blur();
+        }}
+      />
+      <button type="button" className="txt-x" aria-label={`${text} 빼기`} onMouseDown={(e) => e.preventDefault()} onClick={() => done('')}>
+        <Icon name="close" size={16} />
+      </button>
+    </>
+  );
+}
+
+/** 준비물 추가 칸: 엔터(완료)나 '추가'를 누르면 바로 저장하고, 칸을 비운 채 커서를 둬 연달아 적는다. 칸을 벗어나도 적은 것은 저장한다 */
+function CheckAdd({ label, focus, count, onAdd }: { label: string; focus: boolean; count: number; onAdd: (text: string) => Promise<void> }) {
+  const { showToast } = useStore();
+  const [text, setText] = useState('');
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (focus) ref.current?.focus();
+  }, [focus]);
+  // 줄이 늘어도 적는 칸이 보이게
+  useEffect(() => {
+    if (document.activeElement === ref.current) ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [count]);
+  const add = async () => {
+    const t = text.trim();
+    if (!t) return;
+    setText('');
+    try {
+      await onAdd(t);
+    } catch (e) {
+      showToast((e as Error).message);
+      setText(t);
+    }
+  };
+  return (
+    <label className="todo-add">
+      <span className="plus" aria-hidden="true">
+        <Icon name="plus" size={18} weight={2.2} />
+      </span>
+      <input
+        ref={ref}
+        value={text}
+        maxLength={200}
+        placeholder={label}
+        aria-label={label}
+        enterKeyHint="done"
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => void add()}
+        onKeyDown={(e) => {
+          if (isEnter(e)) {
+            e.preventDefault();
+            void add();
+          }
+        }}
+      />
+      {text.trim() && (
+        <button type="button" className="add-now" onMouseDown={(e) => e.preventDefault()} onClick={() => void add()}>
+          추가
+        </button>
+      )}
+    </label>
   );
 }
