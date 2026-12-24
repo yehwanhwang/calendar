@@ -3,16 +3,17 @@ package com.vizney.calendar.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -224,156 +225,85 @@ fun CalListSheet(s: Snapshot, value: String, month: YearMonth, today: String, on
 private fun eventCount(s: Snapshot, catId: String, month: YearMonth): Int =
     Recurrence.expandAll(s.events.values.filter { it.categoryId == catId }, month.atDay(1).toString(), month.atEndOfMonth().toString()).size
 
-/** 탭 달력 아래 칸의 틀: 날짜 + 한 마디(+ 달력 고치기) */
+/**
+ * 체크 달력·생리 달력의 아래 한 줄: 날짜와 한 마디, 오른쪽에 단추. 일정 달력의 접힌 그날 시트와 모양·높이가 같아
+ * 어느 탭에서나 달력 칸 크기가 같다(2026-12-24 사용자 "사이즈 일정 달력 사이즈로 맞춰서 ui 조정해줘").
+ */
 @Composable
-private fun TabPanel(date: String, sub: String, onEdit: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+private fun TabPanel(date: String, sub: String, modifier: Modifier, buttons: @Composable RowScope.() -> Unit) {
     val p = LocalPalette.current
-    Column(Modifier.fillMaxWidth().background(p.bg)) {
-        Divider()
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(Dates.formatDay(date), style = T.sans(17.sp, FontWeight.Bold), maxLines = 1, softWrap = false)
-                Text(sub, style = T.sans(13.sp), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (onEdit != null) Icon(
-                    Ic.edit, "달력 고치기", tint = p.muted,
-                    modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onEdit).padding(6.dp).size(17.dp),
-                )
-            }
-            content()
+    val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    Row(
+        modifier.clip(shape).background(p.bg).border(1.dp, p.line, shape).padding(start = 20.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(Dates.formatDay(date), style = T.sans(15.sp, FontWeight.Bold).copy(lineHeight = 19.sp), maxLines = 1, softWrap = false)
+            if (sub.isNotEmpty()) Text(sub, style = T.sans(12.5.sp).copy(lineHeight = 16.sp), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        buttons()
     }
 }
 
 @Composable
-private fun PanelChip(text: String, on: Boolean = false, danger: Boolean = false, before: ImageVector? = null, after: ImageVector? = null, dot: Color? = null, onClick: () -> Unit) {
+private fun PanelChip(text: String, on: Boolean = false, icon: ImageVector? = null, onClick: () -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(999.dp)
-    val ink = if (on) p.onInk else if (danger) p.red else p.ink
+    val ink = if (on) p.onInk else p.ink
     Row(
-        Modifier.heightIn(min = 40.dp).clip(shape).then(if (on) Modifier.background(p.ink) else Modifier.border(1.dp, p.line, shape))
-            .clickable(role = Role.Button, onClick = onClick).semantics { selected = on }.padding(horizontal = 15.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        Modifier.height(40.dp).clip(shape).then(if (on) Modifier.background(p.ink) else Modifier.border(1.dp, p.line, shape))
+            .clickable(role = Role.Button, onClick = onClick).semantics { selected = on }.padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        if (dot != null) Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
-        if (before != null) Icon(before, null, tint = ink, modifier = Modifier.size(13.dp))
-        Text(text, style = T.sans(14.sp, FontWeight.Bold), color = ink, maxLines = 1)
-        if (after != null) Icon(after, "빼기", tint = ink, modifier = Modifier.size(13.dp))
+        if (icon != null) Icon(icon, null, tint = ink, modifier = Modifier.size(13.dp))
+        Text(text, style = T.sans(14.sp, FontWeight.Bold), color = ink, maxLines = 1, softWrap = false)
     }
 }
 
 /**
- * 체크 달력의 아래 칸.
- * 날짜를 두 번 누르면 찍히고, 고른 날은 여기 칩으로도 넣고 뺀다(각자 쓰는 달력을 둘이 쓰면 상대 것도).
- * 찍을 것을 여러 개 둔 예전 달력에만 고르는 칩(붓) 줄이 있다.
+ * 체크 달력의 아래 한 줄. 날짜를 두 번 누르는 대신 여기 칩으로도 넣고 뺀다(각자 쓰는 달력을 둘이 쓰면 상대 것도).
+ * 찍을 것을 여러 개 둔 예전 달력은 찍을 것마다 칩이 있고, 넘치면 옆으로 민다. onPick = 칩을 눌렀을 때(내가 고른 찍을 것)
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MarkPanel(tab: CalTab, date: String, month: YearMonth, today: String, s: Snapshot, alone: Boolean, brush: String?, onBrush: (String) -> Unit, onEdit: () -> Unit) {
-    val p = LocalPalette.current
+fun MarkPanel(tab: CalTab, date: String, month: YearMonth, today: String, s: Snapshot, alone: Boolean, brush: String?, modifier: Modifier, onPick: (String?) -> Unit) {
     val members = s.members.values
-    val slots = CalTabs.slots(tab)
-    val multi = slots.first().item != null
+    val items = CalTabs.slots(tab).mapNotNull { it.item }
     val each = !CalTabs.isTogether(tab) && !alone
-    val people = listOfNotNull(s.me, s.partner.takeIf { each })
-    val sum = CalTabs.summary(tab, members, s.userId, month.toString(), today)
-    TabPanel(date, if (multi && sum.isNotEmpty()) "이 달 $sum" else sum, onEdit) {
-        if (multi) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (item in slots.mapNotNull { it.item }) {
-                PanelChip(item.name, on = brush == item.id, dot = categoryColor(item.color, p.dark)) { onBrush(item.id) }
-            }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (m in people) {
-                val slot = CalTabs.record(tab, members, m.userId)[date]
-                val name = if (each) m.name.trim().ifEmpty { "상대방" } else tab.name
-                val label = if (each && slot?.item != null) "$name ${slot.item.name}" else name
-                PanelChip(label, slot != null, before = if (slot != null) null else Ic.plus, after = if (slot != null) Ic.close else null) {
-                    val list = listOf(date)
-                    if (slot != null) Repo.setCalDays(tab.id, remove = list, partner = m.userId != s.userId)
-                    else Repo.setCalDays(tab.id, item = brush, add = list, partner = m.userId != s.userId)
-                }
-            }
-        }
-        Text("날짜를 두 번 누르면 체크돼요. 다시 두 번 누르면 지워져요.", style = T.small, color = p.muted)
+    val mine = CalTabs.record(tab, members, s.userId)[date]
+    @Composable
+    fun Chip(label: String, on: Boolean, partner: Boolean, item: String?) = PanelChip(label, on, if (on) Ic.check else Ic.plus) {
+        onPick(if (partner) null else item)
+        if (on) Repo.setCalDays(tab.id, remove = listOf(date), partner = partner)
+        else Repo.setCalDays(tab.id, item = item, add = listOf(date), partner = partner)
     }
-}
-
-/** 생리 달력 아래 칸: 고른 날이 주기의 어디인지, 기록 단추, 다음 예정 세 칸 */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
-@Composable
-fun PeriodPanel(days: List<String>, date: String, today: String, onPick: (String) -> Unit) {
-    val p = LocalPalette.current
-    val sum = remember(days, today) { Period.summary(days, today) }
-    val run = Period.runAt(days, date)
-    var showLog by remember { mutableStateOf(false) }
-    /** 바뀐 기록을 넣을 날·뺄 날로 나눠 보낸다 */
-    fun change(next: List<String>) = Repo.setCalDays(CalTabs.PERIOD, add = next - days.toSet(), remove = days - next.toSet())
-    TabPanel(date, remember(days, date, today) { Period.day(days, date, today).text }) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (run != null) {
-                if (date < run.end) PanelChip("이 날 끝났어요") { change(Period.end(days, date)) }
-                PanelChip("기록 지우기", danger = true) { change(Period.clear(days, date)) }
-            } else if (date <= today) {
-                PanelChip("이 날 시작했어요", on = true) { change(Period.start(days, date)) }
-                if (Period.extendable(days, date) != null) PanelChip("이 날까지 했어요") { change(Period.end(days, date)) }
-            } else Text("오늘이나 지난 날을 고르면 기록할 수 있어요.", style = T.small, color = p.muted, modifier = Modifier.padding(vertical = 10.dp))
-        }
-        if (sum != null) Text("날짜를 두 번 눌러도 넣고 뺄 수 있어요.", style = T.small, color = p.muted)
-        // 원 색이 뜻하는 것
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            for ((kind, label) in listOf("rec" to "생리", "pred" to "예정", "fertile" to "가임기", "ovul" to "배란일")) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Box(Modifier.size(9.dp).clip(CircleShape).background(dotColor(kind, "", p.dark)))
-                Text(label, style = T.sans(12.5.sp), color = p.muted, maxLines = 1)
-            }
-        }
-        if (sum == null) {
-            Text("시작한 날을 두 번 누르면 끝나는 날까지 채워져요. 지난 기록도 넣을수록 예정일이 잘 맞아요.", style = T.small, color = p.muted)
-            return@TabPanel
-        }
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.soft).padding(vertical = 10.dp)) {
-            Tile("다음 생리", if (sum.late > 0) "${sum.late}일 지남" else CalTabs.gap(sum.next, today), CalTabs.md(sum.next), Modifier.weight(1f))
-            Tile("배란 예정일", sum.ovulation?.let { CalTabs.gap(it, today) } ?: "-", sum.ovulation?.let(CalTabs::md).orEmpty(), Modifier.weight(1f))
-            val f = sum.fertile
-            Tile("가임기", if (f == null) "-" else if (f.start <= today) "지금" else CalTabs.gap(f.start, today), f?.let { CalTabs.range(it.start, it.end) }.orEmpty(), Modifier.weight(1f))
-        }
+    TabPanel(date, CalTabs.summary(tab, members, s.userId, month.toString(), today), modifier) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { showLog = true },
-            verticalAlignment = Alignment.CenterVertically,
+            Modifier.weight(1.6f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
         ) {
-            Text("평균 주기 ${sum.cycle}일 · 기간 ${sum.length}일", style = T.sans(13.sp), color = p.muted, modifier = Modifier.weight(1f))
-            Text("지난 기록", style = T.sans(13.sp, FontWeight.Bold))
-            Icon(Ic.chevron, null, tint = p.ink, modifier = Modifier.size(15.dp))
-        }
-    }
-    if (showLog && sum != null) ModalBottomSheet(onDismissRequest = { showLog = false }, containerColor = p.bg) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
-            Text("지난 기록", style = T.sans(17.sp, FontWeight.Bold))
-            Text("평균 주기 ${sum.cycle}일 · 기간 ${sum.length}일", style = T.small, color = p.muted, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
-            for (r in Period.history(days)) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { showLog = false; onPick(r.start) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text((if (r.start.take(4) != today.take(4)) "${r.start.take(4)}년 " else "") + CalTabs.range(r.start, r.end), style = T.body, modifier = Modifier.weight(1f))
-                    Text(listOfNotNull("${r.days}일", r.cycle?.let { "주기 ${it}일" }).joinToString(" · "), style = T.sans(13.sp), color = p.muted)
-                }
-                Divider()
+            if (items.isEmpty()) Chip(if (each) s.me?.name?.trim().orEmpty().ifEmpty { "나" } else "체크", mine != null, false, null)
+            for (item in items) Chip(item.name, mine?.item?.id == item.id, false, item.id)
+            s.partner?.takeIf { each }?.let { m ->
+                val slot = CalTabs.record(tab, members, m.userId)[date]
+                val name = m.name.trim().ifEmpty { "상대방" }
+                Chip(if (slot?.item != null) "$name ${slot.item.name}" else name, slot != null, true, brush)
             }
-            Text(
-                "예정일·배란일·가임기는 최근 기록의 평균으로 셈한 예상이라 실제와 다를 수 있어요. 피임을 정하는 데에는 쓰지 마세요.",
-                style = T.small, color = p.muted, modifier = Modifier.padding(top = 12.dp),
-            )
         }
     }
 }
 
+/** 생리 달력의 아래 한 줄: 고른 날이 무슨 날인지(아무 날도 아니면 다음 생리 D-day), 단추는 그날 할 것 하나 */
 @Composable
-private fun Tile(title: String, value: String, sub: String, modifier: Modifier) {
-    val p = LocalPalette.current
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(title, style = T.sans(11.5.sp), color = p.muted, maxLines = 1)
-        Text(value, style = T.sans(17.sp, FontWeight.Bold), maxLines = 1)
-        Text(sub, style = T.sans(11.5.sp), color = p.muted, maxLines = 1, softWrap = false)
+fun PeriodPanel(days: List<String>, date: String, today: String, modifier: Modifier, onChange: (List<String>) -> Unit) {
+    val sum = remember(days, today) { Period.summary(days, today) }
+    val next = when {
+        sum == null -> "시작한 날을 골라 주세요"
+        sum.late > 0 -> "예정일 ${sum.late}일 지남"
+        else -> "다음 생리 ${CalTabs.md(sum.next)} · ${CalTabs.gap(sum.next, today)}"
+    }
+    val act = Period.act(days, date, today)
+    TabPanel(date, remember(days, date, today) { Period.day(days, date, today).text }.ifEmpty { next }, modifier) {
+        if (act != null) PanelChip(act.label, on = act == Period.Act.Start) { onChange(Period.apply(days, date, today)) }
     }
 }
 

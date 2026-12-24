@@ -204,7 +204,5 @@ class CalTabsTest {
 
     @Test fun words() {
         assertEquals(listOf("오늘", "D-3", "2일 지남"), listOf("2026-12-23", "2026-12-26", "2026-12-21").map { CalTabs.gap(it, today) })
-        assertEquals("12월 3일~7일", CalTabs.range("2026-12-03", "2026-12-07"))
-        assertEquals("11월 29일~12월 3일", CalTabs.range("2026-11-29", "2026-12-03"))
     }
 }

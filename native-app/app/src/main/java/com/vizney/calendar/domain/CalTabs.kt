@@ -353,13 +353,6 @@ object CalTabs {
     /** '12월 3일' */
     fun md(d: String): String = "${d.substring(5, 7).toInt()}월 ${d.substring(8).toInt()}일"
 
-    /** '12월 3일~7일', 달이 다르면 '11월 29일~12월 3일' */
-    fun range(a: String, b: String): String = when {
-        a == b -> md(a)
-        a.take(7) == b.take(7) -> "${md(a)}~${b.substring(8).toInt()}일"
-        else -> "${md(a)}~${md(b)}"
-    }
-
     /** 날짜 목록을 짧게: '1월 4·6·11일', 이어진 날은 '12월 3~7일', 달이 바뀌면 ', 2월 1일' (웹 talk.ts 의 daysText) */
     fun daysText(dates: Collection<String>): String {
         val months = LinkedHashMap<String, MutableList<String>>()

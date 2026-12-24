@@ -94,25 +94,18 @@ class PeriodTest {
         assertEquals(emptyList<Period.Seg>(), Period.segs(emptyList(), "2026-12-21"))
     }
 
-    @Test fun dayTextSummaryHistory() {
+    @Test fun dayTextAndSummary() {
         val dates = span("2026-11-05", 5) + span("2026-12-03", 5)
         fun say(d: String) = Period.day(dates, d, "2026-12-21").text
         assertEquals("생리 2일째", say("2026-12-04"))
-        assertEquals("주기 8일째", say("2026-12-10"))
-        assertEquals("배란 예정일 · 주기 15일째", say("2026-12-17"))
+        assertEquals("", say("2026-12-10"))
+        assertEquals("배란 예정일", say("2026-12-17"))
         assertEquals("생리 예정", say("2026-12-31"))
         assertEquals("", say("2026-11-01"))
-        assertEquals(
-            Period.Summary(5, 28, "2026-12-31", 0, "2026-12-17", Period.Run("2026-12-12", "2026-12-18")),
-            Period.summary(dates, "2026-12-14"),
-        )
+        assertEquals(Period.Summary(5, 28, "2026-12-31", 0), Period.summary(dates, "2026-12-14"))
         assertEquals("2026-12-31" to 8L, Period.summary(dates, "2027-01-08")!!.let { it.next to it.late })
         assertEquals(0L, Period.summary(dates, "2027-01-25")!!.late)
         assertNull(Period.summary(emptyList(), "2026-12-21"))
-        assertEquals(
-            listOf(Period.Record("2026-12-03", "2026-12-07", 5, null), Period.Record("2026-11-05", "2026-11-09", 5, 28)),
-            Period.history(dates),
-        )
     }
 
     @Test fun toggleByDoubleTap() {
@@ -133,9 +126,23 @@ class PeriodTest {
         assertEquals(Period.stats(dates), Period.stats(hole))
         assertEquals(Period.predict(dates, "2026-12-21"), Period.predict(hole, "2026-12-21"))
         assertEquals(5, Period.day(hole, "2026-12-07", "2026-12-21").nth)
-        assertEquals(2, Period.history(hole).size)
+        assertEquals(2, Period.terms(hole).size)
         assertEquals(span("2026-11-05", 5), Period.clear(hole, "2026-12-03"))
         assertEquals(dates, Period.toggle(hole, "2026-12-05", t))
+    }
+
+    @Test fun oneButton() {
+        val t = "2026-12-23"
+        val five = span("2026-12-03", 5)
+        fun act(dates: List<String>, d: String) = Period.act(dates, d, t) to Period.apply(dates, d, t)
+        assertEquals(Period.Act.Start to span(t, 5), act(emptyList(), t))
+        assertEquals(Period.Act.Until to span("2026-12-03", 3), act(five, "2026-12-05"))
+        assertEquals(Period.Act.Until to span("2026-12-03", 6), act(five, "2026-12-08"))
+        assertEquals(Period.Act.Remove to span("2026-12-03", 4), act(five, "2026-12-07"))
+        assertEquals(Period.Act.Clear to emptyList<String>(), act(five, "2026-12-03"))
+        assertEquals(Period.Act.Fill to five, act(five - "2026-12-05", "2026-12-05"))
+        assertEquals(Period.Act.Start to span("2026-12-02", 6), act(five, "2026-12-02"))
+        assertEquals(null to five, act(five, "2026-12-28"))
     }
 
     @Test fun marksReadsPeriod() {

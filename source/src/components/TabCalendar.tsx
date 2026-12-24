@@ -1,11 +1,11 @@
 // 탭 달력(직접 만드는 달력)의 탭 줄·달력 목록·아래 칸·만들기 창, 그리고 날짜 스티커 창.
 // 달력 종류는 셋: 기본 달력(일정 달력과 똑같이 쓴다 = tab 표시가 붙은 카테고리) · 체크 달력 · 생리 주기. 달력 칸은 CalendarView 가 그린다.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ITEM_MAX, ITEM_NAME_MAX, PERIOD_TAB, TAB_MAX, TAB_NAME_MAX, allTabDays, cleanTab, dayGap, isTogether, itemKey, newItemId, shownTabs, tabRecord, tabSlots, tabSummary } from '../lib/calTabs';
 import { addDays, daysInMonth, diffDays, formatDay, newId, parts, todayKST } from '../lib/dates';
 import { expandAll } from '../lib/recurrence';
 import { STICKER_MAX, dayStickers, stickersOf } from '../lib/marks';
-import { clearPeriod, endPeriod, extendable, periodDay, periodDayText, periodHistory, periodRuns, periodSummary, startPeriod } from '../lib/period';
+import { PERIOD_ACT_LABEL, applyPeriodAct, periodAct, periodDay, periodDayText, periodSummary } from '../lib/period';
 import type { CalTab } from '../lib/types';
 import { useStore } from '../store';
 import { Dot, Icon, Segmented, Sheet, Switch, TintButton } from './ui';
@@ -114,190 +114,71 @@ export function CalListSheet({ value, ym, onPick, onEdit, onClose }: { value: st
 }
 
 const md = (d: string) => `${parts(d).m}월 ${parts(d).d}일`;
-const range = (a: string, b: string) => (a === b ? md(a) : a.slice(0, 7) === b.slice(0, 7) ? `${md(a)}~${parts(b).d}일` : `${md(a)}~${md(b)}`);
 
 /**
- * 체크 달력의 아래 칸. 날짜는 한 번 누르면 고르기만 하고 두 번 누르면 원이 찍힌다(다시 두 번 누르면 지워진다).
- * 고른 날은 여기 칩으로도 넣고 뺀다. 각자 쓰는 달력을 둘이 쓰면 사람마다 칩이 있어 상대 것도 넣고 뺀다.
- * (찍을 것을 여러 개 둔 예전 달력은 고르는 칩 줄이 하나 더 보인다.)
+ * 체크 달력·생리 달력의 아래 한 줄: 날짜와 한 마디, 오른쪽에 단추. 일정 달력의 접힌 그날 시트와 높이가 같아
+ * 어느 탭에서나 달력 칸 크기가 같다(2026-12-24 사용자 "사이즈 일정 달력 사이즈로 맞춰서 ui 조정해줘"). 넓은 화면에서는 오른쪽 패널에 놓인다.
  */
-export function MarkPanel({ tab, date, ym, brush, onBrush, onEdit }: { tab: CalTab; date: string; ym: string; brush: string | null; onBrush: (item: string) => void; onEdit: () => void }) {
+function TabPanel({ date, sub, label, children }: { date: string; sub: string; label: string; children: ReactNode }) {
+  return (
+    <section className="tab-panel" aria-label={`${formatDay(date)} ${label}`}>
+      <div className="tp-text">
+        <h2>{formatDay(date)}</h2>
+        <span className="tp-sub">{sub}</span>
+      </div>
+      <div className="tp-acts">{children}</div>
+    </section>
+  );
+}
+
+/**
+ * 체크 달력의 아래 한 줄. 날짜를 두 번 누르는 대신 여기 칩으로도 넣고 뺀다. 각자 쓰는 달력을 둘이 쓰면 사람마다 칩이 있어 상대 것도 넣고 뺀다.
+ * (찍을 것을 여러 개 둔 예전 달력은 찍을 것마다 칩이 있고, 넘치면 옆으로 민다.)
+ */
+export function MarkPanel({ tab, date, ym, brush, onPick }: { tab: CalTab; date: string; ym: string; brush: string | null; onPick: (item: string | null) => void }) {
   const { me, partner, members, alone, setCalDays } = useStore();
-  const slots = tabSlots(tab);
-  const multi = !!slots[0].item;
+  const items = tabSlots(tab).flatMap((s) => (s.item ? [s.item] : []));
   const each = !isTogether(tab) && !alone;
-  const people = each ? [me, partner].filter((m) => !!m) : [me].filter((m) => !!m);
-  const sub = tabSummary(tab, members, me?.userId ?? null, ym, todayKST());
+  const sum = tabSummary(tab, members, me?.userId ?? null, ym, todayKST());
+  const chip = (key: string, label: string, on: boolean, partnerSide: boolean, item: string | null) => (
+    <button
+      key={key}
+      type="button"
+      className={`tp-chip ${on ? 'on' : ''}`}
+      aria-pressed={on}
+      onClick={() => {
+        onPick(partnerSide ? null : item);
+        setCalDays({ id: tab.id, partner: partnerSide, ...(on ? { remove: [date] } : { item, add: [date] }) });
+      }}
+    >
+      <Icon name={on ? 'check' : 'plus'} size={14} weight={2.4} />
+      {label}
+    </button>
+  );
+  const mine = tabRecord(tab, members, me?.userId ?? null).get(date);
+  const theirs = each && partner ? tabRecord(tab, members, partner.userId).get(date) : undefined;
   return (
-    <section className="tab-panel" aria-label={`${formatDay(date)} ${tab.name}`}>
-      <header>
-        <h2>{formatDay(date)}</h2>
-        <span className="tp-sub">{sub && (multi ? `이 달 ${sub}` : sub)}</span>
-        <button type="button" className="tp-edit" aria-label={`${tab.name} 달력 고치기`} onClick={onEdit}>
-          <Icon name="pencil" size={17} />
-        </button>
-      </header>
-      {multi && (
-        <div className="tp-acts" role="radiogroup" aria-label="찍을 것">
-          {slots.map((s) => (
-            <button key={s.key} type="button" role="radio" aria-checked={brush === s.item?.id} className={`tp-chip ${brush === s.item?.id ? 'on' : ''}`} onClick={() => s.item && onBrush(s.item.id)}>
-              {s.item && <Dot color={s.item.color} small />}
-              {s.item?.name}
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="tp-acts">
-        {people.map((m) => {
-          const slot = tabRecord(tab, members, m.userId).get(date);
-          const name = each ? m.name : tab.name;
-          const label = slot?.item && each ? `${name} ${slot.item.name}` : name;
-          return (
-            <button
-              key={m.userId}
-              type="button"
-              className={`tp-chip ${slot ? 'on' : ''}`}
-              aria-pressed={!!slot}
-              aria-label={`${label} ${slot ? '지우기' : '찍기'}`}
-              onClick={() => setCalDays({ id: tab.id, partner: m !== me, ...(slot ? { remove: [date] } : { item: brush, add: [date] }) })}
-            >
-              {!slot && <Icon name="plus" size={14} weight={2.4} />}
-              {label}
-              {slot && <Icon name="close" size={13} weight={2.4} />}
-            </button>
-          );
-        })}
-      </div>
-      <p className="tp-hint">날짜를 두 번 누르면 체크돼요. 다시 두 번 누르면 지워져요.</p>
-    </section>
+    <TabPanel date={date} sub={sum} label={tab.name}>
+      {items.length ? items.map((it) => chip(it.id, it.name, mine?.item?.id === it.id, false, it.id)) : chip('me', each && me ? me.name : '체크', !!mine, false, null)}
+      {each && partner && chip('partner', theirs?.item ? `${partner.name} ${theirs.item.name}` : partner.name, !!theirs, true, brush)}
+    </TabPanel>
   );
 }
 
-/** 생리 달력 아래 칸: 고른 날이 주기의 어디인지, 기록 단추, 다음 예정 세 칸 */
-export function PeriodPanel({ date, wide, onPick }: { date: string; wide: boolean; onPick: (date: string) => void }) {
-  const { members, setCalDays } = useStore();
-  const [showLog, setShowLog] = useState(false);
+/** 생리 달력의 아래 한 줄: 고른 날이 무슨 날인지(아무 날도 아니면 다음 생리 D-day), 단추는 그날 할 것 하나 */
+export function PeriodPanel({ days, date, onChange }: { days: string[]; date: string; onChange: (next: string[]) => void }) {
   const today = todayKST();
-  const days = useMemo(() => allTabDays(members, PERIOD_TAB), [members]);
-  const sum = useMemo(() => periodSummary(days, today), [days, today]);
-  const run = periodRuns(days).find((r) => r.start <= date && date <= r.end);
-  const before = run ? null : extendable(days, date);
-  /** 바뀐 기록을 넣을 날·뺄 날로 나눠 보낸다 */
-  const change = (next: string[]) => {
-    const had = new Set(days);
-    const has = new Set(next);
-    setCalDays({ id: PERIOD_TAB, add: next.filter((d) => !had.has(d)), remove: days.filter((d) => !has.has(d)) });
-  };
-  const text = periodDayText(periodDay(days, date, today));
-  const tiles = sum && [
-    { k: '다음 생리', v: sum.late ? `${sum.late}일 지남` : dayGap(sum.next, today), s: md(sum.next) },
-    { k: '배란 예정일', v: sum.ovulation ? dayGap(sum.ovulation, today) : '-', s: sum.ovulation ? md(sum.ovulation) : '' },
-    { k: '가임기', v: sum.fertile ? (sum.fertile.start <= today ? '지금' : dayGap(sum.fertile.start, today)) : '-', s: sum.fertile ? range(sum.fertile.start, sum.fertile.end) : '' },
-  ];
+  const sum = periodSummary(days, today);
+  const act = periodAct(days, date, today);
+  const next = !sum ? '시작한 날을 골라 주세요' : sum.late ? `예정일 ${sum.late}일 지남` : `다음 생리 ${md(sum.next)} · ${dayGap(sum.next, today)}`;
   return (
-    <section className="tab-panel period" aria-label={`${formatDay(date)} 생리 기록`}>
-      <header>
-        <h2>{formatDay(date)}</h2>
-        <span className="tp-sub">{text}</span>
-      </header>
-      <div className="tp-acts">
-        {run ? (
-          <>
-            {date < run.end && (
-              <button type="button" className="tp-chip" onClick={() => change(endPeriod(days, date))}>
-                이 날 끝났어요
-              </button>
-            )}
-            <button type="button" className="tp-chip danger" onClick={() => change(clearPeriod(days, date))}>
-              기록 지우기
-            </button>
-          </>
-        ) : date <= today ? (
-          <>
-            <button type="button" className="tp-chip on" onClick={() => change(startPeriod(days, date))}>
-              이 날 시작했어요
-            </button>
-            {before && (
-              <button type="button" className="tp-chip" onClick={() => change(endPeriod(days, date))}>
-                이 날까지 했어요
-              </button>
-            )}
-          </>
-        ) : (
-          <span className="tp-hint">오늘이나 지난 날을 고르면 기록할 수 있어요.</span>
-        )}
-      </div>
-      {sum && <p className="tp-hint">날짜를 두 번 눌러도 넣고 뺄 수 있어요.</p>}
-      <p className="tp-legend" aria-hidden="true">
-        <span><i className="pdot rec" />생리</span>
-        <span><i className="pdot pred" />예정</span>
-        <span><i className="pdot fertile" />가임기</span>
-        <span><i className="pdot ovul" />배란일</span>
-      </p>
-      {tiles ? (
-        <div className="tp-tiles">
-          {tiles.map((t) => (
-            <div key={t.k}>
-              <small>{t.k}</small>
-              <b>{t.v}</b>
-              <small>{t.s}</small>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="tp-hint">시작한 날을 두 번 누르면 끝나는 날까지 채워져요. 지난 기록도 넣을수록 예정일이 잘 맞아요.</p>
+    <TabPanel date={date} sub={periodDayText(periodDay(days, date, today)) || next} label="생리 기록">
+      {act && (
+        <button type="button" className={`tp-chip ${act === 'start' ? 'on' : ''}`} onClick={() => onChange(applyPeriodAct(days, date, today))}>
+          {PERIOD_ACT_LABEL[act]}
+        </button>
       )}
-      {sum &&
-        (wide ? (
-          <PeriodLog days={days} onPick={onPick} />
-        ) : (
-          <button type="button" className="tp-log" onClick={() => setShowLog(true)}>
-            평균 주기 {sum.cycle}일 · 기간 {sum.length}일
-            <span>
-              지난 기록
-              <Icon name="right" size={14} weight={2.2} />
-            </span>
-          </button>
-        ))}
-      {showLog && (
-        <Sheet title="지난 기록" onClose={() => setShowLog(false)} left={<span />} right={<TintButton bold onClick={() => setShowLog(false)}>완료</TintButton>}>
-          <PeriodLog
-            days={days}
-            onPick={(d) => {
-              setShowLog(false);
-              onPick(d);
-            }}
-          />
-        </Sheet>
-      )}
-    </section>
-  );
-}
-
-function PeriodLog({ days, onPick }: { days: string[]; onPick: (date: string) => void }) {
-  const list = periodHistory(days);
-  const sum = periodSummary(days, todayKST());
-  const year = todayKST().slice(0, 4);
-  return (
-    <div className="group-wrap period-log">
-      {sum && (
-        <p className="group-label">
-          평균 주기 {sum.cycle}일 · 기간 {sum.length}일
-        </p>
-      )}
-      <div className="group">
-        {list.map((r) => (
-          <button key={r.start} type="button" className="row" onClick={() => onPick(r.start)}>
-            <span className="k">
-              {r.start.slice(0, 4) !== year ? `${r.start.slice(0, 4)}년 ` : ''}
-              {range(r.start, r.end)}
-            </span>
-            <span className="v">{[`${r.days}일`, r.cycle ? `주기 ${r.cycle}일` : ''].filter(Boolean).join(' · ')}</span>
-          </button>
-        ))}
-      </div>
-      <p className="group-foot">예정일·배란일·가임기는 최근 기록의 평균으로 셈한 예상이라 실제와 다를 수 있어요. 피임을 정하는 데에는 쓰지 마세요.</p>
-    </div>
+    </TabPanel>
   );
 }
 

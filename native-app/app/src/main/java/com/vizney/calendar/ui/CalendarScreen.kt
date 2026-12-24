@@ -124,6 +124,7 @@ private fun gridStart(m: YearMonth): String {
     return first.minusDays((first.dayOfWeek.value % 7).toLong()).toString()
 }
 
+/** 접힌 그날 시트와 체크·생리 달력의 아래 한 줄 높이. 같아야 달력 칸 크기가 탭마다 같다 */
 private val SHEET_PEEK = 58.dp
 private val BAR_TOP = 29.dp
 private val BAR_H = 15.dp
@@ -136,11 +137,8 @@ private val DOT = 13.dp
 private val CHECK = 21.dp
 /** 칸이 낮아 한가운데가 숫자와 겹칠 때 표시를 내려 두는 자리(숫자 원 바로 아래) */
 private val DOT_MIN_TOP = 32.dp
-/** 같은 날을 이 시간 안에 다시 누르면 두 번 누른 것으로 본다(원 찍기) */
-private const val DOUBLE_TAP_MS = 350L
-
-/** 마지막으로 누른 날짜와 때(두 번 누르기 알아채기) */
-private class LastTap(var date: String = "", var at: Long = 0L)
+/** 한 번 눌러 둔 날(같은 날을 한 번 더 누르면 찍는다) */
+private class Tapped(var date: String = "")
 
 private fun weeksOf(m: YearMonth): Int {
     val lead = m.atDay(1).dayOfWeek.value % 7
@@ -192,7 +190,8 @@ fun CalendarScreen() {
     }
     // 일정 달력 칸에는 스티커만 보인다. 탭 달력에 넣은 것은 탭에서 보고, 여기서는 고른 날 한 줄에 말로만 알린다
     val marks = remember(s, periodDays, today) { MarkInput(s, Period.view(listOf(periodDays), today)) }
-    val lastTap = remember { LastTap() }
+    // 달력을 바꾸면 처음부터
+    val tapped = remember(calTab?.id) { Tapped() }
     var stickerDate by remember { mutableStateOf<String?>(null) }
     var showCalList by remember { mutableStateOf(false) }
     // 찍을 것이 여럿인 달력에서 지금 고른 것(달력마다 기억, 없으면 첫 번째)
@@ -205,6 +204,15 @@ fun CalendarScreen() {
     val copying = Nav.copyFrom?.let { s.events[it] }
     LaunchedEffect(Nav.copyFrom, copying) { if (Nav.copyFrom != null && copying == null) Nav.endCopy() } // 그새 지워진 일정
 
+    /** 바뀐 생리 기록을 넣을 날·뺄 날로 나눠 보낸다 */
+    fun editPeriod(next: List<String>) {
+        tapped.date = ""
+        val add = next - periodDays.toSet()
+        val remove = periodDays - next.toSet()
+        if (add.isNotEmpty() || remove.isNotEmpty()) Repo.setCalDays(CalTabs.PERIOD, add = add, remove = remove)
+        else Repo.emitError("아직 오지 않은 날이에요. 시작한 날을 골라 주세요.")
+    }
+
     fun openDay(date: String, hasItems: Boolean) {
         if (copying != null) {
             // 복사할 날 고르기: 누를 때마다 넣고 빼기
@@ -214,19 +222,14 @@ fun CalendarScreen() {
         }
         if (calTab != null) {
             Nav.selected = date
-            // 체크 달력·생리 달력: 한 번 누르면 고르기만 하고, 같은 날을 빠르게 두 번 누르면 찍는다(2026-12-23 사용자 "찍는 액션은 더블 탭으로". 다른 날로 옮기려다 찍히지 않게).
+            // 체크 달력·생리 달력: 한 번 누르면 고르기만 하고, 같은 날을 두 번 누르면 찍는다(2026-12-23 사용자 "찍는 액션은 더블 탭으로". 다른 날로 옮기려다 찍히지 않게).
             // 내 것(함께 쓰는 달력이면 둘의 것)이 찍혀 있으면 지우고 없으면 찍는다. 찍을 것을 여러 개 둔 예전 달력은 고른 것으로 바꾼다. 상대 것은 아래 칩에서 넣고 뺀다
-            // 생리 달력: 빈 날은 시작(평균 기간만큼), 채워진 날은 하루 빼기, 바로 옆 날은 하루 잇기. 단추로도 된다
-            val now = android.os.SystemClock.uptimeMillis()
-            val twice = lastTap.date == date && now - lastTap.at < DOUBLE_TAP_MS
-            lastTap.date = if (twice) "" else date
-            lastTap.at = if (twice) 0L else now
-            if (twice && calTab.kind == "period") {
-                val next = Period.toggle(periodDays, date, today)
-                val add = next - periodDays.toSet()
-                val remove = periodDays - next.toSet()
-                if (add.isNotEmpty() || remove.isNotEmpty()) Repo.setCalDays(calTab.id, add = add, remove = remove)
-            } else if (twice) {
+            // 생리 달력: 빈 날은 시작(평균 기간만큼), 채워진 날은 하루 빼기, 바로 옆 날은 하루 잇기. 아래 단추로도 된다
+            // 빠르기는 따지지 않는다(2026-12-24 사용자 "날짜 두번 누르는 기능도 동작 안해". 전에는 0.35초 안에 눌러야 했다)
+            val twice = tapped.date == date
+            tapped.date = if (twice) "" else date
+            if (twice && calTab.kind == "period") editPeriod(Period.toggle(periodDays, date, today))
+            else if (twice) {
                 val cur = CalTabs.record(calTab, s.members.values, s.userId)[date]
                 val want = brushOf(calTab)
                 if (cur != null && cur.item?.id == want) Repo.setCalDays(calTab.id, remove = listOf(date))
@@ -294,8 +297,9 @@ fun CalendarScreen() {
                 if (curTab == null && (!(alone && s.oneCategory) || s.hidden.any { !it.startsWith("~") })) IconBtn(Ic.layers, "카테고리 보기") { showFilter = true }
                 SettingsBtn()
             }
+            // 띠는 탭 줄 위에 두어 어느 달력에서나 같다(2026-12-24 사용자 "디데이 바는 탭 위로 해서 공통으로"). 달력 칸 크기도 모두 같아진다
+            AnniversaryBand(anniversaries) { a -> if (a.period) { Nav.calTab = CalTabs.PERIOD; Nav.sheetOpen = false } else Nav.push(Screen.Anniversaries) }
             if (calTabs.isNotEmpty()) CalTabBar(calTabs, curTab?.id ?: "", { Nav.calTab = it; Nav.sheetOpen = false }) { showCalList = true }
-            if (curTab == null) AnniversaryBand(anniversaries) { a -> if (a.period) Nav.calTab = CalTabs.PERIOD else Nav.push(Screen.Anniversaries) }
         }
         // 요일
         if (!typing) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -312,8 +316,11 @@ fun CalendarScreen() {
                     MonthGrid(monthOf(page), calEvents, dots, calTab?.kind == "period", curTab != null, todoLists, preps, s, today, marks, ::openDay, ::longDay)
                 }
                 if (copying != null) CopyBar(copying) else
-                if (calTab?.kind == "period") PeriodPanel(periodDays, Nav.selected, today) { d -> Nav.selected = d; Nav.jumpTo = d } else
-                if (calTab != null) MarkPanel(calTab, Nav.selected, month, today, s, alone, brushOf(calTab), { brush[calTab.id] = it }) { Nav.push(Screen.CalTabEdit(calTab.id)) } else
+                if (calTab?.kind == "period") PeriodPanel(periodDays, Nav.selected, today, Modifier.fillMaxWidth().height(SHEET_PEEK)) { editPeriod(it) } else
+                if (calTab != null) MarkPanel(calTab, Nav.selected, month, today, s, alone, brushOf(calTab), Modifier.fillMaxWidth().height(SHEET_PEEK)) { item ->
+                    tapped.date = ""
+                    if (item != null) brush[calTab.id] = item
+                } else
                 DaySheet(
                     Nav.selected, today, calEvents, todoLists, preps[Nav.selected].orEmpty(), s, marks, evTab?.id,
                     if (typing) Modifier.fillMaxWidth().weight(1f) else Modifier.fillMaxWidth().height(sheetH),

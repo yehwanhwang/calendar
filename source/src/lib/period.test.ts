@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearPeriod, endPeriod, extendable, periodBand, periodDay, periodDayText, periodHistory, periodLabel, periodRuns, periodSegs, periodStats, periodSummary, periodView, predictPeriods, startPeriod, togglePeriod } from './period';
+import { applyPeriodAct, clearPeriod, endPeriod, extendable, periodAct, periodBand, periodDay, periodDayText, periodLabel, periodRuns, periodSegs, periodStats, periodSummary, periodTerms, periodView, predictPeriods, startPeriod, togglePeriod } from './period';
 
 const span = (from: string, n: number) => Array.from({ length: n }, (_, i) => {
   const d = new Date(`${from}T00:00:00Z`);
@@ -99,24 +99,19 @@ describe('생리 기록(period)', () => {
     expect(periodSegs([], '2026-12-21')).toEqual([]);
   });
 
-  it('고른 날 한 마디와 오늘 기준 요약, 지난 기록', () => {
+  it('고른 날 한 마디와 오늘 기준 요약', () => {
     const dates = [...span('2026-11-05', 5), ...span('2026-12-03', 5)];
     const say = (d: string) => periodDayText(periodDay(dates, d, '2026-12-21'));
     expect(say('2026-12-04')).toBe('생리 2일째');
-    expect(say('2026-12-10')).toBe('주기 8일째');
-    expect(say('2026-12-17')).toBe('배란 예정일 · 주기 15일째');
+    expect(say('2026-12-10')).toBe('');
+    expect(say('2026-12-17')).toBe('배란 예정일');
     expect(say('2026-12-31')).toBe('생리 예정');
     expect(say('2026-11-01')).toBe('');
-    expect(periodSummary(dates, '2026-12-14')).toEqual({ length: 5, cycle: 28, next: '2026-12-31', late: 0, ovulation: '2026-12-17', fertile: { start: '2026-12-12', end: '2026-12-18' } });
-    expect(periodSummary(dates, '2026-12-21')).toMatchObject({ next: '2026-12-31', ovulation: '2027-01-14', fertile: { start: '2027-01-09', end: '2027-01-15' } });
+    expect(periodSummary(dates, '2026-12-14')).toEqual({ length: 5, cycle: 28, next: '2026-12-31', late: 0 });
     // 늦어지는 중: 지난 예정일과 며칠 지났는지
     expect(periodSummary(dates, '2027-01-08')).toMatchObject({ next: '2026-12-31', late: 8 });
     expect(periodSummary(dates, '2027-01-25')).toMatchObject({ late: 0 });
     expect(periodSummary([], '2026-12-21')).toBeNull();
-    expect(periodHistory(dates)).toEqual([
-      { start: '2026-12-03', end: '2026-12-07', days: 5, cycle: null },
-      { start: '2026-11-05', end: '2026-11-09', days: 5, cycle: 28 },
-    ]);
   });
 
   it('두 번 누르기: 빈 날은 시작, 채워진 날은 하루 빼기, 바로 옆 날은 하루 잇기', () => {
@@ -146,8 +141,22 @@ describe('생리 기록(period)', () => {
     expect(periodStats(hole)).toEqual(periodStats(dates));
     expect(predictPeriods(hole, '2026-12-21')).toEqual(predictPeriods(dates, '2026-12-21'));
     expect(periodDay(hole, '2026-12-07', '2026-12-21').nth).toBe(5);
-    expect(periodHistory(hole)).toHaveLength(2);
+    expect(periodTerms(hole)).toHaveLength(2);
     expect(periodView([hole], '2026-12-21').rec.has('2026-12-05')).toBe(false);
     expect(clearPeriod(hole, '2026-12-03')).toEqual(span('2026-11-05', 5));
+  });
+
+  it('단추 하나: 고른 날에 따라 시작 · 여기까지 · 빼기 · 지우기', () => {
+    const t = '2026-12-23';
+    const five = span('2026-12-03', 5);
+    const act = (dates: string[], d: string) => [periodAct(dates, d, t), applyPeriodAct(dates, d, t)];
+    expect(act([], t)).toEqual(['start', span(t, 5)]);
+    expect(act(five, '2026-12-05')).toEqual(['until', span('2026-12-03', 3)]);
+    expect(act(five, '2026-12-08')).toEqual(['until', span('2026-12-03', 6)]);
+    expect(act(five, '2026-12-07')).toEqual(['remove', span('2026-12-03', 4)]);
+    expect(act(five, '2026-12-03')).toEqual(['clear', []]);
+    expect(act(five.filter((d) => d !== '2026-12-05'), '2026-12-05')).toEqual(['fill', five]);
+    expect(act(five, '2026-12-02')).toEqual(['start', span('2026-12-02', 6)]);
+    expect(act(five, '2026-12-28')).toEqual([null, five]);
   });
 });
