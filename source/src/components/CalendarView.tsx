@@ -39,8 +39,8 @@ export function openDaySheet() {
 const NO_OCCS: Occurrence[] = [];
 const NO_EVENTS: CalEvent[] = [];
 const NO_PREPS: PrepTodo[] = [];
-/** 같은 날을 이 시간 안에 두 번 누르면 원 찍기 */
-const DOUBLE_TAP_MS = 350;
+/** 체크 달력: 같은 날을 이 시간 안에 두 번 누르면 체크 */
+const DOUBLE_TAP_MS = 1000;
 const BAR_TOP = 31;
 const BAR_H = 17;
 // 넓은 화면: 칸이 커서 막대도 크게, 숫자는 왼쪽 위
@@ -62,7 +62,7 @@ export function CalendarView({
   wide?: boolean;
   panel?: ReactNode;
 }) {
-  const { events, holidays, ensureHolidays, catOf, hidden, todoCategory, canWriteTodo, me, partner, members, categories, oneCategory, calTabs, setCalDays } = useStore();
+  const { events, holidays, ensureHolidays, catOf, hidden, todoCategory, canWriteTodo, me, partner, members, categories, oneCategory, calTabs, setCalDays, showToast } = useStore();
   const [showCats, setShowCats] = useState(false);
   const [showAnns, setShowAnns] = useState(false);
   const [open, setOpenState] = useState(sheetWasOpen);
@@ -75,16 +75,21 @@ export function CalendarView({
   const curTab = calTabs.find((t) => t.id === cursor.tab);
   const evTab = curTab?.kind === 'events' ? curTab : undefined;
   const calTab = panel || evTab ? undefined : curTab;
-  /** 일정 달력이 아닌 탭: 할 일·스티커·기념일 띠·카테고리 가리기가 없다 */
+  /** 일정 달력이 아닌 탭: 할 일·스티커·카테고리 가리기가 없다 */
   const inTab = !!(calTab || evTab);
   const newUrl = (date: string) => `/new?date=${date}${evTab ? `&cat=${evTab.id}` : ''}`;
   const setCursor = (c: CalCursor) => setCursorRaw({ ...c, tab: c.tab ?? cursor.tab });
   const setTab = (id: string) => {
+    setPeriodEdit(false);
     setCursor({ ...cursor, tab: id });
     setOpen(false);
     if (wide && !onCalendarRoute()) go('/');
   };
   useBackClose(inTab && !wide && !open, () => setTab(''));
+  // 생리일 입력 중(뒤로 버튼·Esc 로도 끝난다)
+  const [periodEdit, setPeriodEdit] = useState(false);
+  const editing = periodEdit && calTab?.kind === 'period';
+  useBackClose(editing, () => setPeriodEdit(false));
   const [stickerDate, setStickerDate] = useState<string | null>(null);
   // 달력 목록 시트와 달력 만들기·고치기 창(null = 새 달력)
   const [showList, setShowList] = useState(false);
@@ -189,23 +194,30 @@ export function CalendarView({
     return list.sort((a, b) => a.dday - b.dday || Number(!!a.period) - Number(!!b.period)).slice(0, 5);
   }, [shown, today, periodDays]);
 
-  // 체크 달력·생리 달력: 한 번 누르면 고르기만 하고, 같은 날을 빠르게 두 번 누르면 찍는다(2026-12-23 사용자 "찍는 액션은 더블 탭으로". 다른 날로 옮기려다 찍히지 않게)
-  const lastTap = useRef({ date: '', at: 0 });
+  // 체크 달력: 한 번 누르면 고르기만 하고, 같은 날을 두 번 누르면 찍는다(2026-12-23 사용자 "찍는 액션은 더블 탭으로". 다른 날로 옮기려다 찍히지 않게)
+  // 0.35초는 너무 짧아 안 먹었고(2026-12-24 사용자 "날짜 두번 누르는 기능도 동작 안해"), 제한이 없으면 1분 뒤에 눌러도 찍혀서 1초로 둔다
+  const lastTap = useRef({ key: '', at: 0 });
+  /** 바뀐 생리 기록을 넣을 날·뺄 날로 나눠 보낸다 */
+  const tapPeriod = (date: string) => {
+    const next = togglePeriod(periodDays, date, today);
+    const add = next.filter((d) => !periodDays.includes(d));
+    const remove = periodDays.filter((d) => !next.includes(d));
+    if (add.length || remove.length) setCalDays({ id: PERIOD_TAB, add, remove });
+    else showToast('아직 오지 않은 날이에요. 시작한 날을 눌러 주세요.');
+  };
   const select = (date: string) => {
     if (calTab) {
       setCursor({ y: cursor.y, m: cursor.m, selected: date });
-      const now = Date.now();
-      const twice = lastTap.current.date === date && now - lastTap.current.at < DOUBLE_TAP_MS;
-      lastTap.current = twice ? { date: '', at: 0 } : { date, at: now };
-      if (!twice) return;
-      // 생리 달력: 빈 날은 시작(평균 기간만큼), 채워진 날은 하루 빼기, 바로 옆 날은 하루 잇기. 단추로도 된다
+      // 생리 달력: '생리일 입력'을 누른 동안에만 날짜를 누를 때마다 넣고 뺀다. 평소에는 고르기만
       if (calTab.kind === 'period') {
-        const next = togglePeriod(periodDays, date, today);
-        const add = next.filter((d) => !periodDays.includes(d));
-        const remove = periodDays.filter((d) => !next.includes(d));
-        if (add.length || remove.length) setCalDays({ id: calTab.id, add, remove });
+        if (editing) tapPeriod(date);
         return;
       }
+      const key = `${calTab.id}:${date}`;
+      const now = Date.now();
+      const twice = lastTap.current.key === key && now - lastTap.current.at <= DOUBLE_TAP_MS;
+      lastTap.current = twice ? { key: '', at: 0 } : { key, at: now };
+      if (!twice) return;
       // 내 것(함께 쓰는 달력이면 둘의 것)이 찍혀 있으면 지우고 없으면 찍는다. 찍을 것을 여러 개 둔 예전 달력은 고른 것으로 바꾼다
       const cur = tabRecord(calTab, members, me?.userId ?? null).get(date);
       const want = brushOf(calTab);
@@ -271,17 +283,20 @@ export function CalendarView({
   const showTodoCard = !inTab && (selectedTodos.length > 0 || selectedPreps.length > 0 || canWriteTodo);
   const isThisYear = cursor.y === parts(today).y;
 
-  const pick = (date: string) => {
-    const p = parts(date);
-    setCursor({ y: p.y, m: p.m, selected: date });
-  };
   const tabPanel =
     calTab &&
-    (calTab.kind === 'period' ? <PeriodPanel date={cursor.selected} wide={wide} onPick={pick} /> : <MarkPanel tab={calTab} date={cursor.selected} ym={first.slice(0, 7)} brush={brushOf(calTab)} onBrush={(item) => setBrush({ ...brush, [calTab.id]: item })} onEdit={() => setEditTab(calTab)} />);
+    (calTab.kind === 'period' ? (
+      <PeriodPanel days={periodDays} date={cursor.selected} editing={editing} onEdit={setPeriodEdit} />
+    ) : (
+      <MarkPanel tab={calTab} date={cursor.selected} ym={first.slice(0, 7)} brush={brushOf(calTab)} onPick={(item) => {
+          lastTap.current = { key: '', at: 0 };
+          if (item) setBrush({ ...brush, [calTab.id]: item });
+        }} />
+    ));
 
   return (
     <div className={wide ? 'cal-wide' : 'cal-narrow'}>
-    <div className={`screen calendar ${wide ? 'wide' : calTab ? 'tabbed' : open ? 'sheet-open' : ''} ${calTab ? `dotted ${calTab.kind}` : ''}`}>
+    <div className={`screen calendar ${wide ? 'wide' : !calTab && open ? 'sheet-open' : ''} ${calTab ? `dotted ${calTab.kind}` : ''}`}>
       <header className="cal-head">
         <h1 className="month">{isThisYear ? `${cursor.m}월` : `${cursor.y}년 ${cursor.m}월`}</h1>
         <div className="month-arrows">
@@ -294,7 +309,7 @@ export function CalendarView({
           </button>
         )}
         {wide && calTabs.length > 0 && <CalTabBar tabs={calTabs} value={curTab && !(panel && !evTab) ? curTab.id : ''} onChange={setTab} onList={() => setShowList(true)} />}
-        {wide && !inTab && anniversaries.length > 0 && <AnniversaryTicker items={anniversaries} onOpen={(a) => (a.period ? setTab(PERIOD_TAB) : setShowAnns(true))} />}
+        {wide && anniversaries.length > 0 && <AnniversaryTicker items={anniversaries} onOpen={(a) => (a.period ? setTab(PERIOD_TAB) : setShowAnns(true))} />}
         <div className="cal-actions">
           {!wide && (
             <button type="button" className="icon-btn today-btn" aria-label="오늘로" title="오늘" onClick={goToday}>
@@ -310,9 +325,10 @@ export function CalendarView({
 
       {isDemo && <p className="demo-note">미리보기예요. 예시 데이터라 고친 내용은 이 기기에만 남아요.</p>}
 
-      {!wide && calTabs.length > 0 && <CalTabBar tabs={calTabs} value={curTab && !(panel && !evTab) ? curTab.id : ''} onChange={setTab} onList={() => setShowList(true)} />}
+      {/* 띠는 탭 줄 위에 두어 어느 달력에서나 같다(2026-12-24 사용자 "디데이 바는 탭 위로 해서 공통으로"). 달력 칸 크기도 모두 같아진다 */}
+      {!wide && anniversaries.length > 0 && <AnniversaryTicker items={anniversaries} onOpen={(a) => (a.period ? setTab(PERIOD_TAB) : setShowAnns(true))} />}
 
-      {!wide && !inTab && anniversaries.length > 0 && <AnniversaryTicker items={anniversaries} onOpen={(a) => (a.period ? setTab(PERIOD_TAB) : setShowAnns(true))} />}
+      {!wide && calTabs.length > 0 && <CalTabBar tabs={calTabs} value={curTab && !(panel && !evTab) ? curTab.id : ''} onChange={setTab} onList={() => setShowList(true)} />}
 
       <div className="weekdays" aria-hidden="true">
         {WEEKDAYS.map((w, i) => (
@@ -337,8 +353,7 @@ export function CalendarView({
                 const items = inTab ? [] : [...lists.flatMap((e) => e.checklist), ...(prepByDate.get(date) ?? []).map((x) => x.c)];
                 const left = items.filter((x) => !x.done).length;
                 const stickers = inTab ? [] : dayStickers(mine, theirs, date);
-                // 생리 달력은 삼성 헬스처럼 아무것도 없는 날에도 옅은 원을 둔다
-                const dayDots = dots ? (dots.get(date) ?? (calTab?.kind === 'period' ? [null] : [])) : null;
+                const dayDots = dots?.get(date);
                 const cls = [
                   stickers.length ? 'has-sticker' : '',
                   'day',
@@ -383,12 +398,12 @@ export function CalendarView({
                     {dayDots && (
                       <span className={`tab-dots ${calTab?.kind === 'mark' ? 'checks' : ''}`} aria-hidden="true">
                         {dayDots.map((d, i) =>
-                          d && calTab?.kind === 'mark' ? (
+                          calTab?.kind === 'mark' ? (
                             <i key={i} className={`pcheck ${d.kind} c-${d.color}`}>
                               <Icon name="check" size={wide ? 24 : 21} weight={3} />
                             </i>
                           ) : (
-                            <i key={i} className={d ? `pdot ${d.kind}` : 'pdot none'} />
+                            <i key={i} className={`pdot ${d.kind}`} />
                           ),
                         )}
                       </span>

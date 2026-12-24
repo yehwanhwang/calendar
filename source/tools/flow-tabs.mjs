@@ -16,7 +16,9 @@ const dots = (kind) => page.$$eval(`.month-grid :is(.pdot, .pcheck).${kind}`, (l
 const tabs = () => page.$$eval('.cal-tabs-scroll button', (l) => l.map((x) => x.textContent).join());
 const onTab = () => page.$eval('.cal-tabs-scroll button.on', (e) => e.textContent);
 const tab = (name) => clickText('.cal-tabs-scroll button', name);
-/** 같은 날을 빠르게 두 번 누른다 */
+/** 달력 칸 하나의 자리와 크기: 어느 탭에서나 같아야 한다 */
+const grid = () => page.$eval('.month-grid', (e) => { const r = e.getBoundingClientRect(); return [r.top, r.height].map(Math.round).join(); });
+/** 같은 날을 두 번 누른다 */
 const twice = async (date) => {
   await page.click(`[data-date="${date}"]`);
   await page.click(`[data-date="${date}"]`);
@@ -50,6 +52,9 @@ await wait(700);
 ok((await tabs()) === '일정,근무,운동,생리,영양제', '탭 줄: 일정 + 만든 달력 넷');
 ok(!!(await page.$('.cal-tabs-list')), '오른쪽 끝 목록 단추');
 ok(!(await bars()).some((t) => /^(출근|재택|거래처)/.test(t)) && (await dots('mine')) === 0, '일정 달력에는 탭 달력의 일정·원이 안 보임');
+const size = await grid();
+const above = await page.evaluate(() => document.querySelector('.ticker').getBoundingClientRect().bottom <= document.querySelector('.cal-tabs').getBoundingClientRect().top);
+ok(above, 'D-day 띠는 탭 줄 위');
 await shot('01-일정');
 
 // 기본 달력: 일정 달력과 같은 화면에 그 달력의 일정만. 빈 날을 누르면 그 달력에 새 일정
@@ -58,7 +63,8 @@ await wait();
 const first = await bars();
 ok(first.includes('출근') && first.includes('재택') && !first.some((t) => /헬스|모임/.test(t)), `기본 달력: 그 달력의 일정만 막대로(${first.length}개)`);
 ok(!!(await page.$('.day-sheet')) && !(await page.$('.tab-panel')), '아래는 일정 달력과 같은 그날 시트');
-ok(!(await page.$('.todo-badge')) && !(await page.$('.ann-ticker')), '할 일 숫자·기념일 띠는 일정 달력에만');
+ok(!(await page.$('.todo-badge')) && !!(await page.$('.ticker')), '할 일 숫자는 일정 달력에만, D-day 띠는 공통');
+ok((await grid()) === size, `기본 달력: 달력 칸 크기가 일정 달력과 같음(${size})`);
 await shot('02-기본달력-근무');
 await page.click(`[data-date="${empty}"]`);
 await wait(500);
@@ -88,13 +94,21 @@ ok(!(await bars()).includes('외근'), '탭 달력에 넣은 일정은 일정 �
 await tab('운동');
 await wait();
 ok((await bars()).length === 0 && (await dots('mine')) > 0 && (await dots('theirs')) > 0, '체크 달력: 막대 없이 날짜 아래 체크(내 것 + 상대 것)');
+ok((await grid()) === size, '체크 달력: 달력 칸 크기가 일정 달력과 같음');
 const mine = await dots('mine');
 await page.click(`[data-date="${empty}"]`);
 await wait(500);
 ok((await dots('mine')) === mine && (await page.$eval('.day.selected', (e) => e.dataset.date)) === empty, '한 번 누르면 고르기만');
+ok((await grid()) === size, '날짜를 골라도 크기 그대로');
+await wait(1100);
 await page.click(`[data-date="${empty}"]`);
-await wait(500);
-ok((await dots('mine')) === mine, '천천히 다시 눌러도 찍히지 않음');
+await wait(600);
+ok((await dots('mine')) === mine, '1초 넘게 지나 다시 누르면 찍히지 않음');
+await page.click(`[data-date="${empty}"]`);
+await wait();
+ok((await dots('mine')) === mine + 1, '조금 천천히(0.6초) 두 번 눌러도 찍힘');
+await twice(empty);
+ok((await dots('mine')) === mine, '빠르게 두 번 누르면 지워짐');
 await twice(empty);
 ok((await dots('mine')) === mine + 1, '두 번 누르면 체크가 찍힘');
 await shot('05-원찍는달력-운동');
@@ -115,38 +129,43 @@ await shot('06-원찍는달력-함께');
 // 생리 달력: 날짜 아래 원(생리·예정·가임기·배란일, 아무것도 없는 날은 옅은 원)
 await tab('생리');
 await wait();
-ok((await dots('fertile')) > 0 && (await dots('ovul')) > 0 && (await dots('none')) > 0 && (await bars()).length === 0, '생리 달력: 가임기·배란일 원과 옅은 빈 원');
-ok((await text('.tp-legend')).includes('가임기'), '아래 칸에 원 색 풀이');
-await shot('07-생리');
-const before = await dots('rec');
-await page.click(`[data-date="${day(0)}"]`);
-await wait();
-await clickText('.tp-chip', '이 날 시작했어요');
-await wait();
-ok((await page.$eval('.tp-sub', (e) => e.textContent)) === '생리 1일째' && (await dots('rec')) > before, '오늘 시작 → 생리 1일째, 분홍 원');
-await clickText('.tp-chip', '기록 지우기');
-await wait();
-ok((await dots('rec')) === before, '기록 지우기');
-const twiceOn = async (date) => {
-  await wait();
-  await wait();
-  await page.click(`[data-date="${date}"]`);
+ok((await dots('fertile')) > 0 && (await dots('ovul')) > 0 && (await bars()).length === 0, '생리 달력: 가임기·배란일 원');
+ok(await page.$$eval('.month-grid .pdot', (l) => l.every((x) => ['rec', 'pred', 'fertile', 'ovul'].some((k) => x.classList.contains(k)))), '빈 날짜에는 원이 없음');
+ok((await grid()) === size, '생리 달력: 달력 칸 크기가 일정 달력과 같음');
+const sub = () => page.$eval('.tp-sub', (e) => e.textContent);
+const isRec = (date) => page.$eval(`[data-date="${date}"]`, (e) => !!e.querySelector('.pdot.rec'));
+const tap = async (date) => {
   await page.click(`[data-date="${date}"]`);
   await wait();
 };
-const isRec = (date) => page.$eval(`[data-date="${date}"]`, (e) => !!e.querySelector('.pdot.rec'));
-await twiceOn(day(0));
-ok((await isRec(day(0))) && (await page.$eval('.tp-sub', (e) => e.textContent)) === '생리 1일째', '생리 달력: 빈 날을 두 번 누르면 시작');
-await twiceOn(day(1));
-ok(!(await isRec(day(1))) && (await isRec(day(0))), '채워진 날을 두 번 누르면 그 하루만 빠짐');
-await twiceOn(day(1));
-ok(await isRec(day(1)), '바로 옆 날을 두 번 누르면 하루 이어짐');
-await shot('07-생리-두번');
-await page.click(`[data-date="${day(0)}"]`);
+await page.evaluate(() => document.querySelector('.day[data-date]:not(:has(.pdot))').click());
 await wait();
-await clickText('.tp-chip', '기록 지우기');
+ok(/^다음 생리 \d+월 \d+일 · (오늘|D-\d+)$/.test(await sub()), `아무 날도 아니면 다음 생리 D-day: ${await sub()}`);
+await shot('07-생리');
+const before = await dots('rec');
+await twice(day(0));
+ok((await dots('rec')) === before, '평소에는 날짜를 눌러도 고르기만');
+await clickText('.tp-chip', '생리일 입력');
 await wait();
-ok((await dots('rec')) === before, '두 번 눌러 넣은 기록도 지우기');
+ok((await grid()) === size && (await text('.tab-panel')).includes('완료'), '생리일 입력: 크기 그대로, 단추는 완료로');
+await tap(day(0));
+ok((await isRec(day(0))) && (await isRec(day(1))), '날짜를 누르면 그날부터 평균 기간이 채워짐');
+await shot('07-생리-입력');
+await tap(day(1));
+ok(!(await isRec(day(1))) && (await isRec(day(0))), '입력된 날을 다시 누르면 그 날짜만 빠짐');
+await tap(day(1));
+ok(await isRec(day(1)), '바로 옆 날을 누르면 하루 이어짐');
+await clickText('.tp-chip', '완료');
+await wait();
+await tap(day(0));
+ok((await isRec(day(0))) && (await sub()) === '생리 1일째', '완료하면 다시 고르기만');
+await clickText('.tp-chip', '생리일 입력');
+await wait();
+for (let n = 0; n < 12; n++) if ((await page.$(`[data-date="${day(n)}"]`)) && (await isRec(day(n)))) await tap(day(n));
+ok((await dots('rec')) === before, '하나씩 눌러 다 뺄 수 있음');
+await page.keyboard.press('Escape');
+await wait(400);
+ok((await onTab()) === '생리' && (await text('.tab-panel')).includes('생리일 입력') && !(await text('.tab-panel')).includes('완료'), '뒤로 버튼(Esc)은 입력만 끝냄');
 
 // 달력 목록: 이 달 요약, 고르기, 순서·숨기기
 await page.click('.cal-tabs-list');
@@ -222,7 +241,7 @@ ok((await page.$$('.cal-tpl .row')).length === 3, '생리 달력이 없으면 �
 await shot('13-새달력-템플릿-셋');
 await clickText('.cal-tpl .row', '생리 주기');
 await wait(600);
-ok((await onTab()) === '생리' && (await dots('none')) > 0, '생리 주기는 고르면 바로 만들어짐');
+ok((await onTab()) === '생리' && (await text('.tab-panel')).includes('아직 기록이 없어요'), '생리 주기는 고르면 바로 만들어짐');
 
 // 달력이 많을 때: 탭 줄은 옆으로 밀리고 목록 단추는 그대로
 await withData((d) => {
@@ -294,6 +313,20 @@ await shot('18-넓은화면-원찍기');
 await tab('생리');
 await wait(500);
 await shot('19-넓은화면-생리');
+
+// 작은 폰(360×640)에서도 아래 한 줄이 넘치지 않고 크기가 같다
+await page.setViewport({ width: 360, height: 640, deviceScaleFactor: 2 });
+await wait(500);
+const small = await grid();
+await shot('20-작은폰-생리');
+await tab('운동');
+await wait();
+const inside = await page.$$eval('.tp-chip', (l) => l.every((x) => x.getBoundingClientRect().right <= window.innerWidth - 8));
+ok((await grid()) === small && inside, '작은 폰: 크기가 같고 칩이 화면 안');
+await shot('21-작은폰-체크');
+await tab('일정');
+await wait();
+ok((await grid()) === small, '작은 폰: 일정 달력도 같은 크기');
 
 console.log('errors', errors);
 await close();

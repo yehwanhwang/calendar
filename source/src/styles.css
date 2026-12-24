@@ -5233,10 +5233,6 @@ button.news-card:disabled {
   outline-offset: -1px;
 }
 
-.screen.calendar.tabbed {
-  padding-bottom: calc(var(--tabbar) + var(--safe-b));
-}
-
 /* 체크 달력은 체크 표시(.pcheck, 2026-12-23 23:18 사용자 "표시도 체크로 바꿀까?"), 생리 달력은 원(.pdot). 날짜 아래, 칸 한가운데(2026-12-23 사용자: 삼성 헬스 여성 건강 달력처럼, "다만 원이 날짜 아래쪽으로" → "원이 칸의 중간에 찍히는 게 낫지 않을까?").
    칸이 낮아 한가운데가 숫자와 겹치면 숫자 바로 아래로 내린다. 생리 달력의 분홍·파랑은 사용자가 고른 색이라 흑백 규칙의 예외다 */
 :root {
@@ -5244,7 +5240,6 @@ button.news-card:disabled {
   --p-pred: #f8bfd0;
   --p-fertile: #7d95ec;
   --p-ovul: #4a5fd8;
-  --p-none: #dedede;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -5252,7 +5247,6 @@ button.news-card:disabled {
     --p-pred: #7c3a50;
     --p-fertile: #7f96ee;
     --p-ovul: #aab8ff;
-    --p-none: #3a3a3c;
   }
 }
 .tab-dots {
@@ -5287,9 +5281,6 @@ button.news-card:disabled {
 .pdot.ovul {
   background: var(--p-ovul);
 }
-.pdot.none {
-  background: var(--p-none);
-}
 .screen.calendar.wide .tab-dots {
   top: max(38px, calc(50% - 8px));
 }
@@ -5313,23 +5304,6 @@ button.news-card:disabled {
 .pcheck.theirs {
   color: var(--label3);
 }
-.tp-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--label2);
-}
-.tp-legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.tp-legend .pdot {
-  width: 9px;
-  height: 9px;
-}
 .cal-tpl .row {
   gap: 12px;
 }
@@ -5342,61 +5316,66 @@ button.news-card:disabled {
   border-radius: 9px;
   box-shadow: inset 0 0 0 1px var(--sep);
 }
+/* 체크·생리 달력의 아래 한 줄: 일정 달력의 접힌 그날 시트(.day-sheet)와 같은 자리·같은 높이라 달력 칸 크기가 탭마다 같다 */
 .tab-panel {
-  flex: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--tabbar) + var(--safe-b));
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 520px;
+  height: var(--peek);
+  margin: 0 auto;
+  padding: 0 14px 0 20px;
+  background: var(--bg);
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -0.5px 0 var(--sep), 0 -6px 18px rgba(0, 0, 0, 0.07);
+}
+.tp-text {
+  flex: 1 1 104px;
+  min-width: 104px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 20px 14px;
-  box-shadow: 0 -0.5px 0 var(--sep);
-}
-.tab-panel header {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
+  gap: 1px;
 }
 .tab-panel h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 700;
-  letter-spacing: -0.01em;
   white-space: nowrap;
 }
 .tp-sub {
-  flex: 1;
-  min-width: 0;
-  font-size: 14px;
+  font-size: 13px;
   color: var(--label2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.tp-edit {
-  flex: none;
-  align-self: center;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  margin: -6px -8px -6px 0;
-  color: var(--label2);
-}
 .tp-acts {
+  flex: 0 1 auto;
+  min-width: 0;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tp-acts::-webkit-scrollbar {
+  display: none;
 }
 .tp-chip {
+  flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 36px;
+  gap: 5px;
+  height: 40px;
   padding: 0 14px;
-  border-radius: 18px;
+  border-radius: 20px;
   font-size: 14px;
   font-weight: 600;
+  white-space: nowrap;
   box-shadow: inset 0 0 0 1px var(--sep);
 }
 .tp-chip.on {
@@ -5404,76 +5383,24 @@ button.news-card:disabled {
   color: var(--tint-ink);
   box-shadow: none;
 }
-.tp-chip.danger {
-  color: var(--danger);
-}
-.tp-hint {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--label2);
-}
-.tp-tiles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-radius: 12px;
-  background: var(--fill);
-}
-.tp-tiles > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 4px;
-  text-align: center;
-}
-.tp-tiles > div + div {
-  box-shadow: inset 0.5px 0 0 var(--sep);
-}
-.tp-tiles b {
-  font-size: 17px;
-  font-variant-numeric: tabular-nums;
-}
-.tp-tiles small {
-  font-size: 11.5px;
-  color: var(--label2);
-  white-space: nowrap;
-}
-.tp-log {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 24px;
-  font-size: 13px;
-  color: var(--label2);
-}
-.tp-log span {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  color: var(--label);
-  font-weight: 600;
-}
 .wide-panel .tab-panel {
-  padding: 22px 20px;
+  position: static;
+  flex-direction: column;
+  align-items: stretch;
   gap: 16px;
+  height: auto;
+  padding: 22px 20px;
+  border-radius: 0;
   box-shadow: none;
+}
+.wide-panel .tp-text {
+  flex: none;
 }
 .wide-panel .tab-panel h2 {
   font-size: 21px;
 }
-.wide-panel .tab-panel header {
+.wide-panel .tp-acts {
   flex-wrap: wrap;
-}
-.wide-panel .tab-panel h2 {
-  flex: 1;
-}
-.wide-panel .tp-sub {
-  order: 3;
-  flex: 0 0 100%;
-  white-space: normal;
-}
-.wide-panel .period-log {
-  padding: 0;
 }
 
 /* 날짜 스티커 창 */

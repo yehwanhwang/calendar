@@ -36,7 +36,7 @@ object Period {
         return out
     }
 
-    /** 하루이틀 빈 날은 같은 생리로 본다(두 번 눌러 가운데 하루를 빼도 예정일이 흔들리지 않게) */
+    /** 하루이틀 빈 날은 같은 생리로 본다(가운데 하루를 빼도 예정일이 흔들리지 않게) */
     private const val HOLE = 2L
 
     /** 이어진 기간을 생리 한 번씩으로 묶은 것: 사이가 HOLE 일 안이면 하나. 평균·예정일·지난 기록은 이것으로 센다(그리기는 runs) */
@@ -146,17 +146,14 @@ object Period {
 
     /** 고른 날이 주기의 어디쯤인지: nth 생리 n일째(기록한 날만), cycleDay 주기 n일째(첫 기록 전이면 0) */
     data class Day(val nth: Int, val cycleDay: Int, val kind: String?) {
-        /** '생리 2일째' / '배란 예정일 · 주기 15일째' / '생리 예정' / '주기 9일째' */
+        /** 아래 한 줄: '생리 2일째' / '배란 예정일' / '가임기' / '생리 예정'. 아무 날도 아니면 "" */
         val text: String
-            get() {
-                val main = when {
-                    nth > 0 -> "생리 ${nth}일째"
-                    kind == "ovul" -> "배란 예정일"
-                    kind == "fertile" -> "가임기"
-                    kind == "pred" -> "생리 예정"
-                    else -> null
-                }
-                return listOfNotNull(main, if (cycleDay > 0 && nth == 0 && kind != "pred") "주기 ${cycleDay}일째" else null).joinToString(" · ")
+            get() = when {
+                nth > 0 -> "생리 ${nth}일째"
+                kind == "ovul" -> "배란 예정일"
+                kind == "fertile" -> "가임기"
+                kind == "pred" -> "생리 예정"
+                else -> ""
             }
     }
 
@@ -171,8 +168,8 @@ object Period {
         )
     }
 
-    /** next = 다음 예정일(늦어지는 중이면 지난 예정일), late = 예정일이 지난 날 수(아니면 0), fertile = 지금이거나 다가오는 가임기 */
-    data class Summary(val length: Int, val cycle: Int, val next: String, val late: Long, val ovulation: String?, val fertile: Run?)
+    /** next = 다음 예정일(늦어지는 중이면 지난 예정일), late = 예정일이 지난 날 수(아니면 0) */
+    data class Summary(val length: Int, val cycle: Int, val next: String, val late: Long)
 
     /** 오늘 기준 한눈에. 기록이 없으면 null */
     fun summary(dates: Collection<String>?, today: String): Summary? {
@@ -181,31 +178,7 @@ object Period {
         val due = Dates.addDays(last.start, cycle.toLong())
         val over = Dates.diffDays(today, due)
         val late = if (due > last.end && over in 1..LATE_MAX) over else 0
-        val all = segs(dates, today)
-        // 배란일 앞뒤로 나뉜 가임기를 한 기간으로 합친다
-        val fertile = ArrayList<Run>()
-        for (s in all.filter { it.kind == "fertile" || it.kind == "ovul" }) {
-            val prev = fertile.lastOrNull()
-            if (prev != null && Dates.addDays(prev.end, 1) == s.start) fertile[fertile.size - 1] = prev.copy(end = s.end) else fertile += Run(s.start, s.end)
-        }
-        return Summary(
-            length, cycle,
-            next = if (late > 0) due else predict(dates, today, 1).first().start,
-            late = late,
-            ovulation = all.firstOrNull { it.kind == "ovul" && it.start >= today }?.start,
-            fertile = fertile.firstOrNull { it.end >= today },
-        )
-    }
-
-    /** 지난 기록 한 번. cycle = 다음 기록 시작까지 며칠(마지막 기록은 null) */
-    data class Record(val start: String, val end: String, val days: Int, val cycle: Int?)
-
-    /** 지난 기록(최근 것부터) */
-    fun history(dates: Collection<String>?): List<Record> {
-        val rs = terms(dates)
-        return rs.mapIndexed { i, r ->
-            Record(r.start, r.end, Dates.diffDays(r.end, r.start).toInt() + 1, rs.getOrNull(i + 1)?.let { Dates.diffDays(it.start, r.start).toInt() })
-        }.reversed()
+        return Summary(length, cycle, next = if (late > 0) due else predict(dates, today, 1).first().start, late = late)
     }
 
     fun runAt(dates: Collection<String>, date: String): Run? = runs(dates).firstOrNull { date in it.start..it.end }
@@ -245,7 +218,7 @@ object Period {
     }
 
     /**
-     * 날짜를 두 번 눌렀을 때(2026-12-23 사용자: 삼성 헬스처럼 하루씩 더하고 빼기).
+     * 생리일 입력 중에 날짜를 눌렀을 때(2026-12-24 사용자: "삼성헬스처럼 생리일 입력 버튼으로 … 그날부터 평균 기간이 입력되고 입력된 날을 다시 누르면 날짜가 빠지는 방식").
      * 기록한 날이면 그 하루만 빼고, 바로 앞 기록 옆이면(사이가 HOLE 일 안) 그날까지 잇고, 아니면 이 날 시작(평균 기간만큼 채움).
      * 아직 오지 않은 날에는 새로 시작하지 않는다(기록 옆을 하루씩 늘리는 것은 된다).
      */

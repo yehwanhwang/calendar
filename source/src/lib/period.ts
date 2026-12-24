@@ -36,7 +36,7 @@ export function periodRuns(dates: readonly string[] | undefined | null): PeriodR
   return out;
 }
 
-/** 하루이틀 빈 날은 같은 생리로 본다(두 번 눌러 가운데 하루를 빼도 예정일이 흔들리지 않게) */
+/** 하루이틀 빈 날은 같은 생리로 본다(가운데 하루를 빼도 예정일이 흔들리지 않게) */
 const HOLE = 2;
 
 /** 이어진 기간을 생리 한 번씩으로 묶은 것: 사이가 HOLE 일 안이면 하나. 평균·예정일·지난 기록은 이것으로 센다(그리기는 periodRuns) */
@@ -181,11 +181,9 @@ export function periodDay(dates: readonly string[] | undefined | null, date: str
   return { nth: seg?.kind === 'rec' && last ? diffDays(date, last) + 1 : 0, cycleDay: last ? diffDays(date, last) + 1 : 0, kind: seg?.kind ?? null };
 }
 
-/** 아래 칸 제목: '생리 2일째' / '배란 예정일' / '가임기' / '생리 예정' / '주기 9일째' */
+/** 아래 한 줄: '생리 2일째' / '배란 예정일' / '가임기' / '생리 예정'. 아무 날도 아니면 '' */
 export function periodDayText(p: PeriodDay): string {
-  const main = p.nth ? `생리 ${p.nth}일째` : p.kind === 'ovul' ? '배란 예정일' : p.kind === 'fertile' ? '가임기' : p.kind === 'pred' ? '생리 예정' : '';
-  const cycle = p.cycleDay && !p.nth && p.kind !== 'pred' ? `주기 ${p.cycleDay}일째` : '';
-  return [main, cycle].filter(Boolean).join(' · ');
+  return p.nth ? `생리 ${p.nth}일째` : p.kind === 'ovul' ? '배란 예정일' : p.kind === 'fertile' ? '가임기' : p.kind === 'pred' ? '생리 예정' : '';
 }
 
 export interface PeriodSummary {
@@ -195,12 +193,9 @@ export interface PeriodSummary {
   next: string;
   /** 예정일이 지난 날 수(아니면 0) */
   late: number;
-  ovulation: string | null;
-  /** 지금이거나 다가오는 가임기 */
-  fertile: PeriodRun | null;
 }
 
-/** 오늘 기준 한눈에: 다음 생리·배란·가임기와 평균. 기록이 없으면 null */
+/** 오늘 기준 한눈에: 다음 생리와 평균. 기록이 없으면 null */
 export function periodSummary(dates: readonly string[] | undefined | null, today: string): PeriodSummary | null {
   const runs = periodTerms(dates);
   const last = runs[runs.length - 1];
@@ -209,30 +204,7 @@ export function periodSummary(dates: readonly string[] | undefined | null, today
   const due = addDays(last.start, cycle);
   const over = diffDays(today, due);
   const late = due > last.end && over > 0 && over <= LATE_MAX ? over : 0;
-  const segs = periodSegs(dates, today);
-  const ovulation = segs.find((s) => s.kind === 'ovul' && s.start >= today)?.start ?? null;
-  // 배란일 앞뒤로 나뉜 가임기를 한 기간으로 합친다
-  let fertile: PeriodRun | null = null;
-  for (const s of segs) {
-    if (s.kind !== 'fertile' && s.kind !== 'ovul') continue;
-    if (fertile && addDays(fertile.end, 1) === s.start) fertile.end = s.end;
-    else if (fertile && fertile.end >= today) break;
-    else fertile = { start: s.start, end: s.end };
-  }
-  if (fertile && fertile.end < today) fertile = null;
-  return { length, cycle, next: late ? due : predictPeriods(dates, today, 1)[0].start, late, ovulation, fertile };
-}
-
-export interface PeriodRecord extends PeriodRun {
-  days: number;
-  /** 다음 기록 시작까지 며칠(마지막 기록은 null) */
-  cycle: number | null;
-}
-
-/** 지난 기록(최근 것부터) */
-export function periodHistory(dates: readonly string[] | undefined | null): PeriodRecord[] {
-  const runs = periodTerms(dates);
-  return runs.map((r, i) => ({ ...r, days: diffDays(r.end, r.start) + 1, cycle: runs[i + 1] ? diffDays(runs[i + 1].start, r.start) : null })).reverse();
+  return { length, cycle, next: late ? due : predictPeriods(dates, today, 1)[0].start, late };
 }
 
 const runAt = (dates: readonly string[], date: string) => periodRuns(dates).find((r) => r.start <= date && date <= r.end);
@@ -270,7 +242,7 @@ export function clearPeriod(dates: readonly string[], date: string): string[] {
 }
 
 /**
- * 날짜를 두 번 눌렀을 때(2026-12-23 사용자: 삼성 헬스처럼 하루씩 더하고 빼기).
+ * 생리일 입력 중에 날짜를 눌렀을 때(2026-12-24 사용자: "삼성헬스처럼 생리일 입력 버튼으로 … 그날부터 평균 기간이 입력되고 입력된 날을 다시 누르면 날짜가 빠지는 방식").
  * 기록한 날이면 그 하루만 빼고, 바로 앞 기록 옆이면(사이가 HOLE 일 안) 그날까지 잇고, 아니면 이 날 시작(평균 기간만큼 채움).
  * 아직 오지 않은 날에는 새로 시작하지 않는다(기록 옆을 하루씩 늘리는 것은 된다).
  */
