@@ -288,9 +288,9 @@ export function CalendarView({
     (calTab.kind === 'period' ? (
       <PeriodPanel days={periodDays} date={cursor.selected} editing={editing} onEdit={setPeriodEdit} />
     ) : (
-      <MarkPanel tab={calTab} date={cursor.selected} ym={first.slice(0, 7)} brush={brushOf(calTab)} onPick={(item) => {
+      <MarkPanel tab={calTab} date={cursor.selected} ym={first.slice(0, 7)} onPick={(item) => {
           lastTap.current = { key: '', at: 0 };
-          if (item) setBrush({ ...brush, [calTab.id]: item });
+          setBrush({ ...brush, [calTab.id]: item });
         }} />
     ));
 

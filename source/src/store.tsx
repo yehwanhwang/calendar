@@ -49,8 +49,8 @@ interface StoreValue {
   toggleHidden(categoryId: string): Promise<void>;
   /** 직접 만든 탭 달력 목록과 고치기. 화면을 먼저 바꾸고 뒤에서 저장한다 */
   calTabs: CalTab[];
-  /** item = 찍을 것 id(없으면 첫 번째 것에 넣고, 빼기는 무엇이 찍혀 있든) */
-  setCalDays(p: { id: string; item?: string | null; partner?: boolean; add?: string[]; remove?: string[] }): void;
+  /** item = 찍을 것 id(없으면 첫 번째 것에 넣고, 빼기는 무엇이 찍혀 있든). 각자 쓰는 달력은 내 것에만 */
+  setCalDays(p: { id: string; item?: string | null; add?: string[]; remove?: string[] }): void;
   saveCalTab(tab: TabDraft): void;
   orderCalTabs(ids: string[]): void;
   deleteCalTab(id: string): void;
@@ -261,11 +261,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [repo, showToast],
   );
   const setCalDays = useCallback(
-    (p: { id: string; item?: string | null; partner?: boolean; add?: string[]; remove?: string[] }) => {
-      const who = p.partner ? partner : me;
-      if (who) editMembers('setCalDays', p, editTabDays(members, who.userId, p, todayKST()));
+    (p: { id: string; item?: string | null; add?: string[]; remove?: string[] }) => {
+      if (me) editMembers('setCalDays', p, editTabDays(members, me.userId, p, todayKST()));
     },
-    [members, me, partner, editMembers],
+    [members, me, editMembers],
   );
   const saveCalTab = useCallback(
     (tab: TabDraft) => {
