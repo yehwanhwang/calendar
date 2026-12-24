@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyPeriodAct, clearPeriod, endPeriod, extendable, periodAct, periodBand, periodDay, periodDayText, periodLabel, periodRuns, periodSegs, periodStats, periodSummary, periodTerms, periodView, predictPeriods, startPeriod, togglePeriod } from './period';
+import { clearPeriod, endPeriod, extendable, periodBand, periodDay, periodDayText, periodLabel, periodRuns, periodSegs, periodStats, periodSummary, periodTerms, periodView, predictPeriods, startPeriod, togglePeriod } from './period';
 
 const span = (from: string, n: number) => Array.from({ length: n }, (_, i) => {
   const d = new Date(`${from}T00:00:00Z`);
@@ -114,7 +114,7 @@ describe('생리 기록(period)', () => {
     expect(periodSummary([], '2026-12-21')).toBeNull();
   });
 
-  it('두 번 누르기: 빈 날은 시작, 채워진 날은 하루 빼기, 바로 옆 날은 하루 잇기', () => {
+  it('생리일 입력: 빈 날은 시작, 채워진 날은 하루 빼기, 바로 옆 날은 하루 잇기', () => {
     const t = '2026-12-23';
     const five = span('2026-12-03', 5);
     expect(togglePeriod([], '2026-12-03', t)).toEqual(five);
@@ -144,19 +144,5 @@ describe('생리 기록(period)', () => {
     expect(periodTerms(hole)).toHaveLength(2);
     expect(periodView([hole], '2026-12-21').rec.has('2026-12-05')).toBe(false);
     expect(clearPeriod(hole, '2026-12-03')).toEqual(span('2026-11-05', 5));
-  });
-
-  it('단추 하나: 고른 날에 따라 시작 · 여기까지 · 빼기 · 지우기', () => {
-    const t = '2026-12-23';
-    const five = span('2026-12-03', 5);
-    const act = (dates: string[], d: string) => [periodAct(dates, d, t), applyPeriodAct(dates, d, t)];
-    expect(act([], t)).toEqual(['start', span(t, 5)]);
-    expect(act(five, '2026-12-05')).toEqual(['until', span('2026-12-03', 3)]);
-    expect(act(five, '2026-12-08')).toEqual(['until', span('2026-12-03', 6)]);
-    expect(act(five, '2026-12-07')).toEqual(['remove', span('2026-12-03', 4)]);
-    expect(act(five, '2026-12-03')).toEqual(['clear', []]);
-    expect(act(five.filter((d) => d !== '2026-12-05'), '2026-12-05')).toEqual(['fill', five]);
-    expect(act(five, '2026-12-02')).toEqual(['start', span('2026-12-02', 6)]);
-    expect(act(five, '2026-12-28')).toEqual([null, five]);
   });
 });

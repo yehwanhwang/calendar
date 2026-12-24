@@ -84,13 +84,12 @@ import kotlin.math.abs
 // 탭 달력(직접 만드는 달력)의 탭 줄·달력 목록·아래 칸·만들기 화면, 그리고 날짜 스티커 창.
 // 달력 칸과 막대는 CalendarScreen 의 MonthGrid 가 일정과 같은 방식으로 그린다. 웹 components/TabCalendar.tsx 와 같은 문구.
 
-/** 날짜 아래 표시(생리 달력은 원, 체크 달력은 체크)의 색: 생리 달력은 삼성 헬스처럼 분홍(생리)·옅은 분홍(예정)·파랑(가임기)·진한 파랑(배란일)·옅은 회색(빈 날), 체크 달력은 달력 색(상대 것은 회색) */
+/** 날짜 아래 표시(생리 달력은 원, 체크 달력은 체크)의 색: 생리 달력은 삼성 헬스처럼 분홍(생리)·옅은 분홍(예정)·파랑(가임기)·진한 파랑(배란일), 체크 달력은 달력 색(상대 것은 회색) */
 fun dotColor(kind: String, color: String, dark: Boolean): Color = when (kind) {
     "rec" -> Color(if (dark) 0xFFF26B96 else 0xFFF0628F)
     "pred" -> Color(if (dark) 0xFF7C3A50 else 0xFFF8BFD0)
     "fertile" -> Color(if (dark) 0xFF7F96EE else 0xFF7D95EC)
     "ovul" -> Color(if (dark) 0xFFAAB8FF else 0xFF4A5FD8)
-    "none" -> Color(if (dark) 0xFF3A3A3C else 0xFFDEDEDE)
     "theirs" -> Color(if (dark) 0xFF636366 else 0xFFC7C7CC)
     else -> categoryColor(color, dark)
 }
@@ -230,7 +229,7 @@ private fun eventCount(s: Snapshot, catId: String, month: YearMonth): Int =
  * 어느 탭에서나 달력 칸 크기가 같다(2026-12-24 사용자 "사이즈 일정 달력 사이즈로 맞춰서 ui 조정해줘").
  */
 @Composable
-private fun TabPanel(date: String, sub: String, modifier: Modifier, buttons: @Composable RowScope.() -> Unit) {
+private fun TabPanel(title: String, sub: String, modifier: Modifier, buttons: @Composable RowScope.() -> Unit) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
     Row(
@@ -238,7 +237,7 @@ private fun TabPanel(date: String, sub: String, modifier: Modifier, buttons: @Co
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(Dates.formatDay(date), style = T.sans(15.sp, FontWeight.Bold).copy(lineHeight = 19.sp), maxLines = 1, softWrap = false)
+            Text(title, style = T.sans(15.sp, FontWeight.Bold).copy(lineHeight = 19.sp), maxLines = 1, softWrap = false)
             if (sub.isNotEmpty()) Text(sub, style = T.sans(12.5.sp).copy(lineHeight = 16.sp), color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         buttons()
@@ -276,7 +275,7 @@ fun MarkPanel(tab: CalTab, date: String, month: YearMonth, today: String, s: Sna
         if (on) Repo.setCalDays(tab.id, remove = listOf(date), partner = partner)
         else Repo.setCalDays(tab.id, item = item, add = listOf(date), partner = partner)
     }
-    TabPanel(date, CalTabs.summary(tab, members, s.userId, month.toString(), today), modifier) {
+    TabPanel(Dates.formatDay(date), CalTabs.summary(tab, members, s.userId, month.toString(), today), modifier) {
         Row(
             Modifier.weight(1.6f).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
@@ -292,18 +291,21 @@ fun MarkPanel(tab: CalTab, date: String, month: YearMonth, today: String, s: Sna
     }
 }
 
-/** 생리 달력의 아래 한 줄: 고른 날이 무슨 날인지(아무 날도 아니면 다음 생리 D-day), 단추는 그날 할 것 하나 */
+/**
+ * 생리 달력의 아래 한 줄: 고른 날이 무슨 날인지(아무 날도 아니면 다음 생리 D-day)와 '생리일 입력' 단추.
+ * 삼성 헬스처럼 단추를 누른 동안에만 날짜를 눌러 넣고 뺀다(넣고 빼기는 CalendarScreen, 누를 때마다 바로 저장).
+ */
 @Composable
-fun PeriodPanel(days: List<String>, date: String, today: String, modifier: Modifier, onChange: (List<String>) -> Unit) {
+fun PeriodPanel(days: List<String>, date: String, today: String, editing: Boolean, modifier: Modifier, onEdit: (Boolean) -> Unit) {
     val sum = remember(days, today) { Period.summary(days, today) }
     val next = when {
-        sum == null -> "시작한 날을 골라 주세요"
+        sum == null -> "아직 기록이 없어요"
         sum.late > 0 -> "예정일 ${sum.late}일 지남"
         else -> "다음 생리 ${CalTabs.md(sum.next)} · ${CalTabs.gap(sum.next, today)}"
     }
-    val act = Period.act(days, date, today)
-    TabPanel(date, remember(days, date, today) { Period.day(days, date, today).text }.ifEmpty { next }, modifier) {
-        if (act != null) PanelChip(act.label, on = act == Period.Act.Start) { onChange(Period.apply(days, date, today)) }
+    val sub = if (editing) "날짜를 누르면 채우고, 다시 누르면 빼요" else remember(days, date, today) { Period.day(days, date, today).text }.ifEmpty { next }
+    TabPanel(if (editing) "생리일 입력" else Dates.formatDay(date), sub, modifier) {
+        PanelChip(if (editing) "완료" else "생리일 입력", on = true) { onEdit(!editing) }
     }
 }
 
@@ -473,7 +475,7 @@ fun CalTabEditScreen(screen: Screen.CalTabEdit) {
             if (kind == "period") {
                 Text(if (alone) "시작한 날을 넣으면 다음 예정일과 배란일·가임기를 원으로 보여 줘요." else "시작한 날을 넣으면 다음 예정일과 배란일·가임기를 원으로 보여 줘요. 두 사람이 한 기록을 같이 봐요.", style = T.small, color = p.muted)
             } else {
-                if (!hadItems) Text("날짜를 두 번 누르면 날짜 아래에 원 하나가 찍혀요. 출근·운동·약처럼 했는지만 적을 때 좋아요.", style = T.small, color = p.muted)
+                if (!hadItems) Text("날짜를 두 번 누르면 체크돼요. 출근·운동·약처럼 했는지만 적을 때 좋아요.", style = T.small, color = p.muted)
                 if (hadItems) SectionLabel("찍을 것", Modifier.padding(top = 6.dp))
                 if (hadItems) Column {
                     items.forEachIndexed { i, item ->

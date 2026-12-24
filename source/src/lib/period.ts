@@ -36,7 +36,7 @@ export function periodRuns(dates: readonly string[] | undefined | null): PeriodR
   return out;
 }
 
-/** 하루이틀 빈 날은 같은 생리로 본다(두 번 눌러 가운데 하루를 빼도 예정일이 흔들리지 않게) */
+/** 하루이틀 빈 날은 같은 생리로 본다(가운데 하루를 빼도 예정일이 흔들리지 않게) */
 const HOLE = 2;
 
 /** 이어진 기간을 생리 한 번씩으로 묶은 것: 사이가 HOLE 일 안이면 하나. 평균·예정일·지난 기록은 이것으로 센다(그리기는 periodRuns) */
@@ -242,7 +242,7 @@ export function clearPeriod(dates: readonly string[], date: string): string[] {
 }
 
 /**
- * 같은 날을 두 번 눌렀을 때(2026-12-23 사용자: 삼성 헬스처럼 하루씩 더하고 빼기).
+ * 생리일 입력 중에 날짜를 눌렀을 때(2026-12-24 사용자: "삼성헬스처럼 생리일 입력 버튼으로 … 그날부터 평균 기간이 입력되고 입력된 날을 다시 누르면 날짜가 빠지는 방식").
  * 기록한 날이면 그 하루만 빼고, 바로 앞 기록 옆이면(사이가 HOLE 일 안) 그날까지 잇고, 아니면 이 날 시작(평균 기간만큼 채움).
  * 아직 오지 않은 날에는 새로 시작하지 않는다(기록 옆을 하루씩 늘리는 것은 된다).
  */
@@ -256,27 +256,4 @@ export function togglePeriod(dates: readonly string[], date: string, today: stri
   }
   if (date > today && !set.has(addDays(date, 1))) return [...dates];
   return startPeriod(dates, date);
-}
-
-/**
- * 아래 한 줄의 단추 하나(2026-12-24 사용자 "생리 달력 입력방식도 불편하다"). 고른 날에 따라 할 일이 하나로 정해진다.
- * start 생리 시작(평균 기간만큼 채움) · until 여기까지(뒤를 빼거나 이 날까지 이음) · clear 기록 지우기(첫날이면 통째로) ·
- * remove 이 날 빼기(마지막 날) · fill 이 날 넣기(가운데 빠진 날) · null 넣을 것이 없는 날(아직 안 온 날)
- */
-export type PeriodAct = 'start' | 'until' | 'clear' | 'remove' | 'fill';
-export const PERIOD_ACT_LABEL: Record<PeriodAct, string> = { start: '생리 시작', until: '여기까지', clear: '기록 지우기', remove: '이 날 빼기', fill: '이 날 넣기' };
-
-export function periodAct(dates: readonly string[], date: string, today: string): PeriodAct | null {
-  const term = periodTerms(dates).find((r) => r.start <= date && date <= r.end);
-  if (term) return !dates.includes(date) ? 'fill' : date === term.start ? 'clear' : date === term.end ? 'remove' : 'until';
-  const next = togglePeriod(dates, date, today);
-  if (next.length === dates.length) return null;
-  return next.includes(addDays(date, -1)) ? 'until' : 'start';
-}
-
-export function applyPeriodAct(dates: readonly string[], date: string, today: string): string[] {
-  const act = periodAct(dates, date, today);
-  if (act === 'clear') return clearPeriod(dates, date);
-  const term = act === 'until' && periodTerms(dates).find((r) => r.start <= date && date <= r.end);
-  return term ? dates.filter((d) => d <= date || d > term.end) : togglePeriod(dates, date, today);
 }

@@ -108,7 +108,7 @@ class PeriodTest {
         assertNull(Period.summary(emptyList(), "2026-12-21"))
     }
 
-    @Test fun toggleByDoubleTap() {
+    @Test fun tapWhileEditing() {
         val t = "2026-12-23"
         fun span(from: String, n: Int) = (0 until n).map { com.vizney.calendar.domain.Dates.addDays(from, it.toLong()) }
         val five = span("2026-12-03", 5)
@@ -129,20 +129,6 @@ class PeriodTest {
         assertEquals(2, Period.terms(hole).size)
         assertEquals(span("2026-11-05", 5), Period.clear(hole, "2026-12-03"))
         assertEquals(dates, Period.toggle(hole, "2026-12-05", t))
-    }
-
-    @Test fun oneButton() {
-        val t = "2026-12-23"
-        val five = span("2026-12-03", 5)
-        fun act(dates: List<String>, d: String) = Period.act(dates, d, t) to Period.apply(dates, d, t)
-        assertEquals(Period.Act.Start to span(t, 5), act(emptyList(), t))
-        assertEquals(Period.Act.Until to span("2026-12-03", 3), act(five, "2026-12-05"))
-        assertEquals(Period.Act.Until to span("2026-12-03", 6), act(five, "2026-12-08"))
-        assertEquals(Period.Act.Remove to span("2026-12-03", 4), act(five, "2026-12-07"))
-        assertEquals(Period.Act.Clear to emptyList<String>(), act(five, "2026-12-03"))
-        assertEquals(Period.Act.Fill to five, act(five - "2026-12-05", "2026-12-05"))
-        assertEquals(Period.Act.Start to span("2026-12-02", 6), act(five, "2026-12-02"))
-        assertEquals(null to five, act(five, "2026-12-28"))
     }
 
     @Test fun marksReadsPeriod() {

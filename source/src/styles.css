@@ -5240,7 +5240,6 @@ button.news-card:disabled {
   --p-pred: #f8bfd0;
   --p-fertile: #7d95ec;
   --p-ovul: #4a5fd8;
-  --p-none: #dedede;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -5248,7 +5247,6 @@ button.news-card:disabled {
     --p-pred: #7c3a50;
     --p-fertile: #7f96ee;
     --p-ovul: #aab8ff;
-    --p-none: #3a3a3c;
   }
 }
 .tab-dots {
@@ -5282,9 +5280,6 @@ button.news-card:disabled {
 }
 .pdot.ovul {
   background: var(--p-ovul);
-}
-.pdot.none {
-  background: var(--p-none);
 }
 .screen.calendar.wide .tab-dots {
   top: max(38px, calc(50% - 8px));

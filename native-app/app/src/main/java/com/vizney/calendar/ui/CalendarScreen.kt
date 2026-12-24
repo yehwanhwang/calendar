@@ -137,8 +137,11 @@ private val DOT = 13.dp
 private val CHECK = 21.dp
 /** 칸이 낮아 한가운데가 숫자와 겹칠 때 표시를 내려 두는 자리(숫자 원 바로 아래) */
 private val DOT_MIN_TOP = 32.dp
-/** 한 번 눌러 둔 날(같은 날을 한 번 더 누르면 찍는다) */
-private class Tapped(var date: String = "")
+/** 체크 달력: 같은 날을 이 시간 안에 두 번 누르면 체크. 0.35초는 너무 짧아 안 먹었고, 제한이 없으면 1분 뒤에 눌러도 찍힌다(2026-12-24 사용자) */
+private const val DOUBLE_TAP_MS = 1_000L
+
+/** 마지막으로 누른 날짜와 때 */
+private class LastTap(var date: String = "", var at: Long = 0L)
 
 private fun weeksOf(m: YearMonth): Int {
     val lead = m.atDay(1).dayOfWeek.value % 7
@@ -191,7 +194,10 @@ fun CalendarScreen() {
     // 일정 달력 칸에는 스티커만 보인다. 탭 달력에 넣은 것은 탭에서 보고, 여기서는 고른 날 한 줄에 말로만 알린다
     val marks = remember(s, periodDays, today) { MarkInput(s, Period.view(listOf(periodDays), today)) }
     // 달력을 바꾸면 처음부터
-    val tapped = remember(calTab?.id) { Tapped() }
+    val lastTap = remember(calTab?.id) { LastTap() }
+    // 생리일 입력 중(뒤로 버튼으로도 끝난다)
+    var periodEdit by remember(calTab?.id) { mutableStateOf(false) }
+    val editing = periodEdit && calTab?.kind == "period"
     var stickerDate by remember { mutableStateOf<String?>(null) }
     var showCalList by remember { mutableStateOf(false) }
     // 찍을 것이 여럿인 달력에서 지금 고른 것(달력마다 기억, 없으면 첫 번째)
@@ -205,12 +211,12 @@ fun CalendarScreen() {
     LaunchedEffect(Nav.copyFrom, copying) { if (Nav.copyFrom != null && copying == null) Nav.endCopy() } // 그새 지워진 일정
 
     /** 바뀐 생리 기록을 넣을 날·뺄 날로 나눠 보낸다 */
-    fun editPeriod(next: List<String>) {
-        tapped.date = ""
+    fun tapPeriod(date: String) {
+        val next = Period.toggle(periodDays, date, today)
         val add = next - periodDays.toSet()
         val remove = periodDays - next.toSet()
         if (add.isNotEmpty() || remove.isNotEmpty()) Repo.setCalDays(CalTabs.PERIOD, add = add, remove = remove)
-        else Repo.emitError("아직 오지 않은 날이에요. 시작한 날을 골라 주세요.")
+        else Repo.emitError("아직 오지 않은 날이에요. 시작한 날을 눌러 주세요.")
     }
 
     fun openDay(date: String, hasItems: Boolean) {
@@ -222,14 +228,15 @@ fun CalendarScreen() {
         }
         if (calTab != null) {
             Nav.selected = date
-            // 체크 달력·생리 달력: 한 번 누르면 고르기만 하고, 같은 날을 두 번 누르면 찍는다(2026-12-23 사용자 "찍는 액션은 더블 탭으로". 다른 날로 옮기려다 찍히지 않게).
+            // 체크 달력: 한 번 누르면 고르기만 하고, 같은 날을 두 번 누르면 찍는다(2026-12-23 사용자 "찍는 액션은 더블 탭으로". 다른 날로 옮기려다 찍히지 않게).
             // 내 것(함께 쓰는 달력이면 둘의 것)이 찍혀 있으면 지우고 없으면 찍는다. 찍을 것을 여러 개 둔 예전 달력은 고른 것으로 바꾼다. 상대 것은 아래 칩에서 넣고 뺀다
-            // 생리 달력: 빈 날은 시작(평균 기간만큼), 채워진 날은 하루 빼기, 바로 옆 날은 하루 잇기. 아래 단추로도 된다
-            // 빠르기는 따지지 않는다(2026-12-24 사용자 "날짜 두번 누르는 기능도 동작 안해". 전에는 0.35초 안에 눌러야 했다)
-            val twice = tapped.date == date
-            tapped.date = if (twice) "" else date
-            if (twice && calTab.kind == "period") editPeriod(Period.toggle(periodDays, date, today))
-            else if (twice) {
+            // 생리 달력: '생리일 입력'을 누른 동안에만 날짜를 누를 때마다 넣고 뺀다. 평소에는 고르기만
+            val now = android.os.SystemClock.uptimeMillis()
+            val twice = calTab.kind != "period" && lastTap.date == date && now - lastTap.at <= DOUBLE_TAP_MS
+            lastTap.date = if (twice) "" else date
+            lastTap.at = now
+            if (editing) tapPeriod(date)
+            if (twice) {
                 val cur = CalTabs.record(calTab, s.members.values, s.userId)[date]
                 val want = brushOf(calTab)
                 if (cur != null && cur.item?.id == want) Repo.setCalDays(calTab.id, remove = listOf(date))
@@ -258,6 +265,7 @@ fun CalendarScreen() {
     }
 
     BackHandler(enabled = curTab != null && Nav.stack.isEmpty() && copying == null) { Nav.calTab = "" }
+    BackHandler(enabled = editing && Nav.stack.isEmpty()) { periodEdit = false }
     BackHandler(enabled = calTab == null && Nav.sheetOpen && Nav.stack.isEmpty() && copying == null) { Nav.sheetOpen = false }
     // 펼친 시트에서 할 일을 쓰는 동안(키보드가 떠 있을 때)은 달력을 잠깐 빼고 시트가 키보드 위를 다 쓴다.
     // 화면을 키보드 위까지 줄이는 것은 AppRoot 의 Home(imePadding).
@@ -316,9 +324,9 @@ fun CalendarScreen() {
                     MonthGrid(monthOf(page), calEvents, dots, calTab?.kind == "period", curTab != null, todoLists, preps, s, today, marks, ::openDay, ::longDay)
                 }
                 if (copying != null) CopyBar(copying) else
-                if (calTab?.kind == "period") PeriodPanel(periodDays, Nav.selected, today, Modifier.fillMaxWidth().height(SHEET_PEEK)) { editPeriod(it) } else
+                if (calTab?.kind == "period") PeriodPanel(periodDays, Nav.selected, today, editing, Modifier.fillMaxWidth().height(SHEET_PEEK)) { periodEdit = it } else
                 if (calTab != null) MarkPanel(calTab, Nav.selected, month, today, s, alone, brushOf(calTab), Modifier.fillMaxWidth().height(SHEET_PEEK)) { item ->
-                    tapped.date = ""
+                    lastTap.date = ""
                     if (item != null) brush[calTab.id] = item
                 } else
                 DaySheet(
@@ -352,7 +360,7 @@ private fun MonthGrid(
     calEvents: List<CalEvent>,
     /** 체크 달력·생리 달력을 보고 있으면 날짜마다 그 아래에 그릴 원(일정 막대는 그리지 않는다). 일정 달력·기본 달력이면 null */
     dots: Map<String, List<CalTabs.Dot>>?,
-    /** 생리 달력: 아무것도 없는 날에도 옅은 원을 둔다(삼성 헬스처럼) */
+    /** 생리 달력(원으로 그린다). 아니면 체크 */
     periodTab: Boolean,
     /** 탭 달력을 보고 있으면 할 일 숫자·스티커를 그리지 않는다 */
     plain: Boolean,
@@ -450,11 +458,10 @@ private fun MonthGrid(
                                     )
                                 }
                                 // 체크 달력은 체크, 생리 달력은 원. 날짜 아래, 칸 한가운데(2026-12-23 사용자 "원이 날짜 아래쪽으로" → "원이 칸의 중간에 찍히는 게 낫지 않을까?")
-                                if (dots != null && (dayDots.isNotEmpty() || periodTab)) Row(
+                                if (dayDots.isNotEmpty()) Row(
                                     Modifier.align(Alignment.TopCenter).padding(top = if (periodTab) maxOf(DOT_MIN_TOP, (rowH - DOT) / 2) else maxOf(DOT_MIN_TOP - 3.dp, (rowH - CHECK) / 2)).alpha(if (inMonth) 1f else 0.4f),
                                     horizontalArrangement = Arrangement.spacedBy(if (periodTab) 3.dp else 0.dp),
                                 ) {
-                                    if (dayDots.isEmpty()) Box(Modifier.size(DOT).clip(CircleShape).background(dotColor("none", "", p.dark)))
                                     for (d in dayDots) {
                                         val c = dotColor(d.kind, d.color, p.dark)
                                         if (periodTab) Box(Modifier.size(DOT).clip(CircleShape).background(c))

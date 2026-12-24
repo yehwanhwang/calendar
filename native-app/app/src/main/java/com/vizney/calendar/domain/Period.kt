@@ -36,7 +36,7 @@ object Period {
         return out
     }
 
-    /** 하루이틀 빈 날은 같은 생리로 본다(두 번 눌러 가운데 하루를 빼도 예정일이 흔들리지 않게) */
+    /** 하루이틀 빈 날은 같은 생리로 본다(가운데 하루를 빼도 예정일이 흔들리지 않게) */
     private const val HOLE = 2L
 
     /** 이어진 기간을 생리 한 번씩으로 묶은 것: 사이가 HOLE 일 안이면 하나. 평균·예정일·지난 기록은 이것으로 센다(그리기는 runs) */
@@ -218,7 +218,7 @@ object Period {
     }
 
     /**
-     * 같은 날을 두 번 눌렀을 때(2026-12-23 사용자: 삼성 헬스처럼 하루씩 더하고 빼기).
+     * 생리일 입력 중에 날짜를 눌렀을 때(2026-12-24 사용자: "삼성헬스처럼 생리일 입력 버튼으로 … 그날부터 평균 기간이 입력되고 입력된 날을 다시 누르면 날짜가 빠지는 방식").
      * 기록한 날이면 그 하루만 빼고, 바로 앞 기록 옆이면(사이가 HOLE 일 안) 그날까지 잇고, 아니면 이 날 시작(평균 기간만큼 채움).
      * 아직 오지 않은 날에는 새로 시작하지 않는다(기록 옆을 하루씩 늘리는 것은 된다).
      */
@@ -233,32 +233,5 @@ object Period {
         }
         if (date > today && Dates.addDays(date, 1) !in dates) return dates.toList()
         return start(dates, date)
-    }
-
-    /**
-     * 아래 한 줄의 단추 하나(2026-12-24 사용자 "생리 달력 입력방식도 불편하다"). 고른 날에 따라 할 일이 하나로 정해진다.
-     * Start 평균 기간만큼 채움 · Until 뒤를 빼거나 이 날까지 이음 · Clear 첫날이면 통째로 · Remove 마지막 날 하루 · Fill 가운데 빠진 날
-     */
-    enum class Act(val label: String) { Start("생리 시작"), Until("여기까지"), Clear("기록 지우기"), Remove("이 날 빼기"), Fill("이 날 넣기") }
-
-    /** 고른 날에 할 것. 넣을 것이 없는 날(아직 안 온 날)이면 null */
-    fun act(dates: Collection<String>, date: String, today: String): Act? {
-        val term = terms(dates).firstOrNull { date in it.start..it.end }
-        if (term != null) return when {
-            date !in dates -> Act.Fill
-            date == term.start -> Act.Clear
-            date == term.end -> Act.Remove
-            else -> Act.Until
-        }
-        val next = toggle(dates, date, today)
-        if (next.size == dates.size) return null
-        return if (Dates.addDays(date, -1) in next) Act.Until else Act.Start
-    }
-
-    fun apply(dates: Collection<String>, date: String, today: String): List<String> {
-        val act = act(dates, date, today)
-        if (act == Act.Clear) return clear(dates, date)
-        val term = terms(dates).firstOrNull { date in it.start..it.end }
-        return if (act == Act.Until && term != null) dates.filter { it <= date || it > term.end } else toggle(dates, date, today)
     }
 }

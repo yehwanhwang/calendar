@@ -5,7 +5,7 @@ import { ITEM_MAX, ITEM_NAME_MAX, PERIOD_TAB, TAB_MAX, TAB_NAME_MAX, allTabDays,
 import { addDays, daysInMonth, diffDays, formatDay, newId, parts, todayKST } from '../lib/dates';
 import { expandAll } from '../lib/recurrence';
 import { STICKER_MAX, dayStickers, stickersOf } from '../lib/marks';
-import { PERIOD_ACT_LABEL, applyPeriodAct, periodAct, periodDay, periodDayText, periodSummary } from '../lib/period';
+import { periodDay, periodDayText, periodSummary } from '../lib/period';
 import type { CalTab } from '../lib/types';
 import { useStore } from '../store';
 import { Dot, Icon, Segmented, Sheet, Switch, TintButton } from './ui';
@@ -119,11 +119,11 @@ const md = (d: string) => `${parts(d).m}월 ${parts(d).d}일`;
  * 체크 달력·생리 달력의 아래 한 줄: 날짜와 한 마디, 오른쪽에 단추. 일정 달력의 접힌 그날 시트와 높이가 같아
  * 어느 탭에서나 달력 칸 크기가 같다(2026-12-24 사용자 "사이즈 일정 달력 사이즈로 맞춰서 ui 조정해줘"). 넓은 화면에서는 오른쪽 패널에 놓인다.
  */
-function TabPanel({ date, sub, label, children }: { date: string; sub: string; label: string; children: ReactNode }) {
+function TabPanel({ title, date, sub, label, children }: { title?: string; date: string; sub: string; label: string; children: ReactNode }) {
   return (
     <section className="tab-panel" aria-label={`${formatDay(date)} ${label}`}>
       <div className="tp-text">
-        <h2>{formatDay(date)}</h2>
+        <h2>{title ?? formatDay(date)}</h2>
         <span className="tp-sub">{sub}</span>
       </div>
       <div className="tp-acts">{children}</div>
@@ -165,19 +165,19 @@ export function MarkPanel({ tab, date, ym, brush, onPick }: { tab: CalTab; date:
   );
 }
 
-/** 생리 달력의 아래 한 줄: 고른 날이 무슨 날인지(아무 날도 아니면 다음 생리 D-day), 단추는 그날 할 것 하나 */
-export function PeriodPanel({ days, date, onChange }: { days: string[]; date: string; onChange: (next: string[]) => void }) {
+/**
+ * 생리 달력의 아래 한 줄: 고른 날이 무슨 날인지(아무 날도 아니면 다음 생리 D-day)와 '생리일 입력' 단추.
+ * 삼성 헬스처럼 단추를 누른 동안에만 날짜를 눌러 넣고 뺀다(넣고 빼기는 CalendarView, 누를 때마다 바로 저장).
+ */
+export function PeriodPanel({ days, date, editing, onEdit }: { days: string[]; date: string; editing: boolean; onEdit: (on: boolean) => void }) {
   const today = todayKST();
   const sum = periodSummary(days, today);
-  const act = periodAct(days, date, today);
-  const next = !sum ? '시작한 날을 골라 주세요' : sum.late ? `예정일 ${sum.late}일 지남` : `다음 생리 ${md(sum.next)} · ${dayGap(sum.next, today)}`;
+  const next = !sum ? '아직 기록이 없어요' : sum.late ? `예정일 ${sum.late}일 지남` : `다음 생리 ${md(sum.next)} · ${dayGap(sum.next, today)}`;
   return (
-    <TabPanel date={date} sub={periodDayText(periodDay(days, date, today)) || next} label="생리 기록">
-      {act && (
-        <button type="button" className={`tp-chip ${act === 'start' ? 'on' : ''}`} onClick={() => onChange(applyPeriodAct(days, date, today))}>
-          {PERIOD_ACT_LABEL[act]}
-        </button>
-      )}
+    <TabPanel title={editing ? '생리일 입력' : undefined} date={date} sub={editing ? '날짜를 누르면 채우고, 다시 누르면 빼요' : periodDayText(periodDay(days, date, today)) || next} label="생리 기록">
+      <button type="button" className="tp-chip on" onClick={() => onEdit(!editing)}>
+        {editing ? '완료' : '생리일 입력'}
+      </button>
     </TabPanel>
   );
 }
@@ -190,7 +190,7 @@ interface DraftItem {
 
 /**
  * 새 달력의 틀(템플릿) 셋(2026-12-23 사용자: "템플릿에 기본 달력이랑 생리 주기, 원 하나 찍는 달력으로").
- * 기본 달력 = 일정 달력과 똑같이 쓰는 달력, 체크 달력 = 날짜를 두 번 눌러 원 하나, 생리 주기 = 하나뿐이라 이미 있으면 빠진다.
+ * 기본 달력 = 일정 달력과 똑같이 쓰는 달력, 체크 달력 = 날짜를 두 번 눌러 체크 하나, 생리 주기 = 하나뿐이라 이미 있으면 빠진다.
  */
 const TEMPLATES = [
   { key: 'events', name: '기본 달력', note: '일정 달력과 똑같이 써요. 제목·시간·반복·메모까지', color: 'blue' },
@@ -329,7 +329,7 @@ function CalTabForm({ tab, onClose, onSaved }: { tab: CalTab | null; onClose: ()
                 <p className="group-foot">하루에 하나씩, 색이 다른 원으로 찍혀요.</p>
               </>
             ) : (
-              <p className="group-foot">날짜를 두 번 누르면 날짜 아래에 원 하나가 찍혀요. 제목이나 시간까지 적으려면 기본 달력을 만들어 주세요.</p>
+              <p className="group-foot">날짜를 두 번 누르면 체크돼요. 제목이나 시간까지 적으려면 기본 달력을 만들어 주세요.</p>
             )}
             {!alone && (
               <>
