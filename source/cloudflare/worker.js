@@ -9,6 +9,8 @@ import { fcmAccessTokenAsync } from '../server/fcm.js';
 import { b64url } from '../server/util.js';
 import { withSharedKey } from '../server/ai.js';
 import { FILE_PATH, PHOTO_PATH, receivePhoto, sendFile } from '../server/photo-upload.js';
+import { VIDEO_PATH, receiveVideo, sendVideo, videoRoute } from '../server/video-upload.js';
+import { VIDEO_STORE_MAX } from '../src/lib/videoFile.ts';
 import { sqlStore } from './sql-store.js';
 
 const random = (n) => crypto.getRandomValues(new Uint8Array(n));
@@ -96,6 +98,39 @@ function r2Photos(bucket, coupleId) {
   };
 }
 
+/** 동영상(video-upload.js 의 저장소 모양): 조각은 R2 멀티파트로 받는다. 끝내지 않은 올리기는 R2 가 7일 뒤 스스로 지운다 */
+function r2Videos(bucket, coupleId) {
+  const key = (id) => `c/${coupleId}/${id}`;
+  return {
+    async start() {
+      const id = b64url(random(18));
+      const m = await bucket.createMultipartUpload(key(id), { httpMetadata: { contentType: 'application/octet-stream' } });
+      return { id, upload: m.uploadId };
+    },
+    async part(id, upload, n, bytes) {
+      return (await bucket.resumeMultipartUpload(key(id), upload).uploadPart(n, bytes)).etag;
+    },
+    async finish(id, upload, etags) {
+      return (await bucket.resumeMultipartUpload(key(id), upload).complete(etags.map((etag, i) => ({ partNumber: i + 1, etag })))).size;
+    },
+    async abort(id, upload) {
+      await bucket.resumeMultipartUpload(key(id), upload).abort();
+    },
+    async size(id) {
+      return (await bucket.head(key(id)))?.size ?? null;
+    },
+    async head(id) {
+      return new Uint8Array(await (await bucket.get(key(id), { range: { offset: 0, length: 16 } })).arrayBuffer());
+    },
+    async read(id, offset, length) {
+      return (await bucket.get(key(id), { range: { offset, length } }))?.body ?? null;
+    },
+    async remove(ids) {
+      await bucket.delete(ids.map(key));
+    },
+  };
+}
+
 const coupleStub = (env, id) => env.COUPLE.get(env.COUPLE.idFromName(id));
 const directoryStub = (env) => env.DIRECTORY.get(env.DIRECTORY.idFromName('main'));
 
@@ -123,6 +158,22 @@ export class Directory extends DurableObject {
   sweep() {
     return this.dir.sweep();
   }
+  /** 동영상을 더 받아도 되는지. 버킷 전체를 한 시간에 한 번 세고 그 사이에 받은 것은 더해 둔다(무료 10GB 를 넘지 않게) */
+  async reserveVideo(size) {
+    if (!this.stored || this.stored.until < Date.now()) {
+      let bytes = 0;
+      let cursor;
+      do {
+        const list = await this.env.PHOTOS.list({ cursor });
+        for (const o of list.objects) bytes += o.size;
+        cursor = list.truncated ? list.cursor : undefined;
+      } while (cursor);
+      this.stored = { bytes, until: Date.now() + 3600_000 };
+    }
+    if (this.stored.bytes + size > VIDEO_STORE_MAX) return false;
+    this.stored.bytes += size;
+    return true;
+  }
   async importLegacy(legacy) {
     try {
       return { ok: true, data: await this.dir.importLegacy(legacy) };
@@ -144,6 +195,9 @@ export class Directory extends DurableObject {
   }
   legacyCoupleId() {
     return this.dir.legacyCoupleId();
+  }
+  hasCouple(id) {
+    return this.dir.hasCouple(id);
   }
   listCouples() {
     return this.dir.listCouples();
@@ -280,8 +334,49 @@ export default {
         return reply({ ok: false, error: 'server_error' }, 500);
       }
     }
+    const video = url.pathname.startsWith(VIDEO_PATH) ? videoRoute(url.pathname) : null;
+    if (video && request.method === 'GET' && video.step === 'get') {
+      try {
+        const out = await sendVideo({
+          authorization: request.headers.get('Authorization'),
+          id: video.id,
+          query: url.searchParams,
+          range: request.headers.get('Range'),
+          resolve: (t) => directoryStub(env).resolve(t),
+          info: (coupleId, who, id) => coupleStub(env, coupleId).handle(coupleId, { fn: 'videoInfo', p: { id } }, who),
+          // 로그인 없이 오는 주소라, 있는 커플인지 먼저 본다(아무 id 로 빈 저장소가 생기지 않게)
+          ticket: async (coupleId, id, t) =>
+            (await directoryStub(env).hasCouple(coupleId)) ? coupleStub(env, coupleId).internal(coupleId, 'checkVideoTicket', { id, t }) : { ok: false, error: 'not_authenticated' },
+          store: (coupleId) => r2Videos(env.PHOTOS, coupleId),
+        });
+        if (!out.ok) return reply(out, out.error === 'not_found' ? 404 : 403);
+        return new Response(out.body, { status: out.status, headers: { ...CORS, ...out.headers } });
+      } catch (e) {
+        log(`동영상 받기 오류 ${e && e.stack}`);
+        return reply({ ok: false, error: 'server_error' }, 500);
+      }
+    }
     if (request.method !== 'POST') return reply({ ok: false, error: 'bad_request' }, 405);
     if (Number(request.headers.get('Content-Length') || 0) > 40 * 1024 * 1024) return reply({ ok: false, error: 'bad_input:too_large' }, 413);
+    if (video) {
+      try {
+        return reply(
+          await receiveVideo({
+            authorization: request.headers.get('Authorization'),
+            route: video,
+            query: url.searchParams,
+            length: Number(request.headers.get('Content-Length') || 0),
+            bytes: async () => new Uint8Array(await request.arrayBuffer()),
+            resolve: (t) => directoryStub(env).resolve(t),
+            reserve: (size) => directoryStub(env).reserveVideo(size),
+            store: (coupleId) => r2Videos(env.PHOTOS, coupleId),
+          }),
+        );
+      } catch (e) {
+        log(`동영상 올리기 오류 ${e && e.stack}`);
+        return reply({ ok: false, error: 'server_error' }, 500);
+      }
+    }
     if (url.pathname === PHOTO_PATH) {
       try {
         const out = await receivePhoto({

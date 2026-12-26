@@ -1,4 +1,5 @@
 import type { PdfFile } from './pdfFile';
+import type { VideoFile } from './videoFile';
 
 /** 서버 안의 자리 값: a(만든 사람) | b(들어온 사람). 예전 서버는 husband | wife. 화면에는 이름으로만 보인다. */
 export type Role = string;
@@ -93,6 +94,8 @@ export interface Comment {
   photos?: DiaryPhoto[];
   /** 대화에 올린 PDF 하나. body 는 'PDF: 이름'이지만 화면은 카드로 보인다(lib/pdfFile.ts) */
   file?: PdfFile;
+  /** 대화에 올린 동영상 하나. photos[0] 은 그 첫 장면이다(lib/videoFile.ts) */
+  video?: VideoFile;
   /** 예전(PR 36) 물음 아래 한 줄 답. 지금은 다른 AI 말과 같이 말풍선으로 보인다 */
   note?: boolean;
   /** AI 가 남긴 말: authorId 없이 authorName BOT_NAME (server/features/prep.js, src/lib/bot.ts) */

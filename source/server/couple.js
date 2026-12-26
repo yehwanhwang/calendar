@@ -13,6 +13,7 @@ import { AppError, fail } from './errors.js';
 import { FEATURES } from './features/index.js';
 import { checklistChange, wantsNotify } from '../src/lib/notify.ts';
 import { PDF_MAX, pdfBody, pdfName } from '../src/lib/pdfFile.ts';
+import { VIDEO_MAX, VIDEO_TYPES, videoText } from '../src/lib/videoFile.ts';
 
 export { AppError };
 const COLLAPSE_MS = 10 * 60000;
@@ -32,10 +33,12 @@ const PHOTO_MAX_B64 = 12 * 1024 * 1024;
 const PHOTOS_PER_POST = 20;
 /** 일정 대화 한 마디에 붙이는 사진 수 */
 const COMMENT_PHOTOS = 10;
-/** 사진만 보낸 말은 알림·기록에 '사진 2장' 으로 */
-const commentText = (c) => c.body || `사진 ${c.photos?.length ?? 0}장`;
-/** 말에 붙은 저장소 파일 id(사진 두 벌, PDF) */
-const photoFiles = (c) => [...(c.photos ?? []).flatMap((x) => [x.f, x.t]), ...(c.file ? [c.file.id] : [])];
+/** 사진·동영상만 보낸 말은 알림·기록에 '사진 2장'·'동영상 0:42' 로 */
+const commentText = (c) => c.body || (c.video ? videoText(c.video) : `사진 ${c.photos?.length ?? 0}장`);
+/** 동영상 재생 주소에 다는 표가 살아 있는 시간(멈춰 두었다 이어 봐도 되게) */
+const TICKET_MS = 6 * 3600_000;
+/** 말에 붙은 저장소 파일 id(사진 두 벌, PDF, 동영상) */
+const photoFiles = (c) => [...(c.photos ?? []).flatMap((x) => [x.f, x.t]), ...(c.file ? [c.file.id] : []), ...(c.video ? [c.video.id] : [])];
 /** 휴지통 한 칸에 든 사진 파일 id(일기 사진, 일정 대화 사진) */
 const trashFiles = (t) => [...(t.rows?.diary ?? []).flatMap((d) => (d.photos ?? []).flatMap((x) => [x.f, x.t])), ...(t.rows?.comments ?? []).flatMap(photoFiles)];
 const fileId = (v) => (typeof v === 'string' && /^[A-Za-z0-9_-]{10,100}$/.test(v) ? v : fail('bad_input:photo'));
@@ -127,6 +130,12 @@ function cleanFile(x) {
   if (x == null) return null;
   if (typeof x !== 'object' || !isStr(x.name, 1000)) fail('bad_input:file');
   return { id: fileId(x.id), name: pdfName(x.name), size: int(x.size, 1, PDF_MAX, 'file') };
+}
+
+function cleanVideo(x) {
+  if (x == null) return null;
+  if (typeof x !== 'object' || !VIDEO_TYPES.includes(x.type)) fail('bad_input:video');
+  return { id: fileId(x.id), type: x.type, size: int(x.size, 1, VIDEO_MAX, 'video'), ms: int(x.ms, 0, 24 * 3600_000, 'video') };
 }
 
 // ---- 커플 앱 ----
@@ -412,6 +421,7 @@ export function createCoupleApp(env) {
 
     /**
      * 일정 대화 한 마디. 사진(uploadPhoto 로 먼저 올린 {f, t, w, h})이나 PDF 하나(먼저 올린 {id, name, size})만 보내도 된다.
+     * 동영상 하나(먼저 올린 {id, type, size, ms}, video-upload.js)는 첫 장면 사진 한 장(photos)과 같이 온다. 옛 앱에는 그 사진만 보인다.
      * PDF 말의 body 는 늘 'PDF: 이름'(알림·검색·AI·옛 앱이 읽는 글). 새 화면은 body 대신 카드를 보인다.
      */
     addComment: async (p, who) => {
@@ -425,11 +435,14 @@ export function createCoupleApp(env) {
         if (photos.length > COMMENT_PHOTOS) fail('bad_input:photos');
         const file = cleanFile(p.file);
         if (file && photos.length) fail('bad_input:file');
+        const video = cleanVideo(p.video);
+        if (video && (file || photos.length !== 1)) fail('bad_input:video');
         const body = file ? pdfBody(file) : text(p.body ?? '', 2000, 'body');
         if (!body && photos.length === 0) fail('bad_input:body');
         const c = { id: cid, eventId: e.id, authorId: me.userId, authorName: null, body, createdAt: nowIso(), reactions: [] };
         if (photos.length) c.photos = photos;
         if (file) c.file = file;
+        if (video) c.video = video;
         const said = commentText(c);
         store.put('comments', cid, c, `${e.title}: ${said.slice(0, 40)}`);
         log(me, eventLog(e, 'comment', said.slice(0, 120)));
@@ -623,6 +636,26 @@ export function createCoupleApp(env) {
       return { name: hit.data.file.name, size: hit.data.file.size };
     },
 
+    /** 살아 있는 일정 대화에 붙은 동영상인지. 파일은 GET /video/{id} 가 내준다(video-upload.js) */
+    videoInfo: async (p, who) => {
+      requireMember(who);
+      return videoOf(p.id);
+    },
+
+    /** 웹의 <video> 가 쓸 주소에 달 표. 6시간 동안 이 동영상 하나만 볼 수 있다 */
+    videoTicket: async (p, who) => {
+      requireMember(who);
+      const v = videoOf(p.id);
+      if (!data('secrets', 'video')) {
+        env.lock(() => {
+          store.put('secrets', 'video', { key: newKey(32) }, '');
+          store.flush();
+        });
+      }
+      const exp = (env.now() + TICKET_MS).toString(36);
+      return { t: `${who.coupleId}.${exp}_${ticketSign(v.id, exp)}`, type: v.type };
+    },
+
     /** 사진을 꺼내 base64 로 돌려준다. 일기·일정 대화·프로필에 붙은 사진만. */
     photos: async (p, who) => {
       requireMember(who);
@@ -801,6 +834,16 @@ export function createCoupleApp(env) {
       }),
   };
 
+  function videoOf(raw) {
+    const vid = fileId(raw);
+    const hit = live('comments').find((r) => r.data.video?.id === vid) ?? fail('not_found');
+    return hit.data.video;
+  }
+  const ticketSign = (vid, exp) => {
+    const key = data('secrets', 'video').key;
+    return sha256hex(`${key}:${vid}:${exp}:${key}`);
+  };
+
   /** 사진 일기·일정 대화·프로필에 붙은 사진 id 전부 */
   function knownPhotos() {
     const known = new Set();
@@ -816,6 +859,14 @@ export function createCoupleApp(env) {
 
   // -- 디렉터리만 부르는 일(사람 확인은 디렉터리가 이미 했다) --
   const internal = {
+    /** 동영상 주소의 표 확인(videoTicket 이 준 것). { ok, data: { size, type } } */
+    checkVideoTicket({ id: vid, t }) {
+      const [exp, sign] = String(t).split('_');
+      if (!data('secrets', 'video') || !(parseInt(exp, 36) > env.now()) || sign !== ticketSign(vid, exp)) return { ok: false, error: 'not_authenticated' };
+      const hit = live('comments').find((r) => r.data.video?.id === vid);
+      return hit ? { ok: true, data: hit.data.video } : { ok: false, error: 'not_found' };
+    },
+
     /** 새 커플: 첫 사람(a)과 기본 카테고리 */
     init({ userId, name }) {
       let out;

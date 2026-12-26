@@ -1,4 +1,5 @@
 import type { PdfFile } from './pdfFile';
+import type { VideoFile } from './videoFile';
 import type { Activity, CalEvent, Category, Comment, CoupleInfo, DiaryPhoto, DiaryPost, Member, MemberPrefs, Memo, TrashItem } from './types';
 
 export type Table = 'events' | 'comments' | 'reactions' | 'memos' | 'members' | 'categories' | 'activity' | 'diary';
@@ -55,7 +56,7 @@ export interface Repo {
 
   // 일정 방 대화
   listComments(eventId: string): Promise<Comment[]>;
-  addComment(eventId: string, body: string, photos?: DiaryPhoto[], file?: PdfFile): Promise<Comment>;
+  addComment(eventId: string, body: string, photos?: DiaryPhoto[], file?: PdfFile, video?: VideoFile): Promise<Comment>;
   deleteComment(id: string): Promise<void>;
   toggleReaction(commentId: string, emoji: string): Promise<void>;
   searchComments(q: string): Promise<Comment[]>;
@@ -77,6 +78,10 @@ export interface Repo {
   uploadPdf(file: File): Promise<PdfFile>;
   /** 대화에 붙은 PDF 를 받는다 */
   pdfBlob(fileId: string): Promise<Blob>;
+  /** 일정 대화의 동영상을 나눠 올린다. onProgress 는 0~1. 올린 뒤 첫 장면 사진과 함께 addComment 의 video 로 붙인다 */
+  uploadVideo(file: Blob, onProgress: (done: number) => void): Promise<Omit<VideoFile, 'ms'>>;
+  /** 재생할 주소(몇 시간 뒤 만료). save 에 이름을 주면 내려받는 주소 */
+  videoUrl(fileId: string, save?: string): Promise<string>;
   saveDiary(p: DiaryPost): Promise<DiaryPost>;
   deleteDiary(id: string): Promise<void>;
   likeDiary(id: string): Promise<void>;

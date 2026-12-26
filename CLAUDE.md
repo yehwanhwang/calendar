@@ -220,6 +220,16 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - PDF 말의 `body` 는 서버가 늘 `PDF: 이름` 으로 넣는다(알림·검색·AI·이 화면이 없는 옛 앱이 읽는 글). 새 화면은 body 를 보이지 않는다. AI 는 이름만 알고 내용은 읽지 않으며, PDF 를 올린 말에는 AI 가 답하지 않는다.
 - 규칙은 서버·웹 공용 `src/lib/pdfFile.ts`, 앱 `domain/PdfFile.kt`(테스트 둘 다). 화면은 웹 `components/PdfCard.tsx`, 앱 `data/ChatPdfs.kt`·`EventScreen.kt` 의 `PdfCard`. 확인: `node tools/flow-pdf.mjs dist 캡처폴더`.
 
+## 일정 대화에 동영상 (2026-12-26)
+
+- 사용자 말 "동영상도 올리고 싶은데". 화면을 말하지 않아 일정 방 대화로 읽었다(일기에는 아직 없다). `+` → '사진·동영상'에서 같이 고른다. 사진은 모아 말 하나, 동영상은 하나마다 말 하나(한 번에 5개, 하나 300MB). 시안은 프로젝트 파일 `video-upload/`.
+- 동영상 말 = `photos: [첫 장면]` + `video: { id, type, size, ms }`, `body` 는 빈 글. 동영상을 모르는 옛 앱에는 첫 장면 사진으로 보인다. 알림·기록·AI 가 읽는 글은 `동영상 0:42`. AI 는 내용을 보지 않는다.
+- 앱은 올리기 전에 720p·H.264(약 3.5Mbps, 1분에 약 27MB)로 줄인다(`data/ChatVideos.kt`, media3 Transformer. 30분까지, 이미 작으면 그대로, 못 줄이면 원본). 웹은 줄이지 않고 원본을 올린다. 말풍선에 '줄이는 중'·'올리는 중 45%'.
+- 서버 `server/video-upload.js`: 8MB 조각으로 나눠 세 개씩 나란히(`POST /video?size=` → `/video/{id}/part` → `/done`, 그만두면 `/drop`), 끊긴 조각만 다시. 저장은 R2 멀티파트. 재생 `GET /video/{id}` 는 Range 로 받아 다 받기 전에 나온다. 웹 `<video>` 는 헤더를 못 붙여 6시간짜리 표(`videoTicket` → `?t=`)를 쓴다.
+- **요금이 나오지 않게**: 저장소 전체가 9GB(`VIDEO_STORE_MAX`, R2 무료 10GB)를 넘으면 동영상만 받지 않는다(`video_full`). 디렉터리가 버킷을 한 시간에 한 번 센다.
+- 파일 id 는 `photoFiles` 에 들어 있어 말·일정 지우기, 휴지통, `dropPhotos` 가 사진과 같이 다룬다.
+- 규칙은 서버·웹 공용 `src/lib/videoFile.ts`, 앱 `domain/VideoFile.kt`(테스트 둘 다). 화면은 웹 `components/VideoBubble.tsx`, 앱 `EventScreen.kt` 의 `PlayMark`·`SendingVideo`, `ui/VideoViewer.kt`(ExoPlayer). 저장은 갤러리 `Movies/캘린더`(`PhotoSave.saveVideo`). 확인: `node tools/flow-video.mjs dist 캡처폴더`.
+
 ## 대화 글 복사·사진 저장 (2026-12-26)
 
 - 사용자 말 "대화에서 내용 복사 기능이 없다. 이미지 다운로드도 안된다." 어느 대화인지 말하지 않아 일정 방 대화와 대화 탭 둘 다에 넣었다.

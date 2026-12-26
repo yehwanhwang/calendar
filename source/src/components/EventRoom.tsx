@@ -3,6 +3,7 @@ import { useBackClose } from '../lib/backstack';
 import { SHOW_PHOTOS } from '../lib/features';
 import { back, go, goHome, useStore } from '../store';
 import type { Comment, DiaryPhoto } from '../lib/types';
+import type { VideoFile } from '../lib/videoFile';
 import { REACTIONS, REPEAT_LABEL } from '../lib/types';
 import { occurrenceAt } from '../lib/recurrence';
 import { applyHeart, isHearted, yearsAt } from '../lib/anniversary';
@@ -16,6 +17,7 @@ import { sameRun } from '../lib/chatRun';
 import { BotAvatar, Face } from './BotAvatar';
 import { EventChecks } from './EventChecks';
 import { PdfCard, usePdf } from './PdfCard';
+import { PlayMark, saveVideo, useVideos, VideoSending, VideoViewer } from './VideoBubble';
 import { PhotoImg, Viewer } from './DiaryView';
 import { BackButton, Dot, Icon, Nav, Sheet, TintButton } from './ui';
 
@@ -38,6 +40,8 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   const pdfRef = useRef<HTMLInputElement>(null);
   const [attaching, setAttaching] = useState(false);
   const pdf = usePdf(event, (c) => setComments((l) => (l.some((x) => x.id === c.id) ? l : [...l, c])));
+  const videos = useVideos(event, (c) => setComments((l) => (l.some((x) => x.id === c.id) ? l : [...l, c])));
+  const [playing, setPlaying] = useState<VideoFile | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const firstLoad = useRef(true);
@@ -88,7 +92,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
       return;
     }
     endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
-  }, [comments.length, uploading !== null, pdf.sending.length]);
+  }, [comments.length, uploading !== null, pdf.sending.length, videos.sending.length, videos.sending.filter((v) => v.preview).length]);
 
   // 위 요약을 펼치거나 접어 대화 칸 높이가 바뀌어도 최근 말이 보이게
   useEffect(() => {
@@ -239,7 +243,19 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
           <Icon name="copy" size={18} />
         </button>
       )}
-      {!!c.photos?.length && (
+      {c.video && (
+        <button
+          type="button"
+          onClick={() => {
+            setPicker(null);
+            void saveVideo(repo, c.video!).then(showToast);
+          }}
+          aria-label="동영상 저장"
+        >
+          <Icon name="download" size={19} />
+        </button>
+      )}
+      {!c.video && !!c.photos?.length && (
         <button
           type="button"
           onClick={() => {
@@ -392,7 +408,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
             </div>
           </>
         )}
-        {comments.length === 0 && !uploading && !pdf.sending.length && <p className="hint pad-x">{emptyHint}</p>}
+        {comments.length === 0 && !uploading && !pdf.sending.length && !videos.sending.length && <p className="hint pad-x">{emptyHint}</p>}
         <ul className="bubbles">
           {comments.map((c, i) => {
             if (c.bot) {
@@ -466,14 +482,15 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
                         type="button"
                         key={p.f}
                         style={c.photos!.length === 1 ? { aspectRatio: String(Math.min(1.6, Math.max(0.6, p.w / p.h))) } : undefined}
-                        onClick={() => setViewer({ photos: c.photos!, start: k })}
+                        onClick={() => (c.video ? setPlaying(c.video) : setViewer({ photos: c.photos!, start: k }))}
                         onContextMenu={(e) => {
                           e.preventDefault();
                           setPicker(c.id);
                         }}
-                        aria-label={`사진 ${k + 1} 크게 보기`}
+                        aria-label={c.video ? '동영상 재생' : `사진 ${k + 1} 크게 보기`}
                       >
-                        <PhotoImg photo={p} alt={`${who}의 사진 ${k + 1}`} />
+                        <PhotoImg photo={p} alt={c.video ? '' : `${who}의 사진 ${k + 1}`} />
+                        {c.video && <PlayMark ms={c.video.ms} />}
                       </button>
                     ))}
                   </div>
@@ -542,6 +559,9 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
               </span>
             </li>
           )}
+          {videos.sending.map((v) => (
+            <VideoSending key={v.key} job={v} />
+          ))}
           {pdf.sending.map((f) => (
             <li key={f.key} className="mine">
               <PdfCard file={f} state="올리는 중" />
@@ -552,19 +572,21 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
       </div>
 
       <div className="composer">
-        <button type="button" className="attach" onClick={() => setAttaching(true)} aria-label="사진·PDF 보내기" aria-haspopup="dialog">
+        <button type="button" className="attach" onClick={() => setAttaching(true)} aria-label="사진·동영상·PDF 보내기" aria-haspopup="dialog">
           <Icon name="plus" size={20} />
         </button>
         <input
           ref={fileRef}
           type="file"
-          accept="image/*"
+          accept="image/*,video/*"
           multiple
           hidden
           onChange={(e) => {
             const files = Array.from(e.target.files ?? []);
             e.target.value = '';
-            void sendPhotos(files);
+            const clips = files.filter((f) => f.type.startsWith('video/'));
+            void sendPhotos(files.filter((f) => !clips.includes(f)));
+            void videos.send(clips);
           }}
         />
         <input
@@ -615,7 +637,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
                 }}
               >
                 <Icon name="photo" size={20} />
-                <span className="k">사진</span>
+                <span className="k">사진·동영상</span>
                 {uploading && <span className="v">올리는 중</span>}
               </button>
               <button
@@ -633,6 +655,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
           </div>
         </Sheet>
       )}
+      {playing && <VideoViewer video={playing} onClose={() => setPlaying(null)} />}
       {viewer && <Viewer photos={viewer.photos} start={viewer.start} onClose={() => setViewer(null)} />}
     </div>
   );

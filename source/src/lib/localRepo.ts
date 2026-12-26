@@ -4,6 +4,7 @@ import type { AuthUser, Repo, Table } from './repo';
 import { addDays, newId, todayKST, weekday } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
 import { pdfBody, pdfName } from './pdfFile';
+import { videoText, videoType } from './videoFile';
 import { BOT_NAME, BOT_NAME_MAX, botProfile, worthReading } from './bot';
 
 const KEY = 'couple-calendar-demo-v11';
@@ -44,7 +45,7 @@ function trashView(t: DemoTrash, me: string): TrashItem {
   if (t.kind === 'event') {
     const e = t.events![0];
     const talk = t.comments ?? [];
-    return { ...base, title: e.title, date: e.startDate, endDate: e.endDate, time: e.startTime, categoryId: e.categoryId, comments: talk.length, photos: talk.reduce((n, c) => n + (c.photos?.length ?? 0), 0), canPurge: true };
+    return { ...base, title: e.title, date: e.startDate, endDate: e.endDate, time: e.startTime, categoryId: e.categoryId, comments: talk.length, photos: talk.reduce((n, c) => n + (c.video ? 0 : (c.photos?.length ?? 0)), 0), canPurge: true };
   }
   if (t.kind === 'memo') {
     const m = t.memos![0];
@@ -406,6 +407,8 @@ function eventLog(e: CalEvent, kind: Activity['kind'], detail = ''): Omit<Activi
 // ---- 미리보기 사진: 올린 사진은 이번 방문 동안만, 예시 사진은 그려서 만든다 ----
 const demoPhotos = new Map<string, string>();
 const demoPdfs = new Map<string, Blob>();
+/** 미리보기에서 올린 동영상 주소(새로 고침하면 사라진다) */
+const demoVideos = new Map<string, string>();
 const SCENES = [
   ['#9ec9ff', '#e9f3ff', '#5b7a52', '#fff6c8'],
   ['#ffb37a', '#ffe0c2', '#5d4a63', '#fff1a6'],
@@ -562,13 +565,13 @@ export const localRepo: Repo = {
       .comments.filter((c) => c.eventId === eventId)
       .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
   },
-  async addComment(eventId, said, photos = [], file) {
+  async addComment(eventId, said, photos = [], file, video) {
     const body = file ? pdfBody(file) : said;
     const data = load();
-    const c: Comment = { id: newId(), eventId, authorId: data.me, authorName: null, body, createdAt: stamp(), reactions: [], ...(photos.length ? { photos } : {}), ...(file ? { file } : {}) };
+    const c: Comment = { id: newId(), eventId, authorId: data.me, authorName: null, body, createdAt: stamp(), reactions: [], ...(photos.length ? { photos } : {}), ...(file ? { file } : {}), ...(video ? { video } : {}) };
     data.comments.push(c);
     const e = data.events.find((x) => x.id === eventId);
-    if (e) log(data, eventLog(e, 'comment', (body || `사진 ${photos.length}장`).slice(0, 120)));
+    if (e) log(data, eventLog(e, 'comment', (body || (video ? videoText(video) : `사진 ${photos.length}장`)).slice(0, 120)));
     changed('comments');
     changed('activity');
     // 미리보기: 물음이면 AI 참여자가 '•••' 뒤에 답하는 모습을 흉내 낸다(실제 서버는 도울 수 있는 물음인지 판단하고 웹에서 찾아본다)
@@ -821,6 +824,19 @@ export const localRepo: Repo = {
     const b = demoPdfs.get(id);
     if (!b) throw new Error('미리보기에서는 올린 PDF 를 새로 고침 전까지만 열 수 있어요.');
     return b;
+  },
+  async uploadVideo(file, onProgress) {
+    const type = videoType(new Uint8Array(await file.slice(0, 16).arrayBuffer()));
+    if (!type) throw new Error('동영상 파일만 올릴 수 있어요.');
+    const id = `video-${newId()}`;
+    demoVideos.set(id, URL.createObjectURL(file));
+    onProgress(1);
+    return { id, type, size: file.size };
+  },
+  async videoUrl(id) {
+    const u = demoVideos.get(id);
+    if (!u) throw new Error('미리보기에서는 올린 동영상을 새로 고침 전까지만 볼 수 있어요.');
+    return u;
   },
   async dropPhotos(ids) {
     ids.forEach((id) => demoPhotos.delete(id));

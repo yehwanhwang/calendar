@@ -7,10 +7,12 @@ import { memoryStore } from './store-memory.js';
 import { b64url } from './util.js';
 import { withSharedKey } from './ai.js';
 import { receivePhoto, sendFile } from './photo-upload.js';
+import { memoryVideos, receiveVideo, sendVideo, videoRoute } from './video-upload.js';
+import { VIDEO_STORE_MAX } from '../src/lib/videoFile.ts';
 
 /**
  * @param {{ fetch?(req): {code, text} | Promise, props?: Record<string,string>, now?(): number, random?(n): Uint8Array,
- *           fcmAccess?(): Promise, log?(m): void, sharedAi?(coupleId): boolean }} o  sharedAi: 공용 AI 키를 쓸 커플(없으면 모두, 일꾼은 옛 서버에서 옮긴 커플만)
+ *           fcmAccess?(): Promise, log?(m): void, sharedAi?(coupleId): boolean, stored?: number(이미 찬 바이트) }} o  sharedAi: 공용 AI 키를 쓸 커플(없으면 모두, 일꾼은 옛 서버에서 옮긴 커플만)
  */
 export function memoryService(o = {}) {
   const props = o.props ?? {};
@@ -112,5 +114,38 @@ export function memoryService(o = {}) {
       },
     });
 
-  return { upload, download, service, call: (body) => service.handle(body), directory, dirStore, couples, photos: photosFor, coupleApp, props, settle };
+  // 동영상(video-upload.js): 파일은 사진과 같은 곳에
+  const uploads = new Map();
+  const videosFor = (id) => memoryVideos(photosFor(id).map, () => b64url(random(16)), uploads);
+  const resolve = async (t) => safeResolve(directory, t);
+  /** POST /video… 흉내. url 은 '/video/…?…' */
+  const uploadVideo = (authorization, url, bytes = new Uint8Array(0)) => {
+    const u = new URL(url, 'http://x');
+    return receiveVideo({
+      authorization,
+      route: videoRoute(u.pathname),
+      query: u.searchParams,
+      length: bytes.length,
+      bytes: async () => new Uint8Array(bytes),
+      resolve,
+      reserve: async (size) => (o.stored ?? 0) + size <= VIDEO_STORE_MAX,
+      store: videosFor,
+    });
+  };
+  /** GET /video/{id} 흉내 */
+  const playVideo = (authorization, url, range = null) => {
+    const u = new URL(url, 'http://x');
+    return sendVideo({
+      authorization,
+      id: videoRoute(u.pathname).id,
+      query: u.searchParams,
+      range,
+      resolve,
+      info: (id, who, x) => coupleApp(id).handle({ fn: 'videoInfo', p: { id: x } }, who),
+      ticket: async (id, x, t) => (couples.has(id) ? coupleApp(id).internal.checkVideoTicket({ id: x, t }) : { ok: false, error: 'not_authenticated' }),
+      store: videosFor,
+    });
+  };
+
+  return { upload, download, uploadVideo, playVideo, service, call: (body) => service.handle(body), directory, dirStore, couples, photos: photosFor, coupleApp, props, settle };
 }

@@ -10,6 +10,7 @@ import com.vizney.calendar.domain.Comment
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.DiaryComment
 import com.vizney.calendar.domain.ChatFile
+import com.vizney.calendar.domain.ChatVideo
 import com.vizney.calendar.domain.DiaryPhoto
 import com.vizney.calendar.domain.DiaryPost
 import com.vizney.calendar.domain.Lunar
@@ -23,11 +24,13 @@ import com.vizney.calendar.domain.Reaction
 import com.vizney.calendar.domain.TodoMove
 import com.vizney.calendar.domain.TodoMoved
 import com.vizney.calendar.domain.Uploads
+import com.vizney.calendar.domain.VideoFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -37,7 +40,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -57,6 +62,8 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import java.io.File
+import java.io.RandomAccessFile
+import java.util.concurrent.atomic.AtomicLongArray
 
 @Serializable
 data class Session(val token: String, val userId: String, val name: String = "")
@@ -654,13 +661,14 @@ object Repo {
 
     // ---- 대화 ----
 
-    fun addComment(eventId: String, body: String, photos: List<DiaryPhoto> = emptyList(), file: ChatFile? = null) {
-        val c = Comment(id = Dates.newId(), eventId = eventId, authorId = myId, body = body, createdAt = Dates.nowIso(), photos = photos, file = file)
+    fun addComment(eventId: String, body: String, photos: List<DiaryPhoto> = emptyList(), file: ChatFile? = null, video: ChatVideo? = null) {
+        val c = Comment(id = Dates.newId(), eventId = eventId, authorId = myId, body = body, createdAt = Dates.nowIso(), photos = photos, file = file, video = video)
         edit { it.copy(comments = it.comments + (c.id to c)) }
         send(listOf("comments:${c.id}"), "addComment", buildJsonObject {
             put("id", c.id); put("eventId", eventId); put("body", body)
             if (photos.isNotEmpty()) put("photos", JsonArray(photos.map { enc(DiaryPhoto.serializer(), it) }))
             if (file != null) put("file", enc(ChatFile.serializer(), file))
+            if (video != null) put("video", enc(ChatVideo.serializer(), video))
         }) { d ->
             val saved = json.decodeFromJsonElement(Comment.serializer(), d)
             edit { it.copy(comments = it.comments + (saved.id to saved)) }
@@ -912,6 +920,44 @@ object Repo {
     suspend fun uploadPdf(bytes: ByteArray): String = withSession { Api.pdf(bytes, it) }
 
     suspend fun fetchPdf(id: String, into: java.io.File) = withSession { Api.fetchPdf(id, it, into) }
+
+    /**
+     * 일정 대화의 동영상을 조각내어 세 개씩 나란히 올린다. 끊기면 그 조각만 다시 보낸다.
+     * onProgress = 0..1(다른 스레드에서 부른다). 길이(ms)는 부른 쪽이 채운다.
+     */
+    suspend fun uploadVideo(src: File, onProgress: (Float) -> Unit): ChatVideo {
+        val size = src.length()
+        val (id, upload) = withSession { Api.videoOpen(size, it) }
+        try {
+            val sent = AtomicLongArray(VideoFile.parts(size))
+            val lanes = Semaphore(3)
+            val etags = coroutineScope {
+                (1..VideoFile.parts(size)).map { n ->
+                    async {
+                        lanes.withPermit {
+                            val (from, to) = VideoFile.part(size, n)
+                            val bytes = withContext(Dispatchers.IO) {
+                                RandomAccessFile(src, "r").use { f -> ByteArray((to - from).toInt()).also { f.seek(from); f.readFully(it) } }
+                            }
+                            withSession { token ->
+                                Api.videoPart(id, upload, n, bytes, token) { done ->
+                                    sent.set(n - 1, done)
+                                    onProgress((0 until sent.length()).sumOf { sent.get(it) }.toFloat() / size)
+                                }
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+            return ChatVideo(id, withSession { Api.videoDone(id, upload, etags, it) }, size)
+        } catch (e: Exception) {
+            // 올리다 만 조각을 치운다. 못 치워도 알리지 않는다
+            scope.launch { runCatching { session?.let { Api.videoDrop(id, upload, it.token) } } }
+            throw e
+        }
+    }
+
+    suspend fun fetchVideo(id: String, into: File) = withSession { Api.fetchVideo(id, it, into) }
 
     /** 파일을 바로 주고받는 요청: 끊기면 다시 하고, 로그인이 풀렸으면 나간다 */
     private suspend fun <T> withSession(run: suspend (token: String) -> T): T {

@@ -4,6 +4,7 @@ import type { Activity, CalTab, CalEvent, Category, Comment, DiaryPhoto, DiaryPo
 import { isEventCat } from './lib/types';
 import type { AuthUser, Repo, Table } from './lib/repo';
 import type { PdfFile } from './lib/pdfFile';
+import type { VideoFile } from './lib/videoFile';
 import { isDemo } from './lib/config';
 import { localRepo } from './lib/localRepo';
 import { sheetRepo } from './lib/sheetRepo';
@@ -68,7 +69,7 @@ interface StoreValue {
   oneCategory: boolean;
   saveEvent(e: CalEvent, isNew: boolean): Promise<CalEvent>;
   deleteEvent(e: CalEvent): Promise<void>;
-  addComment(e: CalEvent, body: string, photos?: DiaryPhoto[], file?: PdfFile): Promise<Comment>;
+  addComment(e: CalEvent, body: string, photos?: DiaryPhoto[], file?: PdfFile, video?: VideoFile): Promise<Comment>;
   addTodo(date: string, text: string): Promise<void>;
   /** 할 일 하나를 다른 날로 */
   moveTodo(itemId: string, to: string): Promise<void>;
@@ -328,8 +329,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const addComment = useCallback(
-    async (e: CalEvent, body: string, photos?: DiaryPhoto[], file?: PdfFile) => {
-      const c = await repo.addComment(e.id, body, photos, file);
+    async (e: CalEvent, body: string, photos?: DiaryPhoto[], file?: PdfFile, video?: VideoFile) => {
+      const c = await repo.addComment(e.id, body, photos, file, video);
       setVersions((v) => ({ ...v, comments: v.comments + 1 }));
       return c;
     },

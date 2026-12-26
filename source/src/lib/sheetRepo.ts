@@ -14,6 +14,7 @@ import type { AuthUser, Repo, Table } from './repo';
 import { config } from './config';
 import { newId } from './dates';
 import { pdfBody, pdfName } from './pdfFile';
+import { videoPart, videoParts, videoType, type VideoFile } from './videoFile';
 import { lanes, UPLOAD_LANES, withRetry } from './uploads';
 import { normalizeInvite } from './brand';
 
@@ -57,6 +58,7 @@ const TEXT: Record<string, string> = {
   not_found: '지워졌거나 찾을 수 없어요.',
   unknown_function: '아직 쓸 수 없는 기능이에요. 서비스가 업데이트되면 쓸 수 있어요.',
   photos_not_ready: '사진을 올릴 준비가 아직 안 됐어요. 잠시 뒤에 다시 해 주세요.',
+  video_full: '저장 공간이 거의 찼어요. 예전 동영상을 지우고 다시 올려 주세요.',
 };
 export const errorText = (code: string) => TEXT[code] ?? AI_ERRORS[code] ?? (code.startsWith('bad_input') ? '입력한 내용을 다시 확인해 주세요.' : '잠깐 문제가 생겼어요. 잠시 뒤에 다시 해 주세요.');
 
@@ -253,6 +255,31 @@ async function fetchPdf(id: string): Promise<Blob> {
   const [code, detail = ''] = String(json?.error || 'server_error').split(':');
   if (code === 'not_authenticated') dropSession();
   throw new ApiError(code, detail);
+}
+
+/** 동영상 올리기의 한 걸음(서버 video-upload.js). 올라간 만큼 알 수 있게 XMLHttpRequest 를 쓴다 */
+function videoStep<T>(path: string, body: Blob | string | null, onSent?: (bytes: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    if (!session) return reject(new ApiError('not_authenticated'));
+    const x = new XMLHttpRequest();
+    x.open('POST', config.apiUrl.replace(/\/?$/, `/video${path}`));
+    x.setRequestHeader('Authorization', `Bearer ${session.token}`);
+    if (onSent) x.upload.onprogress = (e) => onSent(e.loaded);
+    x.onerror = x.onabort = () => reject(new ApiError('network'));
+    x.onload = () => {
+      let json: { ok?: boolean; data?: T; error?: string } | null = null;
+      try {
+        json = JSON.parse(x.responseText);
+      } catch {
+        /* 아래 */
+      }
+      if (json?.ok) return resolve(json.data as T);
+      const [code, detail = ''] = String(json?.error || (x.status === 429 ? 'too_many_requests' : 'server_error')).split(':');
+      if (code === 'not_authenticated') dropSession();
+      reject(new ApiError(code, detail));
+    };
+    x.send(body);
+  });
 }
 
 /** 새 서버 함수가 아직 없을 때(예전 서버): 남은 자리에 들어간다 */
@@ -644,8 +671,8 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
       .filter((c) => c.eventId === eventId)
       .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
   },
-  async addComment(eventId, body, photos = [], file) {
-    const extra = { ...(photos.length ? { photos } : {}), ...(file ? { file } : {}) };
+  async addComment(eventId, body, photos = [], file, video) {
+    const extra = { ...(photos.length ? { photos } : {}), ...(file ? { file } : {}), ...(video ? { video } : {}) };
     const c: Comment = { id: newId(), eventId, authorId: me(), authorName: null, body: file ? pdfBody(file) : body, createdAt: nowIso(), reactions: [], ...extra };
     put('comments', c);
     void send([`comments:${c.id}`], 'addComment', { id: c.id, eventId, body, ...extra }, (d) => put('comments', d as Comment));
@@ -739,6 +766,41 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     const b = pdfs.get(id) ?? (await withRetry(() => fetchPdf(id)));
     pdfs.set(id, b);
     return b;
+  },
+  async uploadVideo(file, onProgress) {
+    if (!videoType(new Uint8Array(await file.slice(0, 16).arrayBuffer()))) throw new Error('동영상 파일만 올릴 수 있어요.');
+    const { id, upload } = await withRetry(() => videoStep<{ id: string; upload: string }>(`?size=${file.size}`, null));
+    const at = (step: string, q = '') => `/${id}/${step}?upload=${encodeURIComponent(upload)}${q}`;
+    const sent: number[] = [];
+    const lane = lanes(UPLOAD_LANES);
+    let stopped = false;
+    try {
+      // 조각을 나란히 보내고, 끊긴 조각만 다시 보낸다
+      const etags = await Promise.all(
+        Array.from({ length: videoParts(file.size) }, (_, i) =>
+          lane(() =>
+            withRetry(async () => {
+              if (stopped) throw new Error('stopped');
+              const part = file.slice(...videoPart(file.size, i + 1));
+              const { etag } = await videoStep<{ etag: string }>(at('part', `&n=${i + 1}`), part, (n) => {
+                sent[i] = Math.min(n, part.size);
+                onProgress(sent.reduce((a, b) => a + (b ?? 0), 0) / file.size);
+              });
+              return etag;
+            }),
+          ),
+        ),
+      );
+      return await withRetry(() => videoStep<Omit<VideoFile, 'ms'>>(at('done'), JSON.stringify({ etags })));
+    } catch (e) {
+      stopped = true;
+      void videoStep(at('drop'), null).catch(() => {});
+      throw e;
+    }
+  },
+  async videoUrl(id, save) {
+    const { t } = await rpc<{ t: string }>('videoTicket', { id });
+    return `${config.apiUrl.replace(/\/?$/, `/video/${id}`)}?t=${t}${save ? `&save=${encodeURIComponent(save)}` : ''}`;
   },
   photoUrl: (id) => loadPhoto(id),
   async saveDiary(d: DiaryPost) {
