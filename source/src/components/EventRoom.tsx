@@ -17,7 +17,7 @@ import { BotAvatar, Face } from './BotAvatar';
 import { EventChecks } from './EventChecks';
 import { PdfCard, usePdf } from './PdfCard';
 import { PhotoImg, Viewer } from './DiaryView';
-import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
+import { BackButton, Dot, Icon, Nav, Sheet, TintButton } from './ui';
 
 /** 한 번에 보내는 사진 수 */
 const MAX_PHOTOS = 10;
@@ -36,6 +36,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   const [viewer, setViewer] = useState<{ photos: DiaryPhoto[]; start: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const pdfRef = useRef<HTMLInputElement>(null);
+  const [attaching, setAttaching] = useState(false);
   const pdf = usePdf(event, (c) => setComments((l) => (l.some((x) => x.id === c.id) ? l : [...l, c])));
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -551,8 +552,8 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
       </div>
 
       <div className="composer">
-        <button type="button" className="attach" disabled={!!uploading} onClick={() => fileRef.current?.click()} aria-label="사진 보내기">
-          <Icon name="photo" size={20} />
+        <button type="button" className="attach" onClick={() => setAttaching(true)} aria-label="사진·PDF 보내기" aria-haspopup="dialog">
+          <Icon name="plus" size={20} />
         </button>
         <input
           ref={fileRef}
@@ -564,6 +565,18 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
             const files = Array.from(e.target.files ?? []);
             e.target.value = '';
             void sendPhotos(files);
+          }}
+        />
+        <input
+          ref={pdfRef}
+          type="file"
+          accept="application/pdf,.pdf"
+          multiple
+          hidden
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = '';
+            void pdf.send(files);
           }}
         />
         <div className="composer-field">
@@ -583,26 +596,43 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
               }
             }}
           />
-          <button type="button" className="clip" onClick={() => pdfRef.current?.click()} aria-label="PDF 보내기" title="PDF 보내기">
-            <Icon name="clip" size={20} />
-          </button>
-          <input
-            ref={pdfRef}
-            type="file"
-            accept="application/pdf,.pdf"
-            multiple
-            hidden
-            onChange={(e) => {
-              const files = Array.from(e.target.files ?? []);
-              e.target.value = '';
-              void pdf.send(files);
-            }}
-          />
           <button type="button" className="send" disabled={!text.trim() || sending} onClick={send} aria-label="보내기">
             <Icon name="arrowUp" size={18} weight={2.6} />
           </button>
         </div>
       </div>
+      {attaching && (
+        <Sheet title="올리기" onClose={() => setAttaching(false)}>
+          <div className="group-wrap">
+            <div className="group">
+              <button
+                type="button"
+                className="row"
+                disabled={!!uploading}
+                onClick={() => {
+                  setAttaching(false);
+                  fileRef.current?.click();
+                }}
+              >
+                <Icon name="photo" size={20} />
+                <span className="k">사진</span>
+                {uploading && <span className="v">올리는 중</span>}
+              </button>
+              <button
+                type="button"
+                className="row"
+                onClick={() => {
+                  setAttaching(false);
+                  pdfRef.current?.click();
+                }}
+              >
+                <Icon name="file" size={20} />
+                <span className="k">PDF</span>
+              </button>
+            </div>
+          </div>
+        </Sheet>
+      )}
       {viewer && <Viewer photos={viewer.photos} start={viewer.start} onClose={() => setViewer(null)} />}
     </div>
   );

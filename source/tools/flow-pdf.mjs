@@ -59,11 +59,22 @@ try {
   await p.evaluate((x) => {
     location.hash = `#/event/${x}`;
   }, id);
-  await p.waitForSelector('.composer .clip');
-  const choose = async (f) => {
-    const [fc] = await Promise.all([p.waitForFileChooser(), p.click('.composer .clip')]);
-    await fc.accept(f);
+  await p.waitForSelector('.composer .attach');
+  // + → 아래 창에서 사진(첫 줄)·PDF(둘째 줄)
+  const pick = async (n) => {
+    await p.click('.composer .attach');
+    await p.waitForSelector('.sheet .row');
+    await wait(400);
+    if (shots && n === 1) await p.screenshot({ path: path.join(shots, 'sheet.png') });
+    const [fc] = await Promise.all([p.waitForFileChooser(), p.click(`.sheet .row:nth-child(${n})`)]);
+    return fc;
   };
+  const choose = async (f) => (await pick(2)).accept(f);
+
+  const photo = await pick(1);
+  await wait(300);
+  check('+ 에서 사진 고르기, 창은 닫힘', photo.isMultiple() && !(await p.$('.sheet')) && (await p.evaluate(() => location.hash)).startsWith('#/event/'));
+  await photo.cancel();
 
   await choose([good]);
   await p.waitForSelector('.pdf-card:not(.sending)', { timeout: 10000 });

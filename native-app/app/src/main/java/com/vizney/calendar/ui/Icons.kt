@@ -94,8 +94,7 @@ object Ic {
         "M17.5 14l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z",
     )
     val clipboard = line("clipboard", 1.8f, rrect(5.5f, 5f, 13f, 15.5f, 2.5f), "M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1", "M9 11h6M9 15h4")
-    /** 일정 대화의 PDF(웹 ui.tsx 의 clip·file 과 같은 모양) */
-    val clip = line("clip", 1.8f, "M20 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.4a1.6 1.6 0 0 1-2.3-2.3l7.6-7.6")
+    /** 일정 대화의 PDF(웹 ui.tsx 의 file 과 같은 모양) */
     val file = line("file", 1.8f, "M13.5 3.5H7A2.5 2.5 0 0 0 4.5 6v12A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5V9.5z", "M13.5 3.5v6h6", "M8.5 13.5h7M8.5 16.8h4.5")
     val download = line("download", 1.8f, "M12 4v11M7.5 10.5L12 15l4.5-4.5", "M5 20h14")
     val back = line("back", 2f, "M15 5l-7 7 7 7")

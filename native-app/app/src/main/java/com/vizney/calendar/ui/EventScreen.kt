@@ -118,6 +118,7 @@ fun EventScreen(screen: Screen.Event) {
     val comments = remember(s.comments, e.id) { s.comments.values.filter { it.eventId == e.id }.sortedBy { it.createdAt } }
     var draft by remember { mutableStateOf("") }
     var picking by remember { mutableStateOf<Comment?>(null) }
+    var attaching by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<Pair<List<DiaryPhoto>, Int>?>(null) }
     val context = LocalContext.current
     val savePhotos = rememberPhotoSaver()
@@ -201,27 +202,17 @@ fun EventScreen(screen: Screen.Event) {
         if (!(addingCheck && imeOpen)) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 Modifier.size(46.dp).clip(CircleShape).border(1.5.dp, p.ink, CircleShape)
-                    .clickable(onClickLabel = "사진 보내기") { pickPhotos.launch(orderedPhotos(ChatUploads.MAX)) },
+                    .clickable(onClickLabel = "사진·PDF 보내기") { attaching = true },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Ic.photo, "사진 보내기", tint = p.ink, modifier = Modifier.size(22.dp)) }
+            ) { Icon(Ic.plus, "사진·PDF 보내기", tint = p.ink, modifier = Modifier.size(22.dp)) }
             BasicTextField(
                 draft, { draft = it },
                 textStyle = T.body.copy(color = p.ink),
                 cursorBrush = SolidColor(p.ink),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 maxLines = 5,
-                modifier = Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(23.dp)).border(1.5.dp, p.ink, RoundedCornerShape(23.dp)).padding(start = 18.dp, end = 5.dp),
-                decorationBox = { inner -> Row(verticalAlignment = Alignment.Bottom) {
-                    Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
-                        if (draft.isEmpty()) Text(if (!alone) "메시지 보내기" else if (aiOn) "AI에게 묻거나 메모 남기기" else "메모 남기기", style = T.body, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        inner()
-                    }
-                    // PDF 는 입력 칸 안 클립으로(사진 단추는 그대로 한 번에)
-                    Box(
-                        Modifier.width(38.dp).height(46.dp).clickable(onClickLabel = "PDF 보내기") { pickPdfs.launch(arrayOf("application/pdf")) },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Ic.clip, "PDF 보내기", tint = p.ink, modifier = Modifier.size(22.dp)) }
-                } },
+                modifier = Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(23.dp)).border(1.5.dp, p.ink, RoundedCornerShape(23.dp)).padding(horizontal = 18.dp, vertical = 12.dp),
+                decorationBox = { inner -> Box { if (draft.isEmpty()) Text(if (!alone) "메시지 보내기" else if (aiOn) "AI에게 묻거나 메모 남기기" else "메모 남기기", style = T.body, color = p.muted); inner() } },
             )
             Box(
                 Modifier.size(46.dp).clip(CircleShape).background(if (draft.isBlank()) p.faint else p.ink)
@@ -235,6 +226,16 @@ fun EventScreen(screen: Screen.Event) {
     }
 
     viewing?.let { (photos, i) -> PhotoViewer(photos, i) { viewing = null } }
+
+    // 입력 칸 왼쪽 + 를 누르면: 사진과 PDF 중에 고른다
+    if (attaching) {
+        ModalBottomSheet(onDismissRequest = { attaching = false }, containerColor = p.bg) {
+            Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
+                SheetAction(Ic.photo, "사진") { attaching = false; pickPhotos.launch(orderedPhotos(ChatUploads.MAX)) }
+                SheetAction(Ic.file, "PDF") { attaching = false; pickPdfs.launch(arrayOf("application/pdf")) }
+            }
+        }
+    }
 
     picking?.let { c ->
         ModalBottomSheet(onDismissRequest = { picking = null }, containerColor = p.bg) {
@@ -258,7 +259,7 @@ fun EventScreen(screen: Screen.Event) {
     }
 }
 
-/** 말을 길게 눌러 뜨는 창의 한 줄(글 복사·사진 저장·지우기) */
+/** 아래에서 뜨는 창의 한 줄(글 복사·사진 저장·지우기, 사진·PDF 고르기) */
 @Composable
 private fun SheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color = LocalPalette.current.ink, onClick: () -> Unit) {
     Row(
