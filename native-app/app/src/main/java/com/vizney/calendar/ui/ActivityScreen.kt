@@ -1,8 +1,10 @@
 package com.vizney.calendar.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -294,9 +297,12 @@ private fun AiLine(s: Snapshot, first: Boolean, label: String?, content: @Compos
     }
 }
 
+/** 말풍선. 길게 누르면 글을 바로 복사한다(답을 쓰는 중인 '•••' 는 빼고) */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Bubble(text: String, mine: Boolean = false, outlined: Boolean = false, muted: Boolean = false) {
     val p = LocalPalette.current
+    val context = LocalContext.current
     val shape = if (mine) RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp) else RoundedCornerShape(6.dp, 18.dp, 18.dp, 18.dp)
     Text(
         text,
@@ -304,6 +310,7 @@ private fun Bubble(text: String, mine: Boolean = false, outlined: Boolean = fals
         color = if (mine) p.onInk else if (muted) p.muted else p.ink,
         modifier = Modifier.widthIn(max = 290.dp).clip(shape)
             .then(if (mine) Modifier.background(p.ink) else if (outlined) Modifier.border(1.dp, p.line, shape) else Modifier.background(p.soft))
+            .then(if (muted) Modifier else Modifier.combinedClickable(onClick = {}, onLongClick = { copyTalk(context, text) }, onLongClickLabel = "글 복사"))
             .padding(horizontal = 14.dp, vertical = 10.dp),
     )
 }

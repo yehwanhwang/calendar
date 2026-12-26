@@ -3,6 +3,7 @@ import { go, useStore, withNim } from '../store';
 import type { DiaryPhoto, DiaryPost } from '../lib/types';
 import { formatDay, newId, parts, todayKST } from '../lib/dates';
 import { preparePhoto, type PreparedPhoto } from '../lib/photos';
+import { savePhotos } from '../lib/savePhoto';
 import { useBackClose } from '../lib/backstack';
 import { Avatar, Icon, IconBtn, Nav, SettingsButton, Sheet, TintButton } from './ui';
 
@@ -112,6 +113,7 @@ function Carousel({ photos, ratio, onOpen, label }: { photos: DiaryPhoto[]; rati
 
 /** 사진을 눌렀을 때: 검은 바탕에 큰 사진. 세로로 긴 캡처는 너비에 맞춰 위아래로 넘겨 읽는다 */
 export function Viewer({ photos, start, onClose }: { photos: DiaryPhoto[]; start: number; onClose: () => void }) {
+  const { repo, showToast } = useStore();
   useBackClose(true, onClose);
   const strip = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(start);
@@ -125,9 +127,14 @@ export function Viewer({ photos, start, onClose }: { photos: DiaryPhoto[]; start
         <span>
           {index + 1} / {photos.length}
         </span>
-        <button type="button" onClick={onClose} aria-label="닫기">
-          <Icon name="close" size={26} />
-        </button>
+        <span className="viewer-acts">
+          <button type="button" onClick={() => void savePhotos(repo, photos.slice(index, index + 1)).then(showToast)} aria-label="사진 저장">
+            <Icon name="download" size={25} />
+          </button>
+          <button type="button" onClick={onClose} aria-label="닫기">
+            <Icon name="close" size={26} />
+          </button>
+        </span>
       </div>
       <div ref={strip} className="viewer-strip" onScroll={(e) => setIndex(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))}>
         {photos.map((p, i) => (

@@ -78,6 +78,7 @@ import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.DiaryPhoto
 import com.vizney.calendar.domain.Labels
 import com.vizney.calendar.domain.Occurrence
+import com.vizney.calendar.domain.PhotoFile
 import com.vizney.calendar.domain.Lunar
 import com.vizney.calendar.domain.Recurrence
 import com.vizney.calendar.ui.theme.LocalPalette
@@ -116,6 +117,7 @@ fun EventScreen(screen: Screen.Event) {
     var picking by remember { mutableStateOf<Comment?>(null) }
     var viewing by remember { mutableStateOf<Pair<List<DiaryPhoto>, Int>?>(null) }
     val context = LocalContext.current
+    val savePhotos = rememberPhotoSaver()
     val allSending by ChatUploads.sending.collectAsState()
     val sending = allSending.filter { it.eventId == e.id }
     // 사진 고르기: 고르면 바로 올려서 보낸다(준비물 캡처 등)
@@ -222,19 +224,25 @@ fun EventScreen(screen: Screen.Event) {
                         ) { Text(em, fontSize = 26.sp) }
                     }
                 }
+                Spacer(Modifier.height(16.dp))
+                if (c.body.isNotBlank() && !c.pending) SheetAction(Ic.copy, "글 복사") { copyTalk(context, c.body); picking = null }
+                if (c.photos.isNotEmpty()) SheetAction(Ic.download, PhotoFile.label(c.photos.size)) { savePhotos(c.photos); picking = null }
                 // 내 말과 AI 말은 지울 수 있다
-                if (c.authorId == s.userId || c.bot) {
-                    Spacer(Modifier.height(16.dp))
-                    Row(
-                        Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).clickable { Repo.deleteComment(c.id); picking = null }.padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Icon(Ic.trash, null, tint = p.red, modifier = Modifier.size(20.dp))
-                        Text("메시지 지우기", style = T.bodyBold, color = p.red)
-                    }
-                }
+                if (c.authorId == s.userId || c.bot) SheetAction(Ic.trash, "메시지 지우기", tint = p.red) { Repo.deleteComment(c.id); picking = null }
             }
         }
+    }
+}
+
+/** 말을 길게 눌러 뜨는 창의 한 줄(글 복사·사진 저장·지우기) */
+@Composable
+private fun SheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color = LocalPalette.current.ink, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+        Text(label, style = T.bodyBold, color = tint)
     }
 }
 
@@ -396,7 +404,7 @@ private fun Bubble(c: Comment, mine: Boolean, first: Boolean, name: String, phot
                     val ph = c.photos[i]
                     DriveImage(
                         ph.t,
-                        mod.combinedClickable(onClickLabel = "사진 크게 보기", onClick = { onPhoto(i) }, onLongClick = onLong, onLongClickLabel = "반응·지우기"),
+                        mod.combinedClickable(onClickLabel = "사진 크게 보기", onClick = { onPhoto(i) }, onLongClick = onLong, onLongClickLabel = "반응·저장·지우기"),
                         alignment = Alignment.TopCenter,
                     )
                 }
@@ -409,7 +417,7 @@ private fun Bubble(c: Comment, mine: Boolean, first: Boolean, name: String, phot
                 style = T.body.copy(lineHeight = 21.sp),
                 color = if (mine) p.onInk else p.ink,
                 modifier = Modifier.widthIn(max = 270.dp).clip(shape).background(if (mine) p.ink else p.soft)
-                    .combinedClickable(onClick = {}, onLongClick = onLong, onLongClickLabel = "반응·지우기")
+                    .combinedClickable(onClick = {}, onLongClick = onLong, onLongClickLabel = "반응·복사·지우기")
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             )
             if (c.bot && !c.pending && c.items.isNotEmpty()) AddItemsButton(c.items, c.itemsAdded) { Repo.addPrepItems(c.id) }
