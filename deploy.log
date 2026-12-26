@@ -1,0 +1,69 @@
+result=success run=131 sha=061e5c21d98434787550b3c8edeca0c57730e58f mode=deploy
+주소: https://calendar-api.yehwan-hwang.workers.dev
+----- 오류로 보이는 줄
+----- 끝부분
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.9 [39m[90m/home/runner/work/calendar/calendar/source[39m
+
+ [32m✓[39m server/test/freetime.test.js [2m([22m[2m20 tests[22m[2m)[22m[90m 86[2mms[22m[39m
+ [32m✓[39m server/test/ai-chat.test.js [2m([22m[2m14 tests[22m[2m)[22m[90m 104[2mms[22m[39m
+ [32m✓[39m server/test/multi.test.js [2m([22m[2m20 tests[22m[2m)[22m[90m 125[2mms[22m[39m
+ [32m✓[39m server/test/prep.test.js [2m([22m[2m12 tests[22m[2m)[22m[90m 81[2mms[22m[39m
+ [32m✓[39m server/test/anniversary.test.js [2m([22m[2m14 tests[22m[2m)[22m[90m 76[2mms[22m[39m
+ [32m✓[39m server/test/server.test.js [2m([22m[2m14 tests[22m[2m)[22m[33m 487[2mms[22m[39m
+ [32m✓[39m server/test/ai-keys.test.js [2m([22m[2m13 tests[22m[2m)[22m[90m 50[2mms[22m[39m
+ [32m✓[39m server/test/cal-tabs.test.js [2m([22m[2m10 tests[22m[2m)[22m[90m 53[2mms[22m[39m
+ [32m✓[39m server/test/migrate.test.js [2m([22m[2m2 tests[22m[2m)[22m[90m 120[2mms[22m[39m
+ [32m✓[39m server/test/ai.test.js [2m([22m[2m10 tests[22m[2m)[22m[90m 9[2mms[22m[39m
+ [32m✓[39m server/test/video.test.js [2m([22m[2m3 tests[22m[2m)[22m[90m 127[2mms[22m[39m
+ [32m✓[39m server/test/seoul.test.js [2m([22m[2m6 tests[22m[2m)[22m[90m 22[2mms[22m[39m
+ [32m✓[39m server/test/ai-service.test.js [2m([22m[2m2 tests[22m[2m)[22m[90m 17[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m13 passed[39m[22m[90m (13)[39m
+[2m      Tests [22m [1m[32m140 passed[39m[22m[90m (140)[39m
+[2m   Start at [22m 12:00:41
+[2m   Duration [22m 3.02s[2m (transform 441ms, setup 0ms, collect 4.29s, tests 1.36s, environment 2ms, prepare 829ms)[22m
+
+Listing buckets...
+name:           calendar-photos
+creation_date:  2026-12-12T05:49:10.136Z
+사진 버킷 있음
+[33m▲ [43;33m[[43;30mWARNING[43;33m][0m [1mThe local configuration being used (generated from your local configuration file) differs from the remote configuration of your Worker set via the Cloudflare Dashboard:[0m
+
+   {
+     triggers: {
+       crons: [
+  +      "0 18 * * *"
+  +      "0 11 * * 4"
+         ...
+  -      "0 11 * * 4"
+  -      "0 18 * * *"
+       ]
+     }
+     vars: {
+  -    SUPABASE_URL: "[4mhttps://supabase.com/dashboard/project/erctjnydfimcioamzhmn"[0m
+     }
+   }
+  
+  
+  Uploading the Worker will override the remote configuration with your local one.
+
+
+Total Upload: 1750.14 KiB / gzip: 338.58 KiB
+Worker Startup Time: 47 ms
+Your Worker has access to the following bindings:
+Binding                                                      Resource                  
+env.DIRECTORY (Directory)                                    Durable Object            
+env.COUPLE (Couple)                                          Durable Object            
+env.PHOTOS (calendar-photos)                                 R2 Bucket                 
+env.KAKAO_REST_KEY ("3dca290e0e34042661571dc38722abde")      Environment Variable      
+env.KAKAO_APP_ID ("1683142")                                 Environment Variable      
+env.SITE_URL ("https://calendar.vizney.com/")                Environment Variable      
+
+Uploaded calendar-api (3.51 sec)
+Deployed calendar-api triggers (0.68 sec)
+  https://calendar-api.yehwan-hwang.workers.dev
+  schedule: 0 18 * * *
+  schedule: 0 11 * * 4
+  schedule: 0 0 * * *
+Current Version ID: f786ecb6-05f7-411c-99d9-c3bf8b71ffbc
