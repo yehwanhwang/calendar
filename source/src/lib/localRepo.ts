@@ -809,6 +809,9 @@ export const localRepo: Repo = {
     demoPhotos.set(`up-t${n}`, URL.createObjectURL(thumb));
     return { f: `up-f${n}`, t: `up-t${n}` };
   },
+  async dropPhotos(ids) {
+    ids.forEach((id) => demoPhotos.delete(id));
+  },
   async photoUrl(id) {
     return demoPhotos.get(id) ?? drawScene(id);
   },

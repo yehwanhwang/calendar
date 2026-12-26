@@ -21,11 +21,13 @@ import com.vizney.calendar.domain.Memo
 import com.vizney.calendar.domain.Reaction
 import com.vizney.calendar.domain.TodoMove
 import com.vizney.calendar.domain.TodoMoved
+import com.vizney.calendar.domain.Uploads
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -878,9 +880,43 @@ object Repo {
 
     // ---- 사진 일기 ----
 
-    suspend fun uploadPhoto(full: String, thumb: String, date: String): Pair<String, String> {
-        val d = rpc("uploadPhoto", buildJsonObject { put("full", full); put("thumb", thumb); put("date", date) }).jsonObject
-        return d["f"]!!.jsonPrimitive.content to d["t"]!!.jsonPrimitive.content
+    /** 사진 한 장(큰 것·작은 것)을 나란히 올린다. 끊기면 그 한 벌만 다시. 돌려주는 것은 파일 id (f, t). */
+    suspend fun uploadPhoto(full: ByteArray, thumb: ByteArray): Pair<String, String> {
+        val ids = try {
+            coroutineScope {
+                val f = async { sendPhoto(full) }
+                val t = async { sendPhoto(thumb) }
+                f.await() to t.await()
+            }
+        } catch (e: ApiError) {
+            if (e.code != "bad_request") throw e
+            // 서버에 새 길이 아직 없다: 예전 길로
+            val p = withContext(Dispatchers.Default) {
+                buildJsonObject { put("full", Photos.b64(full)); put("thumb", Photos.b64(thumb)); put("date", Dates.today()) }
+            }
+            val d = rpc("uploadPhoto", p).jsonObject
+            d["f"]!!.jsonPrimitive.content to d["t"]!!.jsonPrimitive.content
+        }
+        withContext(Dispatchers.IO) {
+            Photos.remember(ids.first, full)
+            Photos.remember(ids.second, thumb)
+        }
+        return ids
+    }
+
+    private suspend fun sendPhoto(jpeg: ByteArray): String {
+        val s = session ?: throw ApiError("not_authenticated")
+        try {
+            return Uploads.withRetry({ (it as? ApiError)?.code }) { Api.photo(jpeg, s.token) }
+        } catch (e: ApiError) {
+            if (e.code == "not_authenticated") withContext(Dispatchers.Main) { dropSession() }
+            throw e
+        }
+    }
+
+    /** 올려 두고 안 쓰게 된 사진을 치운다. 못 치워도 알리지 않는다. */
+    suspend fun dropPhotos(ids: List<String>) {
+        runCatching { rpc("dropPhotos", buildJsonObject { put("ids", JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) })) }) }
     }
 
     suspend fun fetchPhotos(ids: List<String>): Map<String, String> {

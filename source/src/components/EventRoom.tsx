@@ -9,6 +9,7 @@ import { applyHeart, isHearted, yearsAt } from '../lib/anniversary';
 import { WEEKDAYS, formatDay, formatStamp, formatTime, todayKST } from '../lib/dates';
 import { formatLunar } from '../lib/lunar';
 import { preparePhoto } from '../lib/photos';
+import { failedText, lanes, UPLOAD_LANES } from '../lib/uploads';
 import { savePhotos } from '../lib/savePhoto';
 import { botProfile, worthReading } from '../lib/bot';
 import { sameRun } from '../lib/chatRun';
@@ -188,18 +189,22 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
     if (files.length > MAX_PHOTOS) showToast(`사진은 한 번에 ${MAX_PHOTOS}장까지 보내요.`);
     const previews = list.map((f) => URL.createObjectURL(f));
     setUploading({ previews, done: 0 });
-    const photos: DiaryPhoto[] = [];
-    try {
-      for (const f of list) {
-        const prep = await preparePhoto(f, { chat: true });
-        URL.revokeObjectURL(prep.preview);
-        const ids = await repo.uploadPhoto(prep.full, prep.thumb, todayKST());
-        photos.push({ ...ids, w: prep.w, h: prep.h });
-        setUploading((u) => (u ? { ...u, done: photos.length } : u));
-      }
-    } catch (e) {
-      showToast(`${(e as Error).message || '사진을 올리지 못했어요.'} 다시 해 주세요.`);
-    }
+    // 여러 장을 나란히 올리고, 보낼 때는 고른 순서대로
+    const lane = lanes(UPLOAD_LANES);
+    const results = await Promise.allSettled(
+      list.map((f) =>
+        lane(async (): Promise<DiaryPhoto> => {
+          const prep = await preparePhoto(f, { chat: true });
+          URL.revokeObjectURL(prep.preview);
+          const ids = await repo.uploadPhoto(prep.full, prep.thumb, todayKST());
+          setUploading((u) => (u ? { ...u, done: u.done + 1 } : u));
+          return { ...ids, w: prep.w, h: prep.h };
+        }),
+      ),
+    );
+    const photos = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+    const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (failed.length) showToast(`${failedText(failed.length, failed[0].reason)} 그 사진만 다시 보내 주세요.`);
     try {
       if (photos.length) {
         const c = await addComment(event, '', photos);

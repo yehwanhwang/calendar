@@ -442,6 +442,24 @@ describe('여러 커플 서버', () => {
     expect((await s.call('photos', a, { ids: [up2.f] })).data).toEqual({});
   });
 
+  it('사진 바로 올리기(POST /photo): 원본 그대로 받아 일기에 붙이고, 안 쓴 것만 치운다', async () => {
+    const s = setup();
+    const { a, b } = await couple(s);
+    const jpeg = Buffer.from(JPEG, 'base64');
+    const put = (token, bytes = jpeg) => s.upload(token && `Bearer ${token}`, bytes);
+    expect((await put(null)).error).toBe('not_authenticated');
+    expect((await put('x'.repeat(43))).error).toBe('not_authenticated');
+    expect((await put(await s.login(3))).error).toBe('not_member');
+    expect((await put(a, Buffer.alloc(500))).error).toBe('bad_input:photo');
+    expect((await put(a, Buffer.concat([jpeg, Buffer.alloc(9 * 1024 * 1024)]))).error).toBe('bad_input:photo');
+    const [f, t, x] = (await Promise.all([put(a), put(a), put(a)])).map((r) => r.data.id);
+    await s.call('saveDiary', a, { post: { id: 'diary-fast-1', date: '2026-12-12', body: '', photos: [{ f, t, w: 10, h: 10 }] } });
+    expect((await s.call('photos', b, { ids: [f] })).data[f]).toBe(jpeg.toString('base64'));
+    // 붙은 사진은 남고, 안 붙은 사진만 사라진다
+    expect((await s.call('dropPhotos', a, { ids: [f, t, x] })).data).toEqual({ removed: 1 });
+    expect(Object.keys((await s.call('photos', b, { ids: [f, t] })).data)).toHaveLength(2);
+  });
+
   it('휴지통: 지운 일정·메모·일기를 모아 두고 되살리거나 영구 삭제, 30일 지나면 비운다', async () => {
     const s = setup();
     const { a, b } = await couple(s);

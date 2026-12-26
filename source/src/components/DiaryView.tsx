@@ -3,6 +3,7 @@ import { go, useStore, withNim } from '../store';
 import type { DiaryPhoto, DiaryPost } from '../lib/types';
 import { formatDay, newId, parts, todayKST } from '../lib/dates';
 import { preparePhoto, type PreparedPhoto } from '../lib/photos';
+import { failedText } from '../lib/uploads';
 import { savePhotos } from '../lib/savePhoto';
 import { useBackClose } from '../lib/backstack';
 import { Avatar, Icon, IconBtn, Nav, SettingsButton, Sheet, TintButton } from './ui';
@@ -385,10 +386,32 @@ function DiaryEditor({ post, onClose }: { post: DiaryPost | null; onClose: () =>
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const busy = slots.some((s) => s.kind === 'busy');
+  /** 고르자마자 올리기 시작한 것(칸 key → 올린 id). 글을 쓰는 동안 다 올라가 '올리기'를 누르면 바로 끝난다. */
+  const ups = useRef(new Map<string, Promise<Pick<DiaryPhoto, 'f' | 't'>>>());
+  const startUpload = (key: string, prep: PreparedPhoto) => {
+    const up = repo.uploadPhoto(prep.full, prep.thumb, date);
+    up.catch(() => {}); // 실패는 '올리기'를 누를 때 다시 해 보고 알린다
+    ups.current.set(key, up);
+    return up;
+  };
+  /** 안 쓰게 된 사진은 다 올라간 뒤 서버에서 치운다 */
+  const discard = (key: string) => {
+    void ups.current.get(key)?.then((x) => repo.dropPhotos([x.f, x.t]), () => {});
+    ups.current.delete(key);
+  };
+  const alive = useRef(true);
 
+  const slotsRef = useRef(slots);
+  slotsRef.current = slots;
   useEffect(
-    () => () => {
-      for (const s of slots) if (s.kind === 'new') URL.revokeObjectURL(s.prep.preview);
+    () => {
+      alive.current = true;
+      return () => {
+        alive.current = false;
+        for (const s of slotsRef.current) if (s.kind === 'new') URL.revokeObjectURL(s.prep.preview);
+        // 저장했으면 ups 는 비어 있다
+        for (const key of [...ups.current.keys()]) discard(key);
+      };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -404,6 +427,11 @@ function DiaryEditor({ post, onClose }: { post: DiaryPost | null; onClose: () =>
     for (let i = 0; i < list.length; i++) {
       try {
         const prep = await preparePhoto(list[i]);
+        if (!alive.current) {
+          URL.revokeObjectURL(prep.preview);
+          return; // 고르다 닫았다
+        }
+        startUpload(keys[i], prep);
         setSlots((s) => s.map((x) => (x.key === keys[i] ? { key: keys[i], kind: 'new', prep } : x)));
         if (!dateTouched && prep.takenOn && i === 0 && slots.length === 0) setDate(prep.takenOn);
       } catch {
@@ -413,13 +441,15 @@ function DiaryEditor({ post, onClose }: { post: DiaryPost | null; onClose: () =>
     }
   };
 
-  const drop = (key: string) =>
+  const drop = (key: string) => {
+    discard(key);
     setSlots((s) =>
       s.filter((x) => {
         if (x.key === key && x.kind === 'new') URL.revokeObjectURL(x.prep.preview);
         return x.key !== key;
       }),
     );
+  };
 
   const save = async () => {
     if (busy || progress) return;
@@ -433,17 +463,26 @@ function DiaryEditor({ post, onClose }: { post: DiaryPost | null; onClose: () =>
     try {
       const uploaded = new Map<string, DiaryPhoto>();
       let done = 0;
-      // 두 장씩 나란히 올린다
-      const queue = [...fresh];
-      const worker = async () => {
-        for (let s = queue.shift(); s; s = queue.shift()) {
-          if (s.kind !== 'new') continue;
-          const ids = await repo.uploadPhoto(s.prep.full, s.prep.thumb, date);
-          uploaded.set(s.key, { ...ids, w: s.prep.w, h: s.prep.h });
-          setProgress({ done: ++done, total: fresh.length });
-        }
-      };
-      await Promise.all([worker(), worker()]);
+      // 고를 때 이미 올리기 시작했다. 다 될 때까지 기다리고, 실패한 것만 한 번 더 올린다.
+      const failed: unknown[] = [];
+      await Promise.all(
+        fresh.map(async (s) => {
+          if (s.kind !== 'new') return;
+          try {
+            const up = ups.current.get(s.key);
+            const ids = await (up ? up.catch(() => startUpload(s.key, s.prep)) : startUpload(s.key, s.prep));
+            uploaded.set(s.key, { ...ids, w: s.prep.w, h: s.prep.h });
+            setProgress({ done: ++done, total: fresh.length });
+          } catch (e) {
+            failed.push(e);
+          }
+        }),
+      );
+      if (failed.length) {
+        showToast(`${failedText(failed.length, failed[0])} 다시 올리면 남은 사진만 이어서 올려요.`);
+        setProgress(null);
+        return;
+      }
       const photos = ready.map((s) => (s.kind === 'saved' ? s.photo : uploaded.get(s.key)!));
       const now = new Date().toISOString();
       await repo.saveDiary({
@@ -457,9 +496,10 @@ function DiaryEditor({ post, onClose }: { post: DiaryPost | null; onClose: () =>
         createdAt: post?.createdAt ?? now,
         updatedAt: now,
       });
+      ups.current.clear(); // 이제 일기에 붙은 사진이라 치우지 않는다
       onClose();
     } catch (e) {
-      showToast(`${(e as Error).message} 사진을 올리지 못했어요.`);
+      showToast((e as Error).message || '일기를 저장하지 못했어요. 다시 해 주세요.');
       setProgress(null);
     }
   };

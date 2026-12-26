@@ -341,9 +341,7 @@ fun SettingsScreen() {
         avatarBusy = true
         try {
             val prep = Photos.cropAvatar(src, rect) ?: run { Repo.emitError("사진을 읽지 못했어요."); return@launch }
-            val (f, t) = Repo.uploadPhoto(Photos.b64(prep.first), Photos.b64(prep.second), Dates.today())
-            Photos.remember(f, prep.first)
-            Photos.remember(t, prep.second)
+            val (f, t) = Repo.uploadPhoto(prep.first, prep.second)
             if (cropForBot) {
                 setBotProfile(avatar = com.vizney.calendar.domain.Avatar(f, t))
                 Repo.emitError("AI 프사를 바꿨어요.")
