@@ -1,7 +1,7 @@
 import { addDays, formatDay } from './dates';
 import type { CalEvent } from './types';
 
-/** 방금 미룬 할 일: 안내의 '다른 날'·'되돌리기'가 쓴다 */
+/** 방금 미룬 할 일: 안내의 '되돌리기'가 쓴다 */
 export interface TodoMoved {
   itemId: string;
   from: string;
@@ -12,6 +12,12 @@ export interface TodoMoved {
 
 /** 미룰 날: 오늘·앞날의 할 일은 다음 날, 지난 날에 남은 할 일은 오늘 */
 export const postponeTo = (date: string, today: string): string => (date < today ? today : addDays(date, 1));
+
+/** 첫 단추 이름. 오늘 할 일이면 '내일', 지난 날에 남은 것이면 '오늘', 앞날의 것이면 '다음 날' */
+export const nextLabel = (date: string, today: string): string => (date < today ? '오늘' : date === today ? '내일' : '다음 날');
+
+/** '다음 주': 그날(지난 날이면 오늘)에서 이레 뒤 */
+export const nextWeek = (date: string, today: string): string => addDays(date < today ? today : date, 7);
 
 /** '내일로' · '오늘로' · '12월 29일로' */
 export function toLabel(to: string, today: string): string {

@@ -1,4 +1,4 @@
-// 할 일 미루기: 줄 끝 화살표 = 내일로, 안내의 되돌리기·다른 날. 사용: node tools/flow-postpone.mjs [dist] [캡처 폴더]
+// 할 일 미루기: 할 일을 누르면 내일·다음 주·날짜 고르기, 안내의 되돌리기. 사용: node tools/flow-postpone.mjs [dist] [캡처 폴더]
 import { open } from './common.mjs';
 const shots = process.argv[3];
 const { page, base, wait, errors, close, text } = await open({ root: process.argv[2] || 'dist', port: 4323 });
@@ -20,8 +20,14 @@ const where = (t) =>
     t,
   );
 const rows = () => page.$$eval('.todo-card .todo-item .txt', (l) => l.map((x) => x.textContent));
-const next = async (t) => {
-  await page.evaluate((t) => [...document.querySelectorAll('.todo-item')].find((r) => r.querySelector('.txt').textContent === t).querySelector('.todo-next').click(), t);
+/** 할 일을 눌러 단추를 펼치고 그 단추를 누른다 */
+const open1 = async (t) => {
+  await page.evaluate((t) => [...document.querySelectorAll('.todo-item button.txt')].find((r) => r.textContent === t).click(), t);
+  await wait(150);
+};
+const next = async (t, label = '내일') => {
+  await open1(t);
+  await page.evaluate((l) => [...document.querySelectorAll('.todo-move button')].find((b) => b.textContent === l).click(), label);
   await wait();
 };
 const act = async (t) => {
@@ -50,17 +56,25 @@ for (const t of ['주유하기', '택배 보내기']) {
   await wait();
 }
 ok((await where('주유하기')) === day(0), '오늘 할 일로 들어감');
-ok((await page.$$('.todo-next')).length === 2, '화살표는 안 끝난 내 할 일에만(상대 것·끝난 것·준비물에는 없음)');
+ok((await page.$$('.todo-item button.txt')).length === 2, '누를 수 있는 것은 안 끝난 내 할 일만(상대 것·끝난 것·준비물은 아님)');
+await open1('주유하기');
+ok((await page.$eval('.todo-move', (e) => e.innerText.replace(/\s+/g, ' '))) === '미루기 내일 다음 주 날짜 고르기', '누르면 단추 셋');
+await shot('0-누른-때');
+await open1('주유하기');
+ok(!(await page.$('.todo-move')), '다시 누르면 접힘');
 await next('주유하기');
-ok((await where('주유하기')) === day(1) && !(await rows()).includes('주유하기'), '화살표를 누르면 내일로');
+ok((await where('주유하기')) === day(1) && !(await rows()).includes('주유하기'), '내일 단추를 누르면 내일로');
 ok((await text()).includes('내일로 미뤘어요'), '안내');
 await shot('1-미룬-뒤');
 await act('되돌리기');
 ok((await where('주유하기')) === day(0), '되돌리면 오늘로');
 ok((await rows()).indexOf('주유하기') < (await rows()).indexOf('택배 보내기'), '원래 자리로');
-await next('주유하기');
+await next('주유하기', '다음 주');
+ok((await where('주유하기')) === day(7), '다음 주 단추를 누르면 이레 뒤로');
+await act('되돌리기');
+await open1('주유하기');
 await page.$eval(
-  '.toast input[type=date]',
+  '.todo-move input[type=date]',
   (el, v) => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v);
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -68,9 +82,9 @@ await page.$eval(
   day(5),
 );
 await wait();
-ok((await where('주유하기')) === day(5), '다른 날을 고르면 그날로');
+ok((await where('주유하기')) === day(5), '날짜를 고르면 그날로');
 await act('되돌리기');
-ok((await where('주유하기')) === day(0), '다른 날로 옮긴 뒤 되돌리면 처음 날로');
+ok((await where('주유하기')) === day(0), '되돌리면 처음 날로');
 await next('택배 보내기');
 await next('주유하기');
 ok((await where('택배 보내기')) === day(1) && (await where('주유하기')) === day(1), '둘 다 미루면 같은 날 목록에');
@@ -80,7 +94,7 @@ await page.type('.todo-add input', '우체국 가기');
 await page.keyboard.press('Enter');
 await page.setViewport({ width: 1366, height: 800, deviceScaleFactor: 1 });
 await wait(500);
-await page.hover('.todo-item:has(.todo-next)').catch(() => {});
+await open1('우체국 가기');
 await shot('2-넓은-화면');
 ok(errors.length === 0, `콘솔 오류 없음 ${errors.join(' | ')}`);
 await close();

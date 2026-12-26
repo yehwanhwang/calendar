@@ -105,7 +105,6 @@ object Ic {
     val repeat = line("repeat", 1.8f, "M4 12a8 8 0 0 1 14-5.3M20 4v4h-4", "M20 12a8 8 0 0 1-14 5.3M4 20v-4h4")
     val copy = line("copy", 1.8f, rrect(8f, 8f, 12f, 12f, 2f), "M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2")
     val edit = line("edit", 1.8f, "M4 20h4L19 9l-4-4L4 16v4z")
-    val arrow = line("arrow", 2f, "M5 12h14M13 6l6 6-6 6")
     val chevron = line("chevron", 2f, "M9 5l7 7-7 7")
     val chevronDown = line("chevronDown", 2f, "M6 9l6 6 6-6")
     val chevronUp = line("chevronUp", 2f, "M6 15l6-6 6 6")

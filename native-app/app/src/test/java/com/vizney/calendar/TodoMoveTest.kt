@@ -22,6 +22,8 @@ class TodoMoveTest {
         assertEquals("2026-12-27", TodoMove.next("2026-12-26", "2026-12-26"))
         assertEquals("2027-01-01", TodoMove.next("2026-12-31", "2026-12-26"))
         assertEquals("2026-12-26", TodoMove.next("2026-12-20", "2026-12-26"))
+        assertEquals(listOf("오늘", "내일", "다음 날"), listOf("2026-12-20", "2026-12-26", "2026-12-30").map { TodoMove.nextLabel(it, "2026-12-26") })
+        assertEquals(listOf("2027-01-02", "2027-01-06"), listOf("2026-12-20", "2026-12-30").map { TodoMove.nextWeek(it, "2026-12-26") })
         assertEquals(listOf("오늘로", "내일로", "12월 29일로"), listOf("2026-12-26", "2026-12-27", "2026-12-29").map { TodoMove.label(it, "2026-12-26") })
         assertEquals("내일로 미뤘어요", TodoMove.text(TodoMoved("a", "2026-12-26", "2026-12-27", 0), "2026-12-26"))
         assertEquals("오늘로 옮겼어요", TodoMove.text(TodoMoved("a", "2026-12-29", "2026-12-26", 0), "2026-12-26"))

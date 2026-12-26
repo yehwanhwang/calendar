@@ -840,15 +840,13 @@ object Repo {
         saveEvent(e.copy(checklist = e.checklist.map { if (it.id == itemId) it.copy(text = t) else it }))
     }
 
-    /** 방금 미룬 할 일. 화면 아래 '다른 날'·'되돌리기' 안내를 띄운다 */
+    /** 방금 미룬 할 일. 화면 아래 '되돌리기' 안내를 띄운다 */
     private val _moved = MutableSharedFlow<TodoMoved>(extraBufferCapacity = 8)
     val moved: SharedFlow<TodoMoved> = _moved
 
-    /** 할 일 하나를 다른 날로. first = 안내의 '다른 날'로 다시 옮길 때 처음 옮긴 것(되돌리면 처음 날로) */
-    fun moveTodo(itemId: String, to: String, first: TodoMoved? = null) {
-        val m = applyMove(itemId, to, first?.index?.takeIf { to == first.from }) ?: return
-        val shown = first?.copy(to = to) ?: m
-        if (shown.to != shown.from) _moved.tryEmit(shown) // '다른 날'로 처음 날을 다시 골랐으면 되돌릴 것이 없다
+    /** 할 일 하나를 다른 날로 */
+    fun moveTodo(itemId: String, to: String) {
+        applyMove(itemId, to)?.let { _moved.tryEmit(it) }
     }
 
     fun undoMove(m: TodoMoved) {

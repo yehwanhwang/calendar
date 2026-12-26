@@ -9,11 +9,11 @@ import type { CalEvent, CalTab, ChecklistItem, Occurrence } from '../lib/types';
 import { REPEAT_LABEL } from '../lib/types';
 import { formatLunar } from '../lib/lunar';
 import { dayStickers, stickersOf } from '../lib/marks';
-import { postponeTo, toLabel } from '../lib/todoMove';
+import { nextLabel, nextWeek, postponeTo } from '../lib/todoMove';
 import { PARTNER_TODOS, prepTodos, type PrepTodo } from '../lib/prepTodos';
 import { periodBand, periodLabel, periodView, togglePeriod } from '../lib/period';
 import { isDemo } from '../lib/config';
-import { Icon, IconBtn, SettingsButton, Sheet } from './ui';
+import { Icon, IconBtn, SettingsButton, Sheet, openPicker } from './ui';
 import { PERIOD_TAB, allTabDays, tabDayLabel, tabDots, tabRecord, tabSlots } from '../lib/calTabs';
 import { CategoryFilterSheet } from './CategoryViews';
 import { CalListSheet, CalTabBar, CalTabSheet, MarkPanel, PeriodPanel, StickerSheet } from './TabCalendar';
@@ -899,8 +899,9 @@ function EventRow({ o, day }: { o: Occurrence; day: string }) {
 /** 그날 할 일: 미리 알림 앱처럼 동그라미를 눌러 체크하고, 바로 아래 줄에 이어서 적는다. 그날 일정의 준비물도 일정 이름을 달고 같이 보인다 */
 function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; preps: PrepTodo[] }) {
   const { todoCategory, canWriteTodo, saveEvent, addTodo, moveTodo, showToast, user, partner } = useStore();
-  const next = postponeTo(date, todayKST());
-  const nextLabel = toLabel(next, todayKST());
+  const today = todayKST();
+  /** 눌러서 미루기 단추를 펼친 할 일 */
+  const [openId, setOpenId] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const items: Array<{ e: CalEvent; c: ChecklistItem; occ?: Occurrence }> = [...lists.flatMap((e) => e.checklist.map((c) => ({ e, c }))), ...preps];
@@ -915,11 +916,12 @@ function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; pre
     }
   };
 
-  const postpone = async (id: string) => {
+  const postpone = async (id: string, to: string) => {
     if (busy) return;
     setBusy(true);
+    setOpenId(null);
     try {
-      await moveTodo(id, next);
+      await moveTodo(id, to);
     } catch (err) {
       showToast((err as Error).message);
     } finally {
@@ -965,30 +967,53 @@ function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; pre
           </span>
         )}
       </button>
-      {items.map(({ e, c, occ }) => (
-        <div key={c.id} className={`todo-item ${c.done ? 'done' : ''}`}>
-          {canWriteTodo || occ ? (
-            <button type="button" className={`circle-check ${c.done ? 'on' : ''}`} role="checkbox" aria-checked={c.done} aria-label={c.text} onClick={() => toggle(e, c.id)}>
-              {c.done && <Icon name="check" size={13} weight={2.6} />}
-            </button>
-          ) : (
-            <span className={`circle-check ${c.done ? 'on' : ''}`} role="img" aria-label={c.done ? '했어요' : '아직'}>
-              {c.done && <Icon name="check" size={13} weight={2.6} />}
-            </span>
-          )}
-          <span className="txt">{c.text}</span>
-          {occ && (
-            <button type="button" className="todo-from" aria-label={`${e.title} 일정 열기`} onClick={() => go(`/event/${e.id}?d=${occ.date}`)}>
-              {e.title}
-            </button>
-          )}
-          {!occ && !c.done && canWriteTodo && (!e.createdBy || e.createdBy === user?.id) && (
-            <button type="button" className="todo-next" title={`${nextLabel} 미루기`} aria-label={`${c.text} ${nextLabel} 미루기`} onClick={() => void postpone(c.id)}>
-              <Icon name="arrow" size={18} />
-            </button>
-          )}
-        </div>
-      ))}
+      {items.map(({ e, c, occ }) => {
+        // 내 할 일이고 아직 안 했으면 글을 눌러 미룬다
+        const movable = !occ && !c.done && canWriteTodo && (!e.createdBy || e.createdBy === user?.id);
+        const open = movable && openId === c.id;
+        return (
+          <div key={c.id} className="todo-row">
+            <div className={`todo-item ${c.done ? 'done' : ''}`}>
+              {canWriteTodo || occ ? (
+                <button type="button" className={`circle-check ${c.done ? 'on' : ''}`} role="checkbox" aria-checked={c.done} aria-label={c.text} onClick={() => toggle(e, c.id)}>
+                  {c.done && <Icon name="check" size={13} weight={2.6} />}
+                </button>
+              ) : (
+                <span className={`circle-check ${c.done ? 'on' : ''}`} role="img" aria-label={c.done ? '했어요' : '아직'}>
+                  {c.done && <Icon name="check" size={13} weight={2.6} />}
+                </span>
+              )}
+              {movable ? (
+                <button type="button" className="txt" aria-expanded={open} title="미루기" onClick={() => setOpenId(open ? null : c.id)}>
+                  {c.text}
+                </button>
+              ) : (
+                <span className="txt">{c.text}</span>
+              )}
+              {occ && (
+                <button type="button" className="todo-from" aria-label={`${e.title} 일정 열기`} onClick={() => go(`/event/${e.id}?d=${occ.date}`)}>
+                  {e.title}
+                </button>
+              )}
+            </div>
+            {open && (
+              <div className="todo-move" role="group" aria-label={`${c.text} 미루기`}>
+                <small>미루기</small>
+                <button type="button" className="on" onClick={() => void postpone(c.id, postponeTo(date, today))}>
+                  {nextLabel(date, today)}
+                </button>
+                <button type="button" onClick={() => void postpone(c.id, nextWeek(date, today))}>
+                  다음 주
+                </button>
+                <label>
+                  날짜 고르기
+                  <input type="date" className="ed-native" aria-label="미룰 날짜 고르기" value={postponeTo(date, today)} onClick={openPicker} onChange={(ev) => ev.target.value && void postpone(c.id, ev.target.value)} />
+                </label>
+              </div>
+            )}
+          </div>
+        );
+      })}
       {canWriteTodo && (
         <label className="todo-add">
           <span className="plus" aria-hidden="true">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { movedText, planTodoMove, postponeTo, toLabel } from './todoMove';
+import { movedText, nextLabel, nextWeek, planTodoMove, postponeTo, toLabel } from './todoMove';
 import type { CalEvent } from './types';
 
 const list = (id: string, startDate: string, items: string[], createdBy = 'u1') =>
@@ -14,6 +14,8 @@ describe('할 일 미루기', () => {
     expect(postponeTo('2026-12-26', '2026-12-26')).toBe('2026-12-27');
     expect(postponeTo('2026-12-31', '2026-12-26')).toBe('2027-01-01');
     expect(postponeTo('2026-12-20', '2026-12-26')).toBe('2026-12-26');
+    expect(['2026-12-20', '2026-12-26', '2026-12-30'].map((d) => nextLabel(d, '2026-12-26'))).toEqual(['오늘', '내일', '다음 날']);
+    expect(['2026-12-20', '2026-12-30'].map((d) => nextWeek(d, '2026-12-26'))).toEqual(['2027-01-02', '2027-01-06']);
     expect(['2026-12-26', '2026-12-27', '2026-12-29'].map((d) => toLabel(d, '2026-12-26'))).toEqual(['오늘로', '내일로', '12월 29일로']);
     expect(movedText({ itemId: 'a', from: '2026-12-26', to: '2026-12-27', index: 0 }, '2026-12-26')).toBe('내일로 미뤘어요');
     expect(movedText({ itemId: 'a', from: '2026-12-29', to: '2026-12-26', index: 0 }, '2026-12-26')).toBe('오늘로 옮겼어요');

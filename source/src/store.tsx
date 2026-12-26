@@ -39,10 +39,8 @@ interface StoreValue {
   versions: Record<Table, number>;
   toast: string | null;
   showToast(msg: string): void;
-  /** 방금 미룬 할 일. 있으면 안내에 '다른 날'·'되돌리기'가 붙는다 */
+  /** 방금 미룬 할 일. 있으면 안내에 '되돌리기'가 붙는다 */
   moved: TodoMoved | null;
-  /** 날짜를 고르는 동안 안내를 붙잡아 둔다(false 면 다시 잠시 뒤 사라짐) */
-  holdToast(on: boolean): void;
   ask: { message: string; ok: string; danger: boolean; resolve: (v: boolean) => void } | null;
   confirm(message: string, ok?: string, danger?: boolean): Promise<boolean>;
   refreshAuth(): Promise<void>;
@@ -71,8 +69,8 @@ interface StoreValue {
   deleteEvent(e: CalEvent): Promise<void>;
   addComment(e: CalEvent, body: string, photos?: DiaryPhoto[]): Promise<Comment>;
   addTodo(date: string, text: string): Promise<void>;
-  /** 할 일 하나를 다른 날로. first = 안내의 '다른 날'로 다시 옮길 때 처음 옮긴 것(되돌리면 처음 날로) */
-  moveTodo(itemId: string, to: string, first?: TodoMoved): Promise<void>;
+  /** 할 일 하나를 다른 날로 */
+  moveTodo(itemId: string, to: string): Promise<void>;
   undoMove(m: TodoMoved): Promise<void>;
   defaultCategoryId(): string | null;
 }
@@ -107,15 +105,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setMoved(null);
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2600);
-  }, []);
-  // 누를 것이 있는 안내는 조금 더 오래 둔다
-  const holdToast = useCallback((on: boolean) => {
-    window.clearTimeout(toastTimer.current);
-    if (!on)
-      toastTimer.current = window.setTimeout(() => {
-        setToast(null);
-        setMoved(null);
-      }, 6000);
   }, []);
 
   // 브라우저 기본 확인 창 대신 앱 안의 창 (미리보기 화면에서도 동작하게)
@@ -403,16 +392,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [events, saveEvent, deleteEvent, todoCategory],
   );
   const moveTodo = useCallback(
-    async (itemId: string, to: string, first?: TodoMoved) => {
-      const m = await applyMove(itemId, to, first && to === first.from ? first.index : undefined);
+    async (itemId: string, to: string) => {
+      const m = await applyMove(itemId, to);
       if (!m) return;
-      const shown = first ? { ...first, to } : m;
-      showToast(movedText(shown, todayKST()));
-      // '다른 날'로 처음 날을 다시 골랐으면 되돌릴 것이 없다
-      if (shown.to !== shown.from) setMoved(shown);
-      holdToast(false);
+      showToast(movedText(m, todayKST()));
+      setMoved(m);
+      // 누를 것이 있는 안내는 조금 더 오래 둔다
+      window.clearTimeout(toastTimer.current);
+      toastTimer.current = window.setTimeout(() => {
+        setToast(null);
+        setMoved(null);
+      }, 6000);
     },
-    [applyMove, showToast, holdToast],
+    [applyMove, showToast],
   );
   const undoMove = useCallback(
     async (m: TodoMoved) => {
@@ -444,7 +436,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     toast,
     showToast,
     moved,
-    holdToast,
     ask,
     confirm,
     refreshAuth,

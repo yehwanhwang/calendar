@@ -1,12 +1,18 @@
 package com.vizney.calendar.domain
 
-/** 방금 미룬 할 일: 안내의 '다른 날'·'되돌리기'가 쓴다. index = 원래 목록에서의 자리 */
+/** 방금 미룬 할 일: 안내의 '되돌리기'가 쓴다. index = 원래 목록에서의 자리 */
 data class TodoMoved(val itemId: String, val from: String, val to: String, val index: Int)
 
 /** 할 일 하나를 다른 날로 옮기는 규칙 (웹 src/lib/todoMove.ts 와 같은 규칙) */
 object TodoMove {
     /** 미룰 날: 오늘·앞날의 할 일은 다음 날, 지난 날에 남은 할 일은 오늘 */
     fun next(date: String, today: String): String = if (date < today) today else Dates.addDays(date, 1)
+
+    /** 첫 단추 이름. 오늘 할 일이면 '내일', 지난 날에 남은 것이면 '오늘', 앞날의 것이면 '다음 날' */
+    fun nextLabel(date: String, today: String): String = if (date < today) "오늘" else if (date == today) "내일" else "다음 날"
+
+    /** '다음 주': 그날(지난 날이면 오늘)에서 이레 뒤 */
+    fun nextWeek(date: String, today: String): String = Dates.addDays(maxOf(date, today), 7)
 
     /** '내일로' · '오늘로' · '12월 29일로' */
     fun label(to: String, today: String): String = when (to) {

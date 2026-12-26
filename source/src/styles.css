@@ -5440,25 +5440,43 @@ button.news-card:disabled {
   color: var(--label2);
 }
 
-/* ---- 할 일 미루기: 줄 끝 화살표 = 내일로, 안내에 '다른 날'·'되돌리기' ---- */
-.todo-next {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  margin-right: -10px;
+/* ---- 할 일 미루기: 할 일을 누르면 아래에 단추 셋, 옮긴 뒤 안내에 '되돌리기' ---- */
+.todo-item button.txt {
+  min-height: 40px;
+  text-align: left;
+  color: inherit;
+}
+
+.todo-move {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0 10px 32px;
+}
+
+.todo-move small {
+  font-size: 13px;
   color: var(--label2);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .todo-next {
-    opacity: 0;
-  }
-  .todo-item:hover .todo-next,
-  .todo-next:focus-visible {
-    opacity: 1;
-  }
+.todo-move button,
+.todo-move label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 13px;
+  border: 1.5px solid var(--label);
+  border-radius: 99px;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.todo-move .on {
+  background: var(--label);
+  color: var(--bg);
 }
 
 .toast.has-act {
