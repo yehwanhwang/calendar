@@ -225,7 +225,10 @@ private fun Home() {
                 Tab.Memo -> MemoScreen()
             }
         }
-        if (!keyboard && (Nav.copyFrom == null || Nav.tab != Tab.Calendar)) BottomNav(unseen)
+        if (!keyboard && (Nav.copyFrom == null || Nav.tab != Tab.Calendar)) {
+            UpdateBar()
+            BottomNav(unseen)
+        }
     }
 }
 

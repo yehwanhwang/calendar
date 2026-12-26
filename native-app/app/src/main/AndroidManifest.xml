@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- 사진을 갤러리에 저장(data/PhotoSave.kt). 안드로이드 10 부터는 권한이 필요 없다 -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 앱 안에서 업데이트(data/Updates.kt). 플레이 스토어에 올릴 때는 이 권한과 그 기능을 빼야 한다 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- 카카오톡이 깔려 있는지 보려면 필요 (안드로이드 11+) -->
     <queries>

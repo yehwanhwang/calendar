@@ -10,6 +10,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.vizney.calendar.data.Repo
+import com.vizney.calendar.data.Updates
 import com.vizney.calendar.ui.AppRoot
 import com.vizney.calendar.ui.CaptureInput
 import com.vizney.calendar.ui.Nav
@@ -23,6 +24,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         handle(intent)
         setContent { CalendarTheme { AppRoot() } }
+        // 새 버전이 나왔는지(한 시간에 한 번만 실제로 묻는다)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    Updates.check()
+                    delay(60_000)
+                }
+            }
+        }
         // 앱을 보고 있는 동안 20초마다, 돌아올 때마다 상대가 바꾼 것을 받아 온다
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {

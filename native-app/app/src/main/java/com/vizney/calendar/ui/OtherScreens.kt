@@ -70,6 +70,7 @@ import com.vizney.calendar.Brand
 import com.vizney.calendar.BuildConfig
 import com.vizney.calendar.data.Push
 import com.vizney.calendar.data.Repo
+import com.vizney.calendar.data.Updates
 import com.vizney.calendar.domain.Notify
 import com.vizney.calendar.domain.CalTabs
 import com.vizney.calendar.domain.Category
@@ -259,6 +260,27 @@ private fun SettingRow(icon: ImageVector?, title: String, sub: String? = null, d
     }
 }
 
+/** 설정 → 앱 업데이트: 열 때 새 버전이 있는지 바로 확인한다. 최신이면 눌러 다시 확인 */
+@Composable
+private fun UpdateRow() {
+    val u by Updates.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { Updates.check(force = true) }
+    val busy = u.progress
+    SettingRow(
+        Ic.download, "앱 업데이트",
+        when {
+            busy != null -> "새 버전을 받고 있어요 · $busy%"
+            u.available -> if (u.ready) "다 받았어요 · 누르면 설치해요" else "새 버전이 나왔어요 · 누르면 받아서 설치해요"
+            u.checking -> "새 버전이 있는지 보고 있어요"
+            u.failed -> "확인하지 못했어요 · 누르면 다시 확인해요"
+            u.latest != null -> "최신 버전이에요"
+            else -> null
+        },
+        trailing = if (u.available && busy == null) ({ Pill(if (u.ready) "설치" else "업데이트", filled = true) { Updates.start() } }) else null,
+    ) { if (u.available) Updates.start() else scope.launch { Updates.check(force = true) } }
+}
+
 @Composable
 fun SettingsScreen() {
     val p = LocalPalette.current
@@ -432,6 +454,7 @@ fun SettingsScreen() {
             ) { botEditing = true }
             SettingRow(Ic.trash, "휴지통", "지운 일정·일기·메모를 30일 동안 모아 둬요") { Nav.push(Screen.Trash) }
             SettingRow(Ic.calendar, "웹으로 열기", "${Brand.WEB_HOST} · 컴퓨터에서도 같은 달력") { open(Brand.WEB_URL) }
+            if (Updates.supported) UpdateRow()
             Divider()
             SettingRow(Ic.logout, "로그아웃") { confirmLogout = true }
             // 짝 연결 해제·계정 삭제는 여러 커플 서버에만 있다
@@ -441,7 +464,7 @@ fun SettingsScreen() {
                 LinkText("이용약관") { open(Brand.TERMS_URL) }
                 LinkText("개인정보처리방침") { open(Brand.PRIVACY_URL) }
             }
-            Text("${Brand.NAME} ${BuildConfig.VERSION_NAME}", style = T.small, color = p.muted, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp))
+            Text("${Brand.NAME} ${BuildConfig.VERSION_NAME}", style = T.small, color = p.muted, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 20.dp))
         }
     }
     cropping?.let { bmp ->
