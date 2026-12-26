@@ -83,6 +83,8 @@ data class Comment(
     val photos: List<DiaryPhoto> = emptyList(),
     /** 대화에 올린 PDF 하나. body 는 'PDF: 이름'이지만 화면은 카드로 보인다(PdfFile) */
     val file: ChatFile? = null,
+    /** 대화에 올린 동영상 하나. photos[0] 은 그 첫 장면이다(VideoFile) */
+    val video: ChatVideo? = null,
     /** AI 가 남긴 말: authorId 없이 authorName Bot.NAME (서버 features/prep.js) */
     val bot: Boolean = false,
     /** 예전(PR 36) 물음 아래 한 줄 답. 지금은 다른 AI 말과 같이 말풍선으로 보인다 */
@@ -110,6 +112,10 @@ data class Memo(
 /** 일정 대화의 PDF: 저장소 파일 id·이름·바이트 */
 @Serializable
 data class ChatFile(val id: String, val name: String = "", val size: Long = 0)
+
+/** 일정 대화의 동영상: 저장소 파일 id·종류·바이트·길이(밀리초) */
+@Serializable
+data class ChatVideo(val id: String, val type: String = "video/mp4", val size: Long = 0, val ms: Long = 0)
 
 @Serializable
 data class DiaryPhoto(val f: String, val t: String, val w: Int = 1, val h: Int = 1)

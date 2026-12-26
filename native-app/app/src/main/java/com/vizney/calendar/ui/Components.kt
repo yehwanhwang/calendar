@@ -187,9 +187,10 @@ fun rememberAlone(s: com.vizney.calendar.data.Snapshot): Boolean {
 /**
  * 사진 여러 장 고르기 요청: 카톡처럼 누른 순서대로 1, 2, 3 번호가 붙고 그 순서로 돌아온다.
  * room = 더 넣을 수 있는 장수. 여러 장 고르기 창은 2장부터라 한 장만 남았을 때는 받은 쪽에서 자른다.
+ * videos = 동영상도 같이 고를 수 있게(일정 대화).
  */
-fun orderedPhotos(room: Int): PickVisualMediaRequest = PickVisualMediaRequest(
-    mediaType = ActivityResultContracts.PickVisualMedia.ImageOnly,
+fun orderedPhotos(room: Int, videos: Boolean = false): PickVisualMediaRequest = PickVisualMediaRequest(
+    mediaType = if (videos) ActivityResultContracts.PickVisualMedia.ImageAndVideo else ActivityResultContracts.PickVisualMedia.ImageOnly,
     maxItems = room.coerceAtLeast(2),
     isOrderedSelection = true,
 )

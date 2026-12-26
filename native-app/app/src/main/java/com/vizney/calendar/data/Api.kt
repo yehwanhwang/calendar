@@ -5,9 +5,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -21,10 +23,13 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okio.BufferedSink
 import java.io.File
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -57,6 +62,7 @@ private val TEXT = mapOf(
     "not_found" to "지워졌거나 찾을 수 없어요.",
     "unknown_function" to "아직 쓸 수 없는 기능이에요. 앱과 서비스가 업데이트되면 쓸 수 있어요.",
     "photos_not_ready" to "사진을 올릴 준비가 아직 안 됐어요. 잠시 뒤에 다시 해 주세요.",
+    "video_full" to "저장 공간이 거의 찼어요. 예전 동영상을 지우고 다시 올려 주세요.",
     // AI (server/ai.js)
     "ai_not_configured" to "설정 → 내 AI 키에 Claude나 ChatGPT 키를 넣어 주세요.",
     "ai_key_invalid" to "이 키로는 AI를 부를 수 없어요. 키를 다시 복사해 넣어 주세요.",
@@ -128,6 +134,8 @@ object Api {
     private val PDF = "application/pdf".toMediaType()
     private val PHOTO_URL = BuildConfig.API_URL.trimEnd('/') + "/photo"
     private val FILE_URL = BuildConfig.API_URL.trimEnd('/') + "/file/"
+    private val VIDEO_URL = BuildConfig.API_URL.trimEnd('/') + "/video"
+    private val BYTES = "application/octet-stream".toMediaType()
 
     /** 사진 한 벌을 원본 그대로 보내고 파일 id 를 받는다(서버 photo-upload.js). 예전 서버면 ApiError("bad_request"). */
     suspend fun photo(jpeg: ByteArray, token: String): String = upload(jpeg, JPEG, token)
@@ -136,11 +144,18 @@ object Api {
     suspend fun pdf(bytes: ByteArray, token: String): String = upload(bytes, PDF, token)
 
     /** 대화에 붙은 PDF 를 파일로 받는다(서버 photo-upload.js 의 sendFile) */
-    suspend fun fetchPdf(id: String, token: String, into: File) = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(FILE_URL + id).header("Authorization", "Bearer $token").build()
+    suspend fun fetchPdf(id: String, token: String, into: File) = fetch(FILE_URL + id, "application/pdf", token, into)
+
+    /** 대화에 붙은 동영상을 통째로 받는다(갤러리에 저장할 때). 재생은 ui/VideoViewer.kt 가 이어 받으며 한다 */
+    suspend fun fetchVideo(id: String, token: String, into: File) = fetch(videoUrl(id), "video/", token, into)
+
+    fun videoUrl(id: String): String = "$VIDEO_URL/$id"
+
+    private suspend fun fetch(url: String, type: String, token: String, into: File) = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(url).header("Authorization", "Bearer $token").build()
         val refused = try {
             photoClient.newCall(req).execute().use { r ->
-                if (r.isSuccessful && r.header("Content-Type").orEmpty().startsWith("application/pdf")) {
+                if (r.isSuccessful && r.header("Content-Type").orEmpty().startsWith(type)) {
                     into.outputStream().use { out -> r.body!!.byteStream().copyTo(out) }
                     null
                 } else r.body?.string().orEmpty()
@@ -154,8 +169,53 @@ object Api {
         }
     }
 
-    private suspend fun upload(bytes: ByteArray, type: MediaType, token: String): String {
-        val req = Request.Builder().url(PHOTO_URL).header("Authorization", "Bearer $token").post(bytes.toRequestBody(type)).build()
+    private suspend fun upload(bytes: ByteArray, type: MediaType, token: String): String =
+        post(PHOTO_URL, bytes.toRequestBody(type), token).text("id")
+
+    // ---- 동영상 나눠 올리기(서버 video-upload.js) ----
+
+    /** 자리를 잡는다 → (파일 id, 올리기 표) */
+    suspend fun videoOpen(size: Long, token: String): Pair<String, String> =
+        post("$VIDEO_URL?size=$size", ByteArray(0).toRequestBody(BYTES), token).let { it.text("id") to it.text("upload") }
+
+    /** n 번째(1부터) 조각 → etag. onSent = 이번에 보낸 바이트(다시 보내면 0부터) */
+    suspend fun videoPart(id: String, upload: String, n: Int, bytes: ByteArray, token: String, onSent: (Long) -> Unit): String =
+        post("${step(id, "part", upload)}&n=$n", CountingBody(bytes, onSent), token).text("etag")
+
+    /** 조각을 합친다 → 종류 */
+    suspend fun videoDone(id: String, upload: String, etags: List<String>, token: String): String {
+        val body = buildJsonObject { put("etags", JsonArray(etags.map { JsonPrimitive(it) })) }.toString()
+        return post(step(id, "done", upload), body.toRequestBody(BYTES), token).text("type")
+    }
+
+    suspend fun videoDrop(id: String, upload: String, token: String) {
+        post(step(id, "drop", upload), ByteArray(0).toRequestBody(BYTES), token)
+    }
+
+    private fun step(id: String, name: String, upload: String) = "${videoUrl(id)}/$name?upload=${URLEncoder.encode(upload, "UTF-8")}"
+
+    /** 얼마나 보냈는지 알려 주는 본문 */
+    private class CountingBody(private val bytes: ByteArray, private val onSent: (Long) -> Unit) : RequestBody() {
+        override fun contentType() = BYTES
+        override fun contentLength() = bytes.size.toLong()
+        override fun writeTo(sink: BufferedSink) {
+            var at = 0
+            onSent(0)
+            while (at < bytes.size) {
+                val n = minOf(64 * 1024, bytes.size - at)
+                sink.write(bytes, at, n)
+                sink.flush()
+                at += n
+                onSent(at.toLong())
+            }
+        }
+    }
+
+    private fun JsonObject.text(key: String): String = get(key)?.jsonPrimitive?.contentOrNull ?: throw ApiError("server_error")
+
+    /** 바이트를 보내고 답의 data 를 받는다. 그만두면(취소) 보내던 것도 끊는다 */
+    private suspend fun post(url: String, body: RequestBody, token: String): JsonObject {
+        val req = Request.Builder().url(url).header("Authorization", "Bearer $token").post(body).build()
         val (status, text) = suspendCancellableCoroutine<Pair<Int, String>> { cont ->
             val call = photoClient.newCall(req)
             cont.invokeOnCancellation { call.cancel() }
@@ -176,8 +236,8 @@ object Api {
             })
         }
         val obj = runCatching { json.parseToJsonElement(text) as JsonObject }.getOrNull()
-        val id = ((obj?.get("data") as? JsonObject)?.get("id"))?.jsonPrimitive?.contentOrNull
-        if (id != null) return id
+        val data = obj?.get("data") as? JsonObject
+        if (data != null) return data
         val err = obj?.get("error")?.jsonPrimitive?.contentOrNull ?: if (status == 429) "too_many_requests" else "server_error"
         throw ApiError(err.substringBefore(':'), err.substringAfter(':', ""))
     }

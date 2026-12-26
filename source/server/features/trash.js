@@ -30,7 +30,7 @@ export default (ctx) => {
     if (t.kind === 'event') {
       const e = t.rows.events[0];
       const talk = t.rows.comments ?? [];
-      const photos = talk.reduce((n, c) => n + (c.photos?.length ?? 0), 0);
+      const photos = talk.reduce((n, c) => n + (c.video ? 0 : (c.photos?.length ?? 0)), 0);
       return { ...base, title: e.title, date: e.startDate, endDate: e.endDate, time: e.startTime, categoryId: e.categoryId, comments: talk.length, photos, canPurge: true };
     }
     if (t.kind === 'memo') {

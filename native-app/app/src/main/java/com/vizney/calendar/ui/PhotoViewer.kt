@@ -43,6 +43,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.vizney.calendar.data.PhotoSave
 import com.vizney.calendar.data.Photos
+import com.vizney.calendar.domain.ChatVideo
 import com.vizney.calendar.domain.DiaryPhoto
 import com.vizney.calendar.ui.theme.T
 import kotlin.math.max
@@ -79,17 +80,32 @@ fun PhotoViewer(photos: List<DiaryPhoto>, start: Int, onClose: () -> Unit) {
 @Composable
 fun rememberPhotoSaver(): (List<DiaryPhoto>) -> Unit {
     val context = LocalContext.current
-    var pending by remember { mutableStateOf<List<String>>(emptyList()) }
+    val run = rememberGallery()
+    return { photos -> run { PhotoSave.save(context, photos.map { it.f }) } }
+}
+
+/** 동영상을 갤러리에 저장하는 함수 */
+@Composable
+fun rememberVideoSaver(): (ChatVideo) -> Unit {
+    val context = LocalContext.current
+    val run = rememberGallery()
+    return { video -> run { PhotoSave.saveVideo(context, video) } }
+}
+
+/** 갤러리에 쓸 수 있을 때 할 일을 받아, 권한이 필요하면 묻고 나서 한다 */
+@Composable
+private fun rememberGallery(): (() -> Unit) -> Unit {
+    val context = LocalContext.current
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) PhotoSave.save(context, pending) else PhotoSave.toast(context, "사진 저장을 허용해야 저장할 수 있어요.")
-        pending = emptyList()
+        if (ok) pending?.invoke() else PhotoSave.toast(context, "저장을 허용해야 갤러리에 넣을 수 있어요.")
+        pending = null
     }
-    return { photos ->
-        val ids = photos.map { it.f }
+    return { save ->
         if (PhotoSave.needsPermission(context)) {
-            pending = ids
+            pending = save
             ask.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-        } else PhotoSave.save(context, ids)
+        } else save()
     }
 }
 

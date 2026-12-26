@@ -600,5 +600,5 @@ export function createDirectory(env) {
   /** 활성 커플 id 목록(cron 용) */
   const listCouples = () => store.rows('couples').filter((r) => !r.deleted && r.data?.state === 'active').map((r) => r.id);
 
-  return { handle, resolve, sweep, importLegacy, importMissing, vapidKeys, listCouples, legacyCoupleId: () => data('config', 'legacyCouple')?.coupleId ?? null };
+  return { handle, resolve, sweep, importLegacy, importMissing, vapidKeys, listCouples, hasCouple: (id) => !!data('couples', id), legacyCoupleId: () => data('config', 'legacyCouple')?.coupleId ?? null };
 }

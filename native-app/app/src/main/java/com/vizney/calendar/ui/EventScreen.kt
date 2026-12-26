@@ -3,6 +3,7 @@ package com.vizney.calendar.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,6 +50,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -70,6 +73,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.vizney.calendar.data.ChatPdfs
 import com.vizney.calendar.data.ChatUploads
+import com.vizney.calendar.data.ChatVideos
 import com.vizney.calendar.data.Repo
 import com.vizney.calendar.domain.Anniversaries
 import com.vizney.calendar.domain.CalEvent
@@ -84,6 +88,7 @@ import com.vizney.calendar.domain.PdfFile
 import com.vizney.calendar.domain.PhotoFile
 import com.vizney.calendar.domain.Lunar
 import com.vizney.calendar.domain.Recurrence
+import com.vizney.calendar.domain.VideoFile
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
 import com.vizney.calendar.ui.theme.categoryColor
@@ -122,12 +127,19 @@ fun EventScreen(screen: Screen.Event) {
     var viewing by remember { mutableStateOf<Pair<List<DiaryPhoto>, Int>?>(null) }
     val context = LocalContext.current
     val savePhotos = rememberPhotoSaver()
+    val saveVideo = rememberVideoSaver()
+    // 재생 중인 동영상이 붙은 말. 폰을 눕혀도 이어서 보이게 저장해 둔다
+    var watching by rememberSaveable(e.id) { mutableStateOf<String?>(null) }
     val allSending by ChatUploads.sending.collectAsState()
     val sending = allSending.filter { it.eventId == e.id }
-    // 사진 고르기: 고르면 바로 올려서 보낸다(준비물 캡처 등)
+    // 사진·동영상 고르기: 고르면 바로 올려서 보낸다(준비물 캡처 등). 사진은 모아 말 하나, 동영상은 하나마다 말 하나
     val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ChatUploads.MAX)) { uris ->
-        ChatUploads.send(context, e.id, uris)
+        val (videos, photos) = uris.partition { context.contentResolver.getType(it).orEmpty().startsWith("video/") }
+        ChatUploads.send(context, e.id, photos)
+        ChatVideos.send(context, e.id, videos)
     }
+    val allVideos by ChatVideos.sending.collectAsState()
+    val sendingVideos = allVideos.filter { it.eventId == e.id }
     // PDF 고르기: 폰의 파일 고르기 창이 열리고, 고르면 바로 올려 카드로 보낸다
     val pickPdfs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> ChatPdfs.send(context, e.id, uris) }
     val allPdfs by ChatPdfs.sending.collectAsState()
@@ -135,7 +147,7 @@ fun EventScreen(screen: Screen.Event) {
     val openingPdf by ChatPdfs.opening.collectAsState()
     // 대화는 메신저처럼 아래부터 쌓는다(reverseLayout: 0번 = 가장 최근 말). 처음 열 때도,
     // 위 요약을 펼치거나 키보드가 떠서 칸이 줄어도 최근 말이 보인다.
-    val shown = comments.size + sending.size + sendingPdfs.size
+    val shown = comments.size + sending.size + sendingPdfs.size + sendingVideos.size
     val list = rememberLazyListState()
     // 대화가 없으면 화면이 허전하지 않게 메모·준비물을 펼쳐서 연다.
     var detailOpen by remember(e.id) { mutableStateOf(shown == 0) }
@@ -185,6 +197,7 @@ fun EventScreen(screen: Screen.Event) {
                     PdfCard(f.name, "올리는 중", waiting = true)
                 }
             }
+            items(sendingVideos.asReversed(), key = { it.key }) { job -> SendingVideo(job) }
             items(sending.asReversed(), key = { it.key }) { job -> SendingBubble(job) }
             // 짝·AI 말은 같은 모양: 같은 사람이 이어 말하면 첫 말에만 프사·이름(domain/ChatRun.kt)
             itemsIndexed(comments.asReversed(), key = { _, it -> it.id }) { ri, c ->
@@ -193,7 +206,7 @@ fun EventScreen(screen: Screen.Event) {
                     c, mine = c.authorId == s.userId, first = !ChatRun.sameRun(older, c),
                     name = if (c.bot) bot.name else c.authorName ?: s.nameOf(c.authorId),
                     photo = if (c.bot) bot.avatar?.t else s.avatarOf(c.authorId),
-                    onLong = { picking = c }, onReact = { Repo.toggleReaction(c.id, it) }, onPhoto = { viewing = c.photos to it },
+                    onLong = { picking = c }, onReact = { Repo.toggleReaction(c.id, it) }, onPhoto = { if (c.video != null) watching = c.id else viewing = c.photos to it },
                     opening = c.file != null && c.file.id == openingPdf, onFile = { ChatPdfs.open(context, it) },
                 )
             }
@@ -202,9 +215,9 @@ fun EventScreen(screen: Screen.Event) {
         if (!(addingCheck && imeOpen)) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 Modifier.size(46.dp).clip(CircleShape).border(1.5.dp, p.ink, CircleShape)
-                    .clickable(onClickLabel = "사진·PDF 보내기") { attaching = true },
+                    .clickable(onClickLabel = "사진·동영상·PDF 보내기") { attaching = true },
                 contentAlignment = Alignment.Center,
-            ) { Icon(Ic.plus, "사진·PDF 보내기", tint = p.ink, modifier = Modifier.size(22.dp)) }
+            ) { Icon(Ic.plus, "사진·동영상·PDF 보내기", tint = p.ink, modifier = Modifier.size(22.dp)) }
             BasicTextField(
                 draft, { draft = it },
                 textStyle = T.body.copy(color = p.ink),
@@ -226,12 +239,13 @@ fun EventScreen(screen: Screen.Event) {
     }
 
     viewing?.let { (photos, i) -> PhotoViewer(photos, i) { viewing = null } }
+    watching?.let { id -> s.comments[id]?.video?.let { VideoViewer(it) { watching = null } } }
 
-    // 입력 칸 왼쪽 + 를 누르면: 사진과 PDF 중에 고른다
+    // 입력 칸 왼쪽 + 를 누르면: 사진·동영상과 PDF 중에 고른다
     if (attaching) {
         ModalBottomSheet(onDismissRequest = { attaching = false }, containerColor = p.bg) {
             Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
-                SheetAction(Ic.photo, "사진") { attaching = false; pickPhotos.launch(orderedPhotos(ChatUploads.MAX)) }
+                SheetAction(Ic.photo, "사진·동영상") { attaching = false; pickPhotos.launch(orderedPhotos(ChatUploads.MAX, videos = true)) }
                 SheetAction(Ic.file, "PDF") { attaching = false; pickPdfs.launch(arrayOf("application/pdf")) }
             }
         }
@@ -251,7 +265,8 @@ fun EventScreen(screen: Screen.Event) {
                 }
                 Spacer(Modifier.height(16.dp))
                 if (c.body.isNotBlank() && !c.pending && c.file == null) SheetAction(Ic.copy, "글 복사") { copyTalk(context, c.body); picking = null }
-                if (c.photos.isNotEmpty()) SheetAction(Ic.download, PhotoFile.label(c.photos.size)) { savePhotos(c.photos); picking = null }
+                if (c.video != null) SheetAction(Ic.download, "동영상 저장") { saveVideo(c.video); picking = null }
+                else if (c.photos.isNotEmpty()) SheetAction(Ic.download, PhotoFile.label(c.photos.size)) { savePhotos(c.photos); picking = null }
                 // 내 말과 AI 말은 지울 수 있다
                 if (c.authorId == s.userId || c.bot) SheetAction(Ic.trash, "메시지 지우기", tint = p.red) { Repo.deleteComment(c.id); picking = null }
             }
@@ -259,7 +274,7 @@ fun EventScreen(screen: Screen.Event) {
     }
 }
 
-/** 아래에서 뜨는 창의 한 줄(글 복사·사진 저장·지우기, 사진·PDF 고르기) */
+/** 아래에서 뜨는 창의 한 줄(글 복사·사진 저장·지우기, 사진·동영상·PDF 고르기) */
 @Composable
 private fun SheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color = LocalPalette.current.ink, onClick: () -> Unit) {
     Row(
@@ -427,11 +442,10 @@ private fun Bubble(c: Comment, mine: Boolean, first: Boolean, name: String, phot
             if (c.photos.isNotEmpty()) {
                 PhotoGrid(c.photos.size, ratioOf = { c.photos[it].w.toFloat() / c.photos[it].h.coerceAtLeast(1) }) { i, mod ->
                     val ph = c.photos[i]
-                    DriveImage(
-                        ph.t,
-                        mod.combinedClickable(onClickLabel = "사진 크게 보기", onClick = { onPhoto(i) }, onLongClick = onLong, onLongClickLabel = "반응·저장·지우기"),
-                        alignment = Alignment.TopCenter,
-                    )
+                    Box(mod.combinedClickable(onClickLabel = if (c.video != null) "동영상 재생" else "사진 크게 보기", onClick = { onPhoto(i) }, onLongClick = onLong, onLongClickLabel = "반응·저장·지우기")) {
+                        DriveImage(ph.t, Modifier.fillMaxSize(), alignment = Alignment.TopCenter)
+                        if (c.video != null) PlayMark(c.video.ms)
+                    }
                 }
             }
             // PDF 말의 body 는 옛 앱용 글이라 카드만 보인다
@@ -549,6 +563,41 @@ private fun PdfCard(name: String, sub: String, action: Modifier = Modifier, wait
         Column(Modifier.weight(1f)) {
             Text(name, style = T.sans(15.sp, FontWeight.Bold), color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, style = T.sans(12.sp), color = p.muted)
+        }
+    }
+}
+
+/** 동영상 첫 장면 위의 재생 표시와 길이 */
+@Composable
+private fun PlayMark(ms: Long) {
+    val shade = Color(0x9E000000)
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.align(Alignment.Center).size(52.dp).clip(CircleShape).background(shade), contentAlignment = Alignment.Center) {
+            Icon(Ic.play, null, tint = Color.White, modifier = Modifier.size(26.dp))
+        }
+        if (ms > 0) Text(
+            VideoFile.time(ms), style = T.sans(12.sp, FontWeight.SemiBold), color = Color.White,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(999.dp)).background(shade).padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+    }
+}
+
+/** 올리는 중인 동영상: 첫 장면을 흐리게 두고 줄이기·올리기가 얼마나 됐는지 막대로 */
+@Composable
+private fun SendingVideo(job: ChatVideos.Sending) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), horizontalArrangement = Arrangement.End) {
+        Column(horizontalAlignment = Alignment.End) {
+            PhotoGrid(1, ratioOf = { job.ratio }) { _, mod ->
+                Box(mod.background(p.soft)) {
+                    job.poster?.let { Image(it, null, Modifier.fillMaxSize().alpha(0.45f), contentScale = ContentScale.Crop) }
+                    Box(Modifier.align(Alignment.BottomCenter).padding(14.dp).fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(p.line)) {
+                        Box(Modifier.fillMaxWidth(job.progress.coerceIn(0f, 1f)).height(4.dp).background(p.ink))
+                    }
+                }
+            }
+            val pct = (job.progress * 100).toInt().coerceIn(0, 100)
+            Text((if (job.shrinking) "줄이는 중" else "올리는 중") + if (pct > 0) " $pct%" else "", style = T.sans(11.sp), color = p.muted, modifier = Modifier.padding(top = 3.dp, end = 4.dp))
         }
     }
 }

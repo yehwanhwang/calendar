@@ -2500,6 +2500,79 @@ textarea {
   display: block;
 }
 
+/* 일정 대화 속 동영상: 첫 장면 + 재생 표시, 올리는 중 막대 */
+.bubble-photos button {
+  position: relative;
+}
+
+.play-mark {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+}
+
+.play-mark svg {
+  box-sizing: content-box;
+  padding: 13px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.62);
+}
+
+.play-mark small {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: rgb(0 0 0 / 0.62);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 17px;
+}
+
+.video-up img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  opacity: 0.45;
+}
+
+.video-up i {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--sep);
+  overflow: hidden;
+}
+
+.video-up i b {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--label);
+  transition: width 0.2s;
+}
+
+.viewer-video {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding-bottom: var(--safe-b);
+}
+
+.viewer-video video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
 .composer .attach {
   width: 36px;
   height: 36px;

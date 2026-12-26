@@ -117,6 +117,30 @@ http
       });
       return;
     }
+    // 동영상: 나눠 올리기·이어 보기
+    if (u.pathname.startsWith('/api/video') && !legacy) {
+      const url = u.pathname.slice('/api'.length) + u.search;
+      const auth = req.headers.authorization ?? null;
+      const json = (o) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(o));
+      };
+      if (req.method === 'GET') {
+        void fresh.playVideo(auth, url, req.headers.range ?? null).then((out) => {
+          if (!out.ok) return json(out);
+          res.writeHead(out.status, out.headers);
+          res.end(out.body);
+        });
+        return;
+      }
+      const parts = [];
+      req.on('data', (c) => parts.push(c));
+      req.on('end', async () => {
+        const out = await fresh.uploadVideo(auth, url, Buffer.concat(parts)).catch(() => ({ ok: false, error: 'server_error' }));
+        setTimeout(() => json(out), slow ? 1200 : 0);
+      });
+      return;
+    }
     if (u.pathname === '/fake-kakao') {
       const back = (n) => `${u.searchParams.get('redirect_uri')}?code=u${n}&state=${encodeURIComponent(u.searchParams.get('state'))}`;
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

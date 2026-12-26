@@ -155,7 +155,7 @@ export default (ctx) => {
     if (e.memo?.trim()) lines.push(`메모: ${e.memo.trim().slice(0, 600)}`);
     if (e.checklist?.length) lines.push(`준비물(이미 있음): ${e.checklist.map((c) => c.text).join(', ').slice(0, 400)}`);
     const chat = commentsOf(e.id).slice(-chatN);
-    if (chat.length) lines.push(`대화:\n${chat.map((c) => `  ${who(c)}: ${(c.body || (c.photos?.length ? `(사진 ${c.photos.length}장)` : '')).slice(0, 200)}`).join('\n')}`);
+    if (chat.length) lines.push(`대화:\n${chat.map((c) => `  ${who(c)}: ${(c.body || (c.video ? '(동영상)' : c.photos?.length ? `(사진 ${c.photos.length}장)` : '')).slice(0, 200)}`).join('\n')}`);
     return lines.join('\n');
   }
 
