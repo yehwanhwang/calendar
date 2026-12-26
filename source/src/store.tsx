@@ -372,7 +372,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [events, saveEvent, todoCategory, categories, repo, reload],
   );
 
-  /** 일정에 준비물 한 줄 더하기: 편집에 들어가지 않고 일정 방·할 일 칸에서 바로(2026-12-24 사용자) */
+  /** 일정에 준비물 한 줄 더하기: 편집에 들어가지 않고 일정 방에서 바로(2026-12-24 사용자) */
   const addCheck = useCallback(
     async (eventId: string, text: string) => {
       const e = events.find((x) => x.id === eventId);

@@ -5,7 +5,7 @@ import { Icon } from './ui';
 
 /**
  * 일정의 준비물(할 일 목록이면 할 일): 바로 체크하고, 눌러서 고치고, 맨 아래 칸에서 엔터로 연달아 넣는다.
- * 편집 화면에 들어가지 않는다(2026-12-24 사용자). 일정 방과, 그날 목록의 일정 바로 아래에서 같이 쓴다.
+ * 편집 화면에 들어가지 않는다(2026-12-24 사용자). 일정 방에서만 쓴다: 그날 목록에는 보이기만 한다(2026-12-26 사용자).
  */
 export function EventChecks({ event, todo = false, canEdit = true, focusAdd = false, onEmptied }: { event: CalEvent; todo?: boolean; canEdit?: boolean; focusAdd?: boolean; onEmptied?: () => void }) {
   const { user, nameOf, saveEvent, deleteEvent, addCheck, catOf, showToast } = useStore();

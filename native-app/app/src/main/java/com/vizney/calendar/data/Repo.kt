@@ -822,7 +822,7 @@ object Repo {
         else saveEvent(CalEvent(id = Dates.newId(), title = "할 일", categoryId = cat.id, startDate = date, endDate = date, checklist = listOf(item)))
     }
 
-    /** 일정에 준비물 한 줄 더하기: 편집에 들어가지 않고 일정 방·할 일 칸에서 바로(2026-12-24 사용자) */
+    /** 일정에 준비물 한 줄 더하기: 편집에 들어가지 않고 일정 방에서 바로(2026-12-24 사용자) */
     fun addCheck(eventId: String, text: String) {
         val e = _data.value?.events?.get(eventId) ?: return
         val t = text.trim().take(200)

@@ -41,12 +41,4 @@ class PrepTodosTest {
         assertEquals(mapOf("2026-12-28" to listOf("내것-난로")), view(*list))
         assertEquals(2, view(*list, partner = true)["2026-12-28"]?.size)
     }
-
-    @Test fun targetsIncludeEventsWithoutItems() {
-        val list = listOf(
-            ev("저녁", "2026-12-28", items = arrayOf()).copy(startTime = "18:00"), ev("아침", "2026-12-28").copy(startTime = "08:00"),
-            ev("지난", "2026-12-21", items = arrayOf()), ev("할일", "2026-12-28", cat = "todo"),
-        )
-        assertEquals(mapOf("2026-12-28" to listOf("아침", "저녁")), PrepTodos.eventsByDate(list, cats, "a", false, today).mapValues { (_, v) -> v.map { it.event.id } })
-    }
 }

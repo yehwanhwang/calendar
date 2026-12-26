@@ -13,22 +13,14 @@ data class PrepTodo(val occ: Occurrence, val item: ChecklistItem) {
  */
 object PrepTodos {
     fun byDate(events: Collection<CalEvent>, categories: Map<String, Category>, myRole: String?, showPartner: Boolean, today: String): Map<String, List<PrepTodo>> =
-        eventsByDate(events, categories, myRole, showPartner, today)
-            .mapValues { (_, occs) -> occs.flatMap { o -> o.event.checklist.map { PrepTodo(o, it) } } }
-            .filterValues { it.isNotEmpty() }
-
-    /**
-     * 그날 할 일로 세는 준비물의 일정을 날짜별로(아직 준비물이 없는 일정도). 그날 목록에서 이 일정들 바로 아래에
-     * 준비물과 '준비물 추가' 칸이 딸려 나온다.
-     */
-    fun eventsByDate(events: Collection<CalEvent>, categories: Map<String, Category>, myRole: String?, showPartner: Boolean, today: String): Map<String, List<Occurrence>> =
         events.asSequence()
             .filter { e ->
                 val cat = categories[e.categoryId]
-                cat?.isTodo != true &&
+                e.checklist.isNotEmpty() && cat?.isTodo != true &&
                     (cat == null || cat.owner == "both" || cat.owner == myRole || showPartner)
             }
             .mapNotNull { Recurrence.next(it, today) }
             .sortedWith(compareBy({ it.event.startTime ?: "" }, { it.event.title }))
-            .groupBy { it.date }
+            .flatMap { o -> o.event.checklist.map { PrepTodo(o, it) } }
+            .groupBy { it.occ.date }
 }

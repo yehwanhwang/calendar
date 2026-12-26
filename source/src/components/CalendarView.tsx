@@ -9,10 +9,9 @@ import type { CalEvent, CalTab, ChecklistItem, Occurrence } from '../lib/types';
 import { REPEAT_LABEL } from '../lib/types';
 import { formatLunar } from '../lib/lunar';
 import { dayStickers, stickersOf } from '../lib/marks';
-import { PARTNER_TODOS, prepEvents, prepTodos, type PrepTodo } from '../lib/prepTodos';
+import { PARTNER_TODOS, prepTodos, type PrepTodo } from '../lib/prepTodos';
 import { periodBand, periodLabel, periodView, togglePeriod } from '../lib/period';
 import { isDemo } from '../lib/config';
-import { EventChecks } from './EventChecks';
 import { Icon, IconBtn, SettingsButton, Sheet } from './ui';
 import { PERIOD_TAB, allTabDays, tabDayLabel, tabDots, tabRecord, tabSlots } from '../lib/calTabs';
 import { CategoryFilterSheet } from './CategoryViews';
@@ -167,8 +166,6 @@ export function CalendarView({
   }, [todoLists]);
   // 일정 준비물도 그날 할 일로 같이 센다(2026-12-22 사용자 '준비물도 할 일에 포함돼서 밖에서 같이 보여야')
   const prepByDate = useMemo(() => prepTodos(calEvents, catOf, me?.role ?? null, hidden.has(PARTNER_TODOS), today), [calEvents, catOf, me?.role, hidden, today]);
-  // 준비물을 일정 아래에 붙여 보이는 그날 일정(준비물이 아직 없어도 추가 칸이 있다)
-  const prepEventsByDate = useMemo(() => prepEvents(calEvents, catOf, me?.role ?? null, hidden.has(PARTNER_TODOS), today), [calEvents, catOf, me?.role, hidden, today]);
   // 날짜마다 그날 일정 (칸마다 다시 세지 않게 한 번에)
   const byDate = useMemo(() => {
     const m = new Map<string, Occurrence[]>();
@@ -283,8 +280,7 @@ export function CalendarView({
 
   const selectedTodos = todoByDate.get(cursor.selected) ?? [];
   const selectedPreps = prepByDate.get(cursor.selected) ?? [];
-  const selectedPrepEvents = prepEventsByDate.get(cursor.selected) ?? [];
-  const showTodoCard = !inTab && (selectedTodos.length > 0 || canWriteTodo);
+  const showTodoCard = !inTab && (selectedTodos.length > 0 || selectedPreps.length > 0 || canWriteTodo);
   const isThisYear = cursor.y === parts(today).y;
 
   const tabPanel =
@@ -482,7 +478,6 @@ export function CalendarView({
         occs={dayOccs}
         todos={evTab ? NO_EVENTS : selectedTodos}
         preps={evTab ? NO_PREPS : selectedPreps}
-        prepTargets={selectedPrepEvents}
         showTodoCard={showTodoCard}
       />
       )}
@@ -530,7 +525,6 @@ export function CalendarView({
               occs={dayOccs}
               todos={evTab ? NO_EVENTS : selectedTodos}
               preps={evTab ? NO_PREPS : selectedPreps}
-              prepTargets={selectedPrepEvents}
               showTodoCard={showTodoCard}
             />
           ))}
@@ -552,7 +546,6 @@ function DayPanel({
   occs,
   todos,
   preps,
-  prepTargets,
   showTodoCard,
 }: {
   date: string;
@@ -567,8 +560,6 @@ function DayPanel({
   todos: CalEvent[];
   /** 그날 시작하는 일정의 준비물 */
   preps: PrepTodo[];
-  /** 준비물을 아래에 붙여 보일 일정 */
-  prepTargets: Occurrence[];
   showTodoCard: boolean;
 }) {
   const items = [...todos.flatMap((e) => e.checklist), ...preps.map((x) => x.c)];
@@ -583,13 +574,13 @@ function DayPanel({
         {onSticker && <IconBtn icon="smile" label="스티커 붙이기" onClick={onSticker} />}
       </header>
       <div className="dp-body">
-        {showTodoCard && <TodoCard date={date} lists={todos} />}
+        {showTodoCard && <TodoCard date={date} lists={todos} preps={preps} />}
         {occs.length === 0 ? (
           !showTodoCard && <p className="empty-day">일정 없음</p>
         ) : (
           <ul className="rows">
             {occs.map((o) => (
-              <EventRow key={o.key} o={o} day={date} preps={prepTargets.some((x) => x.key === o.key)} />
+              <EventRow key={o.key} o={o} day={date} />
             ))}
           </ul>
         )}
@@ -618,7 +609,6 @@ function DaySheet({
   occs,
   todos,
   preps,
-  prepTargets,
   showTodoCard,
 }: {
   open: boolean;
@@ -635,8 +625,6 @@ function DaySheet({
   todos: CalEvent[];
   /** 그날 시작하는 일정의 준비물 */
   preps: PrepTodo[];
-  /** 준비물을 아래에 붙여 보일 일정 */
-  prepTargets: Occurrence[];
   showTodoCard: boolean;
 }) {
   const sheetRef = useRef<HTMLElement>(null);
@@ -731,13 +719,13 @@ function DaySheet({
         </div>
       </div>
       <div className="sheet-body">
-        {showTodoCard && <TodoCard date={date} lists={todos} />}
+        {showTodoCard && <TodoCard date={date} lists={todos} preps={preps} />}
         {occs.length === 0 ? (
           !showTodoCard && <p className="empty-day">일정 없음</p>
         ) : (
           <ul className="rows">
             {occs.map((o) => (
-              <EventRow key={o.key} o={o} day={date} preps={prepTargets.some((x) => x.key === o.key)} />
+              <EventRow key={o.key} o={o} day={date} />
             ))}
           </ul>
         )}
@@ -855,8 +843,7 @@ function AnniversaryListSheet({ events, today, onClose }: { events: CalEvent[]; 
   );
 }
 
-/** 그날 일정 한 줄. preps 면 준비물과 추가 칸이 바로 아래에 딸려 나온다(2026-12-24 사용자 '일정 아래에 딸려서 나오는 방식이 낫지 않을까') */
-function EventRow({ o, day, preps }: { o: Occurrence; day: string; preps: boolean }) {
+function EventRow({ o, day }: { o: Occurrence; day: string }) {
   const { catOf, oneCategory } = useStore();
   const e = o.event;
   const cat = catOf(e);
@@ -882,7 +869,7 @@ function EventRow({ o, day, preps }: { o: Occurrence; day: string; preps: boolea
       : e.repeat !== 'none'
         ? REPEAT_LABEL[e.repeat]
         : '';
-  const checks = !preps && e.checklist.length ? `준비물 ${e.checklist.filter((c) => c.done).length}/${e.checklist.length}` : '';
+  const checks = e.checklist.length ? `준비물 ${e.checklist.filter((c) => c.done).length}/${e.checklist.length}` : '';
   const sub = [years > 0 ? `${years}주년` : '', oneCategory ? '' : cat.name, repeat, checks].filter(Boolean).join(' · ');
   return (
     <li>
@@ -904,21 +891,16 @@ function EventRow({ o, day, preps }: { o: Occurrence; day: string; preps: boolea
           {bottom && <span className="end">{bottom}</span>}
         </span>
       </button>
-      {preps && (
-        <div className="ev-preps">
-          <EventChecks event={e} />
-        </div>
-      )}
     </li>
   );
 }
 
-/** 그날 할 일: 미리 알림 앱처럼 동그라미를 눌러 체크하고, 바로 아래 줄에 이어서 적는다. 일정의 준비물은 여기 말고 그 일정 바로 아래에(EventRow) */
-function TodoCard({ date, lists }: { date: string; lists: CalEvent[] }) {
+/** 그날 할 일: 미리 알림 앱처럼 동그라미를 눌러 체크하고, 바로 아래 줄에 이어서 적는다. 그날 일정의 준비물도 일정 이름을 달고 같이 보인다 */
+function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; preps: PrepTodo[] }) {
   const { todoCategory, canWriteTodo, saveEvent, addTodo, showToast, user, partner } = useStore();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  const items: Array<{ e: CalEvent; c: ChecklistItem }> = lists.flatMap((e) => e.checklist.map((c) => ({ e, c })));
+  const items: Array<{ e: CalEvent; c: ChecklistItem; occ?: Occurrence }> = [...lists.flatMap((e) => e.checklist.map((c) => ({ e, c }))), ...preps];
   const done = items.filter((x) => x.c.done).length;
 
   const toggle = async (e: CalEvent, id: string) => {
@@ -968,9 +950,9 @@ function TodoCard({ date, lists }: { date: string; lists: CalEvent[] }) {
           </span>
         )}
       </button>
-      {items.map(({ e, c }) => (
+      {items.map(({ e, c, occ }) => (
         <div key={c.id} className={`todo-item ${c.done ? 'done' : ''}`}>
-          {canWriteTodo ? (
+          {canWriteTodo || occ ? (
             <button type="button" className={`circle-check ${c.done ? 'on' : ''}`} role="checkbox" aria-checked={c.done} aria-label={c.text} onClick={() => toggle(e, c.id)}>
               {c.done && <Icon name="check" size={13} weight={2.6} />}
             </button>
@@ -980,6 +962,11 @@ function TodoCard({ date, lists }: { date: string; lists: CalEvent[] }) {
             </span>
           )}
           <span className="txt">{c.text}</span>
+          {occ && (
+            <button type="button" className="todo-from" aria-label={`${e.title} 일정 열기`} onClick={() => go(`/event/${e.id}?d=${occ.date}`)}>
+              {e.title}
+            </button>
+          )}
         </div>
       ))}
       {canWriteTodo && (
