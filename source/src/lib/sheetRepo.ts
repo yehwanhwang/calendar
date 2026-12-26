@@ -13,6 +13,7 @@ import { isNativeApp, kakaoLogin, kakaoLogout } from './native';
 import type { AuthUser, Repo, Table } from './repo';
 import { config } from './config';
 import { newId } from './dates';
+import { pdfBody, type PdfFile } from './pdfFile';
 import { normalizeInvite } from './brand';
 
 const SESSION_KEY = 'couple.session';
@@ -602,10 +603,11 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
       .filter((c) => c.eventId === eventId)
       .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
   },
-  async addComment(eventId, body, photos = []) {
-    const c: Comment = { id: newId(), eventId, authorId: me(), authorName: null, body, createdAt: nowIso(), reactions: [], ...(photos.length ? { photos } : {}) };
+  async addComment(eventId, body, photos = [], file) {
+    const extra = { ...(photos.length ? { photos } : {}), ...(file ? { file } : {}) };
+    const c: Comment = { id: newId(), eventId, authorId: me(), authorName: null, body: file ? pdfBody(file) : body, createdAt: nowIso(), reactions: [], ...extra };
     put('comments', c);
-    void send([`comments:${c.id}`], 'addComment', { id: c.id, eventId, body, ...(photos.length ? { photos } : {}) }, (d) => put('comments', d as Comment));
+    void send([`comments:${c.id}`], 'addComment', { id: c.id, eventId, body, ...extra }, (d) => put('comments', d as Comment));
     return c;
   },
   async deleteComment(id) {

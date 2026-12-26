@@ -1,3 +1,4 @@
+import type { PdfFile } from './pdfFile';
 import type { Activity, CalEvent, Category, Comment, CoupleInfo, DiaryPhoto, DiaryPost, Member, MemberPrefs, Memo, TrashItem } from './types';
 
 export type Table = 'events' | 'comments' | 'reactions' | 'memos' | 'members' | 'categories' | 'activity' | 'diary';
@@ -54,7 +55,7 @@ export interface Repo {
 
   // 일정 방 대화
   listComments(eventId: string): Promise<Comment[]>;
-  addComment(eventId: string, body: string, photos?: DiaryPhoto[]): Promise<Comment>;
+  addComment(eventId: string, body: string, photos?: DiaryPhoto[], file?: PdfFile): Promise<Comment>;
   deleteComment(id: string): Promise<void>;
   toggleReaction(commentId: string, emoji: string): Promise<void>;
   searchComments(q: string): Promise<Comment[]>;
@@ -70,6 +71,10 @@ export interface Repo {
   uploadPhoto(full: Blob, thumb: Blob, date: string): Promise<Pick<DiaryPhoto, 'f' | 't'>>;
   /** 사진을 화면에 띄울 주소(blob:). 이 기기에 한 번 받아 두면 다시 받지 않는다. */
   photoUrl(fileId: string): Promise<string>;
+  /** 일정 대화의 PDF: 먼저 올린 뒤 addComment 의 file 로 붙인다 */
+  uploadPdf(file: File): Promise<PdfFile>;
+  /** 대화에 붙은 PDF 를 받는다 */
+  pdfBlob(fileId: string): Promise<Blob>;
   saveDiary(p: DiaryPost): Promise<DiaryPost>;
   deleteDiary(id: string): Promise<void>;
   likeDiary(id: string): Promise<void>;

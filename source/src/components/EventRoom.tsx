@@ -13,6 +13,7 @@ import { botProfile, worthReading } from '../lib/bot';
 import { sameRun } from '../lib/chatRun';
 import { BotAvatar, Face } from './BotAvatar';
 import { EventChecks } from './EventChecks';
+import { PdfCard, usePdf } from './PdfCard';
 import { PhotoImg, Viewer } from './DiaryView';
 import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
 
@@ -32,6 +33,8 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   const [uploading, setUploading] = useState<{ previews: string[]; done: number } | null>(null);
   const [viewer, setViewer] = useState<{ photos: DiaryPhoto[]; start: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const pdfRef = useRef<HTMLInputElement>(null);
+  const pdf = usePdf(event, (c) => setComments((l) => (l.some((x) => x.id === c.id) ? l : [...l, c])));
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const firstLoad = useRef(true);
@@ -82,7 +85,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
       return;
     }
     endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
-  }, [comments.length, uploading !== null]);
+  }, [comments.length, uploading !== null, pdf.sending.length]);
 
   // 위 요약을 펼치거나 접어 대화 칸 높이가 바뀌어도 최근 말이 보이게
   useEffect(() => {
@@ -345,7 +348,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
             </div>
           </>
         )}
-        {comments.length === 0 && !uploading && <p className="hint pad-x">{emptyHint}</p>}
+        {comments.length === 0 && !uploading && !pdf.sending.length && <p className="hint pad-x">{emptyHint}</p>}
         <ul className="bubbles">
           {comments.map((c, i) => {
             if (c.bot) {
@@ -430,7 +433,10 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
                     ))}
                   </div>
                 )}
-                {(c.body || !c.photos?.length) && (
+                {c.file && (
+                  <PdfCard file={c.file} state={pdf.opening === c.file.id ? '여는 중' : undefined} onOpen={() => void pdf.open(c.file!)} onMenu={() => setPicker(c.id)} />
+                )}
+                {!c.file && (c.body || !c.photos?.length) && (
                   <button type="button" className="bubble" aria-expanded={picker === c.id} onClick={() => setPicker(picker === c.id ? null : c.id)}>
                     {c.body}
                   </button>
@@ -490,6 +496,11 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
               </span>
             </li>
           )}
+          {pdf.sending.map((f) => (
+            <li key={f.key} className="mine">
+              <PdfCard file={f} state="올리는 중" />
+            </li>
+          ))}
         </ul>
         <div ref={endRef} />
       </div>
@@ -525,6 +536,21 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
                 e.preventDefault();
                 void send();
               }
+            }}
+          />
+          <button type="button" className="clip" onClick={() => pdfRef.current?.click()} aria-label="PDF 보내기" title="PDF 보내기">
+            <Icon name="clip" size={20} />
+          </button>
+          <input
+            ref={pdfRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            multiple
+            hidden
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              e.target.value = '';
+              void pdf.send(files);
             }}
           />
           <button type="button" className="send" disabled={!text.trim() || sending} onClick={send} aria-label="보내기">
