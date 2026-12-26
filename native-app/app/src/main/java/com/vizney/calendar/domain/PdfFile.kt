@@ -10,7 +10,8 @@ object PdfFile {
     const val MAX = 20L * 1024 * 1024
     /** 한 번에 고르는 수(하나마다 말 하나) */
     const val PER_PICK = 5
-    const val NAME_MAX = 120
+    /** 폰에 저장할 때 파일 이름 한도(255바이트) 안에 드는 길이 */
+    const val NAME_MAX = 64
     private val HIDDEN = Regex("[\\u0000-\\u001f\\u007f\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]")
 
     /** 이름에서 폴더·제어 문자를 빼고 너무 길면 줄인다. 끝은 늘 .pdf */
@@ -30,6 +31,9 @@ object PdfFile {
 
     /** 앞부분에 %PDF- 가 있는지(이름만 .pdf 인 다른 파일을 거른다) */
     fun looksPdf(head: ByteArray): Boolean = String(head, 0, minOf(head.size, 1024), Charsets.ISO_8859_1).contains("%PDF-")
+
+    /** 폰에 받아 둘 폴더 이름: 서버가 준 id 에서 글자·숫자만 */
+    fun folder(id: String): String = id.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' }.ifEmpty { "_" }
 
     /** 옛 앱에 보이는 글(서버가 같은 글로 저장한다) */
     fun body(name: String) = "PDF: $name"

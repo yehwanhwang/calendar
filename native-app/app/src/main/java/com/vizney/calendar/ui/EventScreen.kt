@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
@@ -67,16 +68,19 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.vizney.calendar.data.ChatPdfs
 import com.vizney.calendar.data.ChatUploads
 import com.vizney.calendar.data.Repo
 import com.vizney.calendar.domain.Anniversaries
 import com.vizney.calendar.domain.CalEvent
+import com.vizney.calendar.domain.ChatFile
 import com.vizney.calendar.domain.ChatRun
 import com.vizney.calendar.domain.Comment
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.DiaryPhoto
 import com.vizney.calendar.domain.Labels
 import com.vizney.calendar.domain.Occurrence
+import com.vizney.calendar.domain.PdfFile
 import com.vizney.calendar.domain.PhotoFile
 import com.vizney.calendar.domain.Lunar
 import com.vizney.calendar.domain.Recurrence
@@ -123,9 +127,14 @@ fun EventScreen(screen: Screen.Event) {
     val pickPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(ChatUploads.MAX)) { uris ->
         ChatUploads.send(context, e.id, uris)
     }
+    // PDF 고르기: 폰의 파일 고르기 창이 열리고, 고르면 바로 올려 카드로 보낸다
+    val pickPdfs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> ChatPdfs.send(context, e.id, uris) }
+    val allPdfs by ChatPdfs.sending.collectAsState()
+    val sendingPdfs = allPdfs.filter { it.eventId == e.id }
+    val openingPdf by ChatPdfs.opening.collectAsState()
     // 대화는 메신저처럼 아래부터 쌓는다(reverseLayout: 0번 = 가장 최근 말). 처음 열 때도,
     // 위 요약을 펼치거나 키보드가 떠서 칸이 줄어도 최근 말이 보인다.
-    val shown = comments.size + sending.size
+    val shown = comments.size + sending.size + sendingPdfs.size
     val list = rememberLazyListState()
     // 대화가 없으면 화면이 허전하지 않게 메모·준비물을 펼쳐서 연다.
     var detailOpen by remember(e.id) { mutableStateOf(shown == 0) }
@@ -161,14 +170,19 @@ fun EventScreen(screen: Screen.Event) {
         EventSummary(e, occ, cat?.name, categoryColor(cat?.color, p.dark), showCat = cat?.isTodo == true || cat?.tab == true || !s.oneCategory, canHeart = cat?.isTodo != true, expanded = detailOpen, onToggle = { detailOpen = !detailOpen }, onAdding = { addingCheck = it }, nameOf = { s.nameOf(it) })
         val bot = s.bot
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true, contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp)) {
-            if (comments.isEmpty() && sending.isEmpty()) item {
+            if (shown == 0) item {
                 Text(
                     when {
-                        !alone -> "이 일정에 대해 이야기하거나 준비물 캡처를 올려 보세요. 날씨·길 상황을 물으면 AI도 대화에 들어와 찾아봐 줘요."
-                        aiOn -> "날씨·길 상황처럼 궁금한 걸 적으면 AI가 찾아봐 답해 줘요. 메모나 준비물 캡처를 남겨 둬도 좋아요."
-                        else -> "메모나 준비물 캡처를 남겨 보세요. 설정에서 AI를 켜면 날씨·길 상황도 물어볼 수 있어요."
+                        !alone -> "이 일정에 대해 이야기하거나 준비물 캡처, 예약 PDF를 올려 보세요. 날씨·길 상황을 물으면 AI도 대화에 들어와 찾아봐 줘요."
+                        aiOn -> "날씨·길 상황처럼 궁금한 걸 적으면 AI가 찾아봐 답해 줘요. 메모나 준비물 캡처, 예약 PDF를 남겨 둬도 좋아요."
+                        else -> "메모나 준비물 캡처, 예약 PDF를 남겨 보세요. 설정에서 AI를 켜면 날씨·길 상황도 물어볼 수 있어요."
                     },
                     style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp))
+            }
+            items(sendingPdfs.asReversed(), key = { it.key }) { f ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), horizontalArrangement = Arrangement.End) {
+                    PdfCard(f.name, "올리는 중", waiting = true)
+                }
             }
             items(sending.asReversed(), key = { it.key }) { job -> SendingBubble(job) }
             // 짝·AI 말은 같은 모양: 같은 사람이 이어 말하면 첫 말에만 프사·이름(domain/ChatRun.kt)
@@ -179,6 +193,7 @@ fun EventScreen(screen: Screen.Event) {
                     name = if (c.bot) bot.name else c.authorName ?: s.nameOf(c.authorId),
                     photo = if (c.bot) bot.avatar?.t else s.avatarOf(c.authorId),
                     onLong = { picking = c }, onReact = { Repo.toggleReaction(c.id, it) }, onPhoto = { viewing = c.photos to it },
+                    opening = c.file != null && c.file.id == openingPdf, onFile = { ChatPdfs.open(context, it) },
                 )
             }
         }
@@ -195,8 +210,18 @@ fun EventScreen(screen: Screen.Event) {
                 cursorBrush = SolidColor(p.ink),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 maxLines = 5,
-                modifier = Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(23.dp)).border(1.5.dp, p.ink, RoundedCornerShape(23.dp)).padding(horizontal = 18.dp, vertical = 12.dp),
-                decorationBox = { inner -> Box { if (draft.isEmpty()) Text(if (!alone) "메시지 보내기" else if (aiOn) "AI에게 묻거나 메모 남기기" else "메모 남기기", style = T.body, color = p.muted); inner() } },
+                modifier = Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(23.dp)).border(1.5.dp, p.ink, RoundedCornerShape(23.dp)).padding(start = 18.dp, end = 5.dp),
+                decorationBox = { inner -> Row(verticalAlignment = Alignment.Bottom) {
+                    Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                        if (draft.isEmpty()) Text(if (!alone) "메시지 보내기" else if (aiOn) "AI에게 묻거나 메모 남기기" else "메모 남기기", style = T.body, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        inner()
+                    }
+                    // PDF 는 입력 칸 안 클립으로(사진 단추는 그대로 한 번에)
+                    Box(
+                        Modifier.width(38.dp).height(46.dp).clickable(onClickLabel = "PDF 보내기") { pickPdfs.launch(arrayOf("application/pdf")) },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Ic.clip, "PDF 보내기", tint = p.ink, modifier = Modifier.size(22.dp)) }
+                } },
             )
             Box(
                 Modifier.size(46.dp).clip(CircleShape).background(if (draft.isBlank()) p.faint else p.ink)
@@ -224,7 +249,7 @@ fun EventScreen(screen: Screen.Event) {
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                if (c.body.isNotBlank() && !c.pending) SheetAction(Ic.copy, "글 복사") { copyTalk(context, c.body); picking = null }
+                if (c.body.isNotBlank() && !c.pending && c.file == null) SheetAction(Ic.copy, "글 복사") { copyTalk(context, c.body); picking = null }
                 if (c.photos.isNotEmpty()) SheetAction(Ic.download, PhotoFile.label(c.photos.size)) { savePhotos(c.photos); picking = null }
                 // 내 말과 AI 말은 지울 수 있다
                 if (c.authorId == s.userId || c.bot) SheetAction(Ic.trash, "메시지 지우기", tint = p.red) { Repo.deleteComment(c.id); picking = null }
@@ -376,7 +401,7 @@ private fun DetailRow(icon: androidx.compose.ui.graphics.vector.ImageVector, con
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Bubble(c: Comment, mine: Boolean, first: Boolean, name: String, photo: String? = null, onLong: () -> Unit, onReact: (String) -> Unit, onPhoto: (Int) -> Unit) {
+private fun Bubble(c: Comment, mine: Boolean, first: Boolean, name: String, photo: String? = null, onLong: () -> Unit, onReact: (String) -> Unit, onPhoto: (Int) -> Unit, opening: Boolean = false, onFile: (ChatFile) -> Unit = {}) {
     val p = LocalPalette.current
     val shape = if (mine) RoundedCornerShape(18.dp, 18.dp, 6.dp, 18.dp) else RoundedCornerShape(18.dp, 18.dp, 18.dp, 6.dp)
     val grouped = c.reactions.groupBy { it.emoji }
@@ -408,7 +433,11 @@ private fun Bubble(c: Comment, mine: Boolean, first: Boolean, name: String, phot
                     )
                 }
             }
-            if (c.bot && c.pending) Text(
+            // PDF 말의 body 는 옛 앱용 글이라 카드만 보인다
+            if (c.file != null) PdfCard(
+                c.file.name, if (opening) "여는 중" else "PDF · ${PdfFile.size(c.file.size)}",
+                Modifier.combinedClickable(onClickLabel = "PDF 열기", onClick = { onFile(c.file) }, onLongClick = onLong, onLongClickLabel = "반응·지우기"),
+            ) else if (c.bot && c.pending) Text(
                 "•••", style = T.body, color = p.muted,
                 modifier = Modifier.clip(shape).background(p.soft).padding(horizontal = 14.dp, vertical = 10.dp),
             ) else if (c.body.isNotBlank()) Text(
@@ -499,6 +528,26 @@ private fun PhotoGrid(count: Int, ratioOf: ((Int) -> Float)? = null, cell: @Comp
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (i in row) cell(i, Modifier.size(108.dp).then(edge))
             }
+        }
+    }
+}
+
+/** 대화 속 PDF 하나: 이름과 크기(올리는 중·여는 중) */
+@Composable
+private fun PdfCard(name: String, sub: String, action: Modifier = Modifier, waiting: Boolean = false) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.width(270.dp).alpha(if (waiting) 0.5f else 1f).clip(shape).border(1.dp, p.line, shape).then(action)
+            .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(p.soft), contentAlignment = Alignment.Center) {
+            Icon(Ic.file, null, tint = p.ink, modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(name, style = T.sans(15.sp, FontWeight.Bold), color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, style = T.sans(12.sp), color = p.muted)
         }
     }
 }

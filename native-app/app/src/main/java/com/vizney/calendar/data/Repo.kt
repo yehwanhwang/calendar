@@ -9,6 +9,7 @@ import com.vizney.calendar.domain.ChecklistItem
 import com.vizney.calendar.domain.Comment
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.DiaryComment
+import com.vizney.calendar.domain.ChatFile
 import com.vizney.calendar.domain.DiaryPhoto
 import com.vizney.calendar.domain.DiaryPost
 import com.vizney.calendar.domain.Lunar
@@ -653,12 +654,13 @@ object Repo {
 
     // ---- 대화 ----
 
-    fun addComment(eventId: String, body: String, photos: List<DiaryPhoto> = emptyList()) {
-        val c = Comment(id = Dates.newId(), eventId = eventId, authorId = myId, body = body, createdAt = Dates.nowIso(), photos = photos)
+    fun addComment(eventId: String, body: String, photos: List<DiaryPhoto> = emptyList(), file: ChatFile? = null) {
+        val c = Comment(id = Dates.newId(), eventId = eventId, authorId = myId, body = body, createdAt = Dates.nowIso(), photos = photos, file = file)
         edit { it.copy(comments = it.comments + (c.id to c)) }
         send(listOf("comments:${c.id}"), "addComment", buildJsonObject {
             put("id", c.id); put("eventId", eventId); put("body", body)
             if (photos.isNotEmpty()) put("photos", JsonArray(photos.map { enc(DiaryPhoto.serializer(), it) }))
+            if (file != null) put("file", enc(ChatFile.serializer(), file))
         }) { d ->
             val saved = json.decodeFromJsonElement(Comment.serializer(), d)
             edit { it.copy(comments = it.comments + (saved.id to saved)) }
@@ -904,10 +906,18 @@ object Repo {
         return ids
     }
 
-    private suspend fun sendPhoto(jpeg: ByteArray): String {
+    private suspend fun sendPhoto(jpeg: ByteArray): String = withSession { Api.photo(jpeg, it) }
+
+    /** 일정 대화의 PDF 를 올리고 파일 id 를 받는다 */
+    suspend fun uploadPdf(bytes: ByteArray): String = withSession { Api.pdf(bytes, it) }
+
+    suspend fun fetchPdf(id: String, into: java.io.File) = withSession { Api.fetchPdf(id, it, into) }
+
+    /** 파일을 바로 주고받는 요청: 끊기면 다시 하고, 로그인이 풀렸으면 나간다 */
+    private suspend fun <T> withSession(run: suspend (token: String) -> T): T {
         val s = session ?: throw ApiError("not_authenticated")
         try {
-            return Uploads.withRetry({ (it as? ApiError)?.code }) { Api.photo(jpeg, s.token) }
+            return Uploads.withRetry({ (it as? ApiError)?.code }) { run(s.token) }
         } catch (e: ApiError) {
             if (e.code == "not_authenticated") withContext(Dispatchers.Main) { dropSession() }
             throw e

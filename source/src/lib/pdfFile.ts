@@ -4,7 +4,8 @@
 export const PDF_MAX = 20 * 1024 * 1024;
 /** 한 번에 고르는 수(하나마다 말 하나) */
 export const PDF_PER_PICK = 5;
-export const PDF_NAME_MAX = 120;
+/** 폰에 저장할 때 파일 이름 한도(255바이트) 안에 드는 길이 */
+export const PDF_NAME_MAX = 64;
 
 export interface PdfFile {
   /** 저장소 파일 id */

@@ -212,6 +212,14 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 앱: 올리기는 `data/ChatUploads.kt`(화면을 나가도 계속, 올리는 동안 흐린 말풍선 '올리는 중 1/3'). 크게 보기 `ui/PhotoViewer.kt` 는 일기와 같이 쓰고, 두 손가락 확대·두 번 눌러 확대(긴 캡처는 너비에 맞춰 위쪽부터)·확대 중 끌어 옮기기. 사진을 길게 누르면 반응·지우기.
 - 웹: `EventRoom.tsx`(숨은 파일 입력), 크게 보기는 `DiaryView.tsx` 의 `Viewer`(긴 캡처는 너비에 맞춰 위아래로 넘김), 사진을 길게 누르거나 오른쪽 클릭하면 반응·지우기.
 
+## 일정 대화에 PDF (2026-12-26)
+
+- 사용자 말 "그리고 pdf도 못 올린다". 화면을 말하지 않아 일정 방 대화(예약 확인서·항공권을 일정에 붙여 두기)로 읽었다. 입력 칸 안 오른쪽 **클립** → 폰의 파일 고르기 창 → 고르면 바로 올린다(사진 단추는 그대로 한 번에). 시안은 프로젝트 파일 `pdf-upload/`(A: 사진·PDF 를 + 하나로 묶기, B: 클립).
+- 한 번에 5개, 하나에 20MB까지, 하나마다 말 하나. 대화에는 이름·크기 카드로 남고, 누르면 앱은 폰의 PDF 보기 앱(`ACTION_VIEW`), 웹은 새 탭(PDF 를 못 보여 주는 폰 브라우저는 내려받기). 길게 누르면 반응·지우기.
+- 서버: 올리기는 사진과 같은 `POST /photo` 에 `Content-Type: application/pdf`(앞부분 `%PDF-` 로 확인), 받기는 `GET /file/{id}`(살아 있는 대화에 붙은 것만, `fileInfo`), 둘 다 `server/photo-upload.js`. 말에는 `addComment({ file: { id, name, size } })`. 파일 id 는 `photoFiles` 에 들어 있어 말·일정 지우기, 휴지통, `dropPhotos` 가 사진과 같이 다룬다.
+- PDF 말의 `body` 는 서버가 늘 `PDF: 이름` 으로 넣는다(알림·검색·AI·이 화면이 없는 옛 앱이 읽는 글). 새 화면은 body 를 보이지 않는다. AI 는 이름만 알고 내용은 읽지 않으며, PDF 를 올린 말에는 AI 가 답하지 않는다.
+- 규칙은 서버·웹 공용 `src/lib/pdfFile.ts`, 앱 `domain/PdfFile.kt`(테스트 둘 다). 화면은 웹 `components/PdfCard.tsx`, 앱 `data/ChatPdfs.kt`·`EventScreen.kt` 의 `PdfCard`. 확인: `node tools/flow-pdf.mjs dist 캡처폴더`.
+
 ## 대화 글 복사·사진 저장 (2026-12-26)
 
 - 사용자 말 "대화에서 내용 복사 기능이 없다. 이미지 다운로드도 안된다." 어느 대화인지 말하지 않아 일정 방 대화와 대화 탭 둘 다에 넣었다.

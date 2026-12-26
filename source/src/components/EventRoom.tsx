@@ -127,10 +127,10 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   // 혼자 쓸 때 이 칸은 대화가 아니라 메모와 AI 에게 묻는 자리다
   const aiOn = !!me?.prefs?.aiConsent;
   const emptyHint = !alone
-    ? '첫 마디를 남기거나 준비물 캡처를 올려 보세요. 날씨·길 상황을 물으면 AI도 대화에 들어와 찾아봐 줘요.'
+    ? '첫 마디를 남기거나 준비물 캡처, 예약 PDF 를 올려 보세요. 날씨·길 상황을 물으면 AI도 대화에 들어와 찾아봐 줘요.'
     : aiOn
-      ? '날씨·길 상황처럼 궁금한 걸 적으면 AI 가 찾아봐 답해 줘요. 메모나 준비물 캡처를 남겨 둬도 좋아요.'
-      : '메모나 준비물 캡처를 남겨 보세요. 설정에서 AI 를 켜면 날씨·길 상황도 물어볼 수 있어요.';
+      ? '날씨·길 상황처럼 궁금한 걸 적으면 AI 가 찾아봐 답해 줘요. 메모나 준비물 캡처, 예약 PDF 를 남겨 둬도 좋아요.'
+      : '메모나 준비물 캡처, 예약 PDF 를 남겨 보세요. 설정에서 AI 를 켜면 날씨·길 상황도 물어볼 수 있어요.';
   const composerHint = !alone ? '메시지' : aiOn ? 'AI 에게 묻거나 메모 남기기' : '메모 남기기';
   const years = event.isAnniversary ? yearsAt(event, occ.date) : 0;
   const multi = occ.date !== occ.endDate;
