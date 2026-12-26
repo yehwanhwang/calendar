@@ -24,6 +24,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      # 받은 부품을 다음 빌드에 다시 쓴다. 카카오 저장소(devrepo.kakao.com)가 GitHub 에서 가끔 응답하지 않아 빌드가 멈춘다(2026-12-26).
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('native-app/**/*.gradle.kts', 'native-app/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
 
       # 지금 앱과 같은 서명 키(android-app/android/app/release.keystore)를 쓴다 → 깔린 앱 위에 바로 업데이트된다.
       # 암호(비밀 값 ANDROID_KEYSTORE_PASSWORD)가 없으면 시험 빌드만 한다.

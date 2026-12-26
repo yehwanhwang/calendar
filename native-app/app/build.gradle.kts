@@ -89,7 +89,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:$media3")
     implementation("androidx.media3:media3-ui:$media3")
 
-    implementation("com.kakao.sdk:v2-user:2.+")
+    // 버전을 고정해야 캐시에 있을 때 카카오 저장소에 다시 묻지 않는다(2.+ 는 매번 최신 번호를 물어본다)
+    implementation("com.kakao.sdk:v2-user:2.26.0")
     implementation(platform("com.google.firebase:firebase-bom:34.0.0"))
     implementation("com.google.firebase:firebase-messaging")
 
