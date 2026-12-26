@@ -215,7 +215,7 @@ fun EventScreen(screen: Screen.Event) {
         if (!(addingCheck && imeOpen)) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 Modifier.size(46.dp).clip(CircleShape).border(1.5.dp, p.ink, CircleShape)
-                    .clickable(onClickLabel = "사진·동영상·PDF 보내기") { attaching = true },
+                    .clickable(onClickLabel = "사진·동영상·PDF 보내기") { attaching = true; Repo.warmUploads() },
                 contentAlignment = Alignment.Center,
             ) { Icon(Ic.plus, "사진·동영상·PDF 보내기", tint = p.ink, modifier = Modifier.size(22.dp)) }
             BasicTextField(

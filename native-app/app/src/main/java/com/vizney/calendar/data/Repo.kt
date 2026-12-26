@@ -23,6 +23,7 @@ import com.vizney.calendar.domain.Memo
 import com.vizney.calendar.domain.Reaction
 import com.vizney.calendar.domain.TodoMove
 import com.vizney.calendar.domain.TodoMoved
+import com.vizney.calendar.domain.Tickets
 import com.vizney.calendar.domain.Uploads
 import com.vizney.calendar.domain.VideoFile
 import kotlinx.coroutines.CoroutineScope
@@ -319,6 +320,7 @@ object Repo {
 
     /** 새 캘린더를 만들고 나를 첫 사람으로. 혼자 바로 쓰게 달력으로 간다(초대는 설정 → 함께 쓸 사람 초대하기). */
     suspend fun createCouple(name: String) = scope.async {
+        tickets.clear()
         val d = try {
             rpc("createCouple", buildJsonObject { put("name", name) }).jsonObject
         } catch (e: ApiError) {
@@ -332,6 +334,7 @@ object Repo {
 
     /** 짝에게 받은 초대 코드로 그 캘린더에 들어간다 */
     suspend fun joinCouple(code: String, name: String) = scope.async {
+        tickets.clear()
         val d = try {
             rpc("joinCouple", buildJsonObject { put("code", com.vizney.calendar.Brand.normalizeInvite(code)); put("name", name) }).jsonObject
         } catch (e: ApiError) {
@@ -379,6 +382,7 @@ object Repo {
 
     /** 30일 안에 되돌리기: 먼저 부른 사람은 옛 캘린더로 돌아가 초대 코드를 받고, 짝이 먼저 되돌렸으면 바로 다시 함께 */
     suspend fun restoreCouple() = scope.async {
+        tickets.clear()
         val d = rpc("restoreCouple").jsonObject
         readCouple(d["couple"])
         val joined = d["joined"]?.jsonPrimitive?.contentOrNull == "true"
@@ -421,6 +425,7 @@ object Repo {
 
     private fun dropSession() {
         session = null
+        tickets.clear()
         prefs.edit().remove("session").apply()
         cacheFile.delete()
         _data.value = null
@@ -892,10 +897,11 @@ object Repo {
 
     /** 사진 한 장(큰 것·작은 것)을 나란히 올린다. 끊기면 그 한 벌만 다시. 돌려주는 것은 파일 id (f, t). */
     suspend fun uploadPhoto(full: ByteArray, thumb: ByteArray): Pair<String, String> {
+        val moved = java.util.Collections.synchronizedList(mutableListOf<String>())
         val ids = try {
             coroutineScope {
-                val f = async { sendPhoto(full) }
-                val t = async { sendPhoto(thumb) }
+                val f = async { sendNear(full, moved) }
+                val t = async { sendNear(thumb, moved) }
                 f.await() to t.await()
             }
         } catch (e: ApiError) {
@@ -907,11 +913,35 @@ object Repo {
             val d = rpc("uploadPhoto", p).jsonObject
             d["f"]!!.jsonPrimitive.content to d["t"]!!.jsonPrimitive.content
         }
+        // 저장소로 옮기는 것은 기다리지 않는다. 못 전해도 서버가 매일, 또 누가 볼 때 옮긴다
+        if (moved.isNotEmpty()) scope.launch { runCatching { withSession { Api.seoulDone(moved.toList(), it) } } }
         withContext(Dispatchers.IO) {
             Photos.remember(ids.first, full)
             Photos.remember(ids.second, thumb)
         }
         return ids
+    }
+
+    private val tickets = Tickets { n -> Api.seoulTickets(n, session?.token ?: throw ApiError("not_authenticated")) }
+
+    /** 곧 사진을 고를 것 같을 때: 서울 올리기 주소를 미리 받아 둔다 */
+    fun warmUploads() {
+        if (session != null) scope.launch { tickets.fill() }
+    }
+
+    /** 사진 한 벌: 가까운 서울로, 안 되면 지금 길로. moved 에 서울로 간 id 를 적는다 */
+    private suspend fun sendNear(jpeg: ByteArray, moved: MutableList<String>): String {
+        tickets.take()?.let { t ->
+            warmUploads()
+            try {
+                Api.seoulPut(t.url, jpeg)
+                moved += t.id
+                return t.id
+            } catch (e: ApiError) {
+                tickets.failed()
+            }
+        }
+        return sendPhoto(jpeg)
     }
 
     private suspend fun sendPhoto(jpeg: ByteArray): String = withSession { Api.photo(jpeg, it) }

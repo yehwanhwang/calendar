@@ -572,7 +572,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
       </div>
 
       <div className="composer">
-        <button type="button" className="attach" onClick={() => setAttaching(true)} aria-label="사진·동영상·PDF 보내기" aria-haspopup="dialog">
+        <button type="button" className="attach" onClick={() => (repo.warmUploads(), setAttaching(true))} aria-label="사진·동영상·PDF 보내기" aria-haspopup="dialog">
           <Icon name="plus" size={20} />
         </button>
         <input

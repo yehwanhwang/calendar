@@ -298,6 +298,7 @@ fun DiaryWriteScreen(screen: Screen.DiaryWrite) {
     // 저장하지 않고 나가면 올려 둔 사진을 치운다
     var saved by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
+        Repo.warmUploads()
         onDispose { if (!saved) picks.forEach { if (it is Pick.New) it.up.discard() } }
     }
 

@@ -1,7 +1,7 @@
 // 내 컴퓨터에서 돌려 보기: 화면(dist)과 서버 규칙(메모리 저장)을 한 주소에서.
 // 기본은 새 서버(여러 커플: server/directory.js + couple.js). --legacy 면 옛 서버(server/core.js, 한 부부).
 // 카카오 대신 테스트 사용자를 고르는 화면이 뜬다. 끄면 데이터도 사라진다.
-//   node scripts/dev-server.mjs [포트] [화면 폴더] [--legacy] [--slow]
+//   node scripts/dev-server.mjs [포트] [화면 폴더] [--legacy] [--slow] [--seoul]   --seoul 이면 사진을 서울에서 받는 흉내(/storage, 멈추기는 /__seoul?down=1)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import { createApp } from '../server/core.js';
 import { memoryStore } from '../server/store-memory.js';
 import { memoryService } from '../server/memory-service.js';
+import { fakeSupabase } from '../server/fake-supabase.js';
 
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const port2 = Number(args[0] || 8787);
@@ -56,8 +57,10 @@ const env = () => ({
   log: (m) => console.log('[server]', m),
 });
 
+const seoul = process.argv.includes('--seoul') ? fakeSupabase({ url: site.replace(/\/$/, '') }) : null;
 // 새 서버: 사진·알림은 메모리, 알림은 /__pushes 에 쌓는다
 const fresh = memoryService({
+  supabase: seoul,
   fetch: (r) => {
     if (r.url.startsWith('https://fcm.googleapis.com/') || r.url.startsWith('https://fcm') || /^https:\/\/(?!kauth|kapi)/.test(r.url)) {
       pushes.push(r);
@@ -95,6 +98,29 @@ http
           res.end(out);
         }, slow ? 1200 : 0);
       });
+      return;
+    }
+    // 사진을 서울에서 받기: 주소 내주기·옮기기, 그리고 서울(Supabase) 흉내
+    if ((u.pathname.startsWith('/api/photo/seoul') && req.method === 'POST' && !legacy) || (seoul && u.pathname.startsWith('/storage/'))) {
+      const parts = [];
+      req.on('data', (c) => parts.push(c));
+      req.on('end', async () => {
+        const body = Buffer.concat(parts);
+        if (u.pathname.startsWith('/storage/')) {
+          const r = await seoul.fetch(u.href, { method: req.method, headers: { 'Content-Type': req.headers['content-type'] ?? '' }, body });
+          res.writeHead(r.status, { 'Content-Type': 'application/json' });
+          return res.end(await r.text());
+        }
+        const out = await fresh.seoulPost(req.headers.authorization ?? null, u.pathname.slice('/api'.length) + u.search, body.length ? JSON.parse(body) : null);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(out));
+      });
+      return;
+    }
+    if (seoul && u.pathname === '/__seoul') {
+      if (u.searchParams.has('down')) seoul.down = u.searchParams.get('down') === '1';
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ left: seoul.files.size, puts: seoul.calls.filter((c) => c.startsWith('PUT')).length }));
       return;
     }
     // 새 서버의 사진 바로 올리기(--legacy 는 예전 서버라 없다 → 화면이 uploadPhoto 로 올린다)

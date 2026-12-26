@@ -7,12 +7,14 @@ import { memoryStore } from './store-memory.js';
 import { b64url } from './util.js';
 import { withSharedKey } from './ai.js';
 import { receivePhoto, sendFile } from './photo-upload.js';
+import { SEOUL_PATH, createSeoul, moveFromSeoul, seoulRequest, withSeoul } from './seoul.js';
 import { memoryVideos, receiveVideo, sendVideo, videoRoute } from './video-upload.js';
 import { VIDEO_STORE_MAX } from '../src/lib/videoFile.ts';
 
 /**
  * @param {{ fetch?(req): {code, text} | Promise, props?: Record<string,string>, now?(): number, random?(n): Uint8Array,
- *           fcmAccess?(): Promise, log?(m): void, sharedAi?(coupleId): boolean, stored?: number(이미 찬 바이트) }} o  sharedAi: 공용 AI 키를 쓸 커플(없으면 모두, 일꾼은 옛 서버에서 옮긴 커플만)
+ *           fcmAccess?(): Promise, log?(m): void, sharedAi?(coupleId): boolean, stored?: number(이미 찬 바이트),
+ *           supabase?: { url, key, fetch }(서울 받기 흉내, fake-supabase.js) }} o  sharedAi: 공용 AI 키를 쓸 커플(없으면 모두, 일꾼은 옛 서버에서 옮긴 커플만)
  */
 export function memoryService(o = {}) {
   const props = o.props ?? {};
@@ -32,14 +34,15 @@ export function memoryService(o = {}) {
   };
   const base = { lock: (fn) => fn(), now, random, log, prop: (k) => props[k] ?? null, fetch, fetchAll, defer };
 
+  const seoul = o.supabase ? createSeoul({ ...o.supabase, log }) : null;
   const couples = new Map();
   const photoStores = new Map();
   let directory;
 
-  function photosFor(id) {
+  function photosFor(id, raw = false) {
     if (!photoStores.has(id)) photoStores.set(id, new Map());
     const m = photoStores.get(id);
-    return {
+    const files = {
       async save(b64) {
         const fid = b64url(random(16));
         m.set(fid, b64);
@@ -56,9 +59,11 @@ export function memoryService(o = {}) {
       async removeAll() {
         m.clear();
       },
-      put: (fid, b64) => m.set(fid, b64),
+      has: async (fid) => m.has(fid),
+      put: (fid, b) => m.set(fid, typeof b === 'string' ? b : Buffer.from(b).toString('base64')),
       map: m,
     };
+    return raw ? files : withSeoul(files, seoul, id);
   }
 
   function coupleApp(id) {
@@ -99,6 +104,21 @@ export function memoryService(o = {}) {
       resolve: async (t) => safeResolve(directory, t),
       save: (id, b) => photosFor(id).save(Buffer.from(b).toString('base64')),
     });
+
+  /** POST /photo/seoul, /photo/seoul/done 흉내. 옮기기는 settle() 로 기다린다 */
+  const seoulPost = (authorization, url, body) => {
+    const u = new URL(url, 'http://x');
+    return seoulRequest({
+      authorization,
+      done: u.pathname !== SEOUL_PATH,
+      n: Number(u.searchParams.get('n')),
+      body: async () => body,
+      resolve: async (t) => safeResolve(directory, t),
+      seoul,
+      newId: () => b64url(random(18)),
+      move: (id, ids) => defer(moveFromSeoul(seoul, id, ids, photosFor(id, true))),
+    });
+  };
 
   /** GET /file/{id} 흉내: 대화에 붙은 PDF 를 꺼낸다 */
   const download = (authorization, id) =>
@@ -147,5 +167,5 @@ export function memoryService(o = {}) {
     });
   };
 
-  return { upload, download, uploadVideo, playVideo, service, call: (body) => service.handle(body), directory, dirStore, couples, photos: photosFor, coupleApp, props, settle };
+  return { upload, seoulPost, seoul, download, uploadVideo, playVideo, service, call: (body) => service.handle(body), directory, dirStore, couples, photos: photosFor, coupleApp, props, settle };
 }

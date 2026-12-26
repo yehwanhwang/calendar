@@ -9,6 +9,7 @@ import { fcmAccessTokenAsync } from '../server/fcm.js';
 import { b64url } from '../server/util.js';
 import { withSharedKey } from '../server/ai.js';
 import { FILE_PATH, PHOTO_PATH, receivePhoto, sendFile } from '../server/photo-upload.js';
+import { SEOUL_PATH, createSeoul, moveFromSeoul, projectUrl, seoulRequest, seoulStatus, withSeoul } from '../server/seoul.js';
 import { VIDEO_PATH, receiveVideo, sendVideo, videoRoute } from '../server/video-upload.js';
 import { VIDEO_STORE_MAX } from '../src/lib/videoFile.ts';
 import { sqlStore } from './sql-store.js';
@@ -66,8 +67,14 @@ function r2Photos(bucket, coupleId) {
     },
     async saveBytes(bytes, contentType = 'image/jpeg') {
       const id = b64url(random(18));
-      await bucket.put(key(id), bytes, { httpMetadata: { contentType } });
+      await this.put(id, bytes, contentType);
       return id;
+    },
+    async put(id, bytes, contentType = 'image/jpeg') {
+      await bucket.put(key(id), bytes, { httpMetadata: { contentType } });
+    },
+    async has(id) {
+      return !!(await bucket.head(key(id)));
     },
     /** 파일 하나를 통째로 읽지 않고 흘려보낸다 */
     async open(id) {
@@ -96,6 +103,24 @@ function r2Photos(bucket, coupleId) {
       } while (cursor);
     },
   };
+}
+
+// ---- 사진을 서울에서 받기(server/seoul.js). 비밀 값 SUPABASE_URL·SUPABASE_SECRET_KEY 가 없으면 null ----
+const seoulUrl = (env) => (env.SUPABASE_URL === undefined ? null : (projectUrl(env.SUPABASE_URL) ?? (/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(env.SUPABASE_URL) ? env.SUPABASE_URL : null)));
+const seoulOf = (env) => createSeoul({ url: seoulUrl(env), key: env.SUPABASE_SECRET_KEY, fetch: (u, init) => fetch(u, init), log });
+
+/** 서울에 남은 사진(옮기다 끊긴 것)을 마저 옮긴다. 매일 말을 거는 것만으로 무료 프로젝트가 쉬지 않게도 한다. */
+async function sweepSeoul(env) {
+  const seoul = seoulOf(env);
+  if (!seoul) return;
+  try {
+    for (const { coupleId, ids } of await seoul.leftovers(20)) {
+      if (await directoryStub(env).hasCouple(coupleId)) await moveFromSeoul(seoul, coupleId, ids, r2Photos(env.PHOTOS, coupleId));
+      else await seoul.remove(coupleId, ids);
+    }
+  } catch (e) {
+    log(`서울 정리 실패 ${e && e.message}`);
+  }
 }
 
 /** 동영상(video-upload.js 의 저장소 모양): 조각은 R2 멀티파트로 받는다. 끝내지 않은 올리기는 R2 가 7일 뒤 스스로 지운다 */
@@ -248,7 +273,7 @@ export class Couple extends DurableObject {
         return this.vapid;
       },
       fcmAccess: () => fcmAccess(env),
-      photos: r2Photos(env.PHOTOS, coupleId),
+      photos: withSeoul(r2Photos(env.PHOTOS, coupleId), seoulOf(env), coupleId),
       // 답을 돌려준 뒤에도 끝까지 하게 맡긴다(도우미 답처럼 오래 걸리는 일)
       defer: (p) => ctx.waitUntil(p),
     });
@@ -271,11 +296,13 @@ const CRONS = {
   '0 18 * * *': async (env) => {
     await directoryStub(env).sweep();
     await forEachCouple(env, 'sweepTrash');
+    await sweepSeoul(env);
   },
   // 매주 목요일 저녁 8시(한국): 다음 주 둘 다 쉬는 날 알림(server/features/freetime.js)
   '0 11 * * 4': (env) => forEachCouple(env, 'weeklyDateSuggest'),
   // 매일 아침 9시(한국): 기념일 미리 알림(features/anniversary.js), 아침 브리핑·다가오는 일정 미리 챙기기(features/prep.js)
   '0 0 * * *': async (env) => {
+    await sweepSeoul(env);
     await forEachCouple(env, 'annReminders');
     await forEachCouple(env, 'dailyBrief');
     await forEachCouple(env, 'prepTips');
@@ -303,6 +330,13 @@ const CORS = {
 };
 const reply = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' } });
 
+/** 서울 설정이 맞는지. 누구나 열 수 있는 주소라 1분에 한 번만 실제로 물어본다. */
+let seoulChecked = null;
+async function seoulCheck(env) {
+  if (!seoulChecked || Date.now() - seoulChecked.at > 60_000) seoulChecked = { at: Date.now(), data: await seoulStatus({ url: env.SUPABASE_URL, key: env.SUPABASE_SECRET_KEY, seoul: seoulOf(env) }) };
+  return { ok: true, data: seoulChecked.data };
+}
+
 /** 옛 서버에서 옮기기: 비밀 값 MIGRATE_KEY 가 맞을 때만 */
 function migrateAllowed(request, env) {
   const want = env.MIGRATE_KEY;
@@ -314,10 +348,11 @@ function migrateAllowed(request, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (request.method === 'GET' && url.pathname === '/') return new Response('캘린더 서버가 동작 중이에요.', { headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' } });
+    if (request.method === 'GET' && url.pathname === SEOUL_PATH) return reply(await seoulCheck(env));
     if (request.method === 'GET' && url.pathname.startsWith(FILE_PATH)) {
       try {
         const out = await sendFile({
@@ -374,6 +409,26 @@ export default {
         );
       } catch (e) {
         log(`동영상 올리기 오류 ${e && e.stack}`);
+        return reply({ ok: false, error: 'server_error' }, 500);
+      }
+    }
+    if (url.pathname === SEOUL_PATH || url.pathname === `${SEOUL_PATH}/done`) {
+      try {
+        const seoul = seoulOf(env);
+        return reply(
+          await seoulRequest({
+            authorization: request.headers.get('Authorization'),
+            done: url.pathname !== SEOUL_PATH,
+            n: Number(url.searchParams.get('n')),
+            body: () => request.json(),
+            resolve: (t) => directoryStub(env).resolve(t),
+            seoul,
+            newId: () => b64url(random(18)),
+            move: (coupleId, ids) => ctx.waitUntil(moveFromSeoul(seoul, coupleId, ids, r2Photos(env.PHOTOS, coupleId))),
+          }),
+        );
+      } catch (e) {
+        log(`서울 올리기 오류 ${e && e.stack}`);
         return reply({ ok: false, error: 'server_error' }, 500);
       }
     }
