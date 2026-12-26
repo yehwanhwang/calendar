@@ -2,6 +2,7 @@ package com.vizney.calendar.data
 
 import com.vizney.calendar.BuildConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -12,12 +13,19 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /** 서버(Apps Script)가 돌려준 오류. message 는 사용자에게 보여 줄 한국어 문장. */
 class ApiError(val code: String, val detail: String = "") : Exception(errorText(code))
@@ -102,4 +110,47 @@ object Api {
             }
             obj["data"] ?: JsonNull
         }
+
+    /**
+     * 사진 올리기 전용. 서버까지 멀어(왕복 150ms 넘게) 한 연결에 몰아 보내면 느리니,
+     * HTTP/1.1 로 사진마다 연결을 따로 써서 나란히 보낸다.
+     */
+    private val photoClient by lazy {
+        client.newBuilder()
+            .protocols(listOf(Protocol.HTTP_1_1))
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = 8 })
+            .writeTimeout(30, TimeUnit.SECONDS) // 이만큼 한 조각도 못 보내면 끊긴 것으로 보고 다시 한다
+            .build()
+    }
+    private val JPEG = "image/jpeg".toMediaType()
+    private val PHOTO_URL = BuildConfig.API_URL.trimEnd('/') + "/photo"
+
+    /** 사진 한 벌을 원본 그대로 보내고 파일 id 를 받는다(서버 photo-upload.js). 예전 서버면 ApiError("bad_request"). */
+    suspend fun photo(jpeg: ByteArray, token: String): String {
+        val req = Request.Builder().url(PHOTO_URL).header("Authorization", "Bearer $token").post(jpeg.toRequestBody(JPEG)).build()
+        val (status, text) = suspendCancellableCoroutine<Pair<Int, String>> { cont ->
+            val call = photoClient.newCall(req)
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(ApiError("network"))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val got = try {
+                        response.use { it.code to (it.body?.string() ?: "") }
+                    } catch (e: IOException) {
+                        if (cont.isActive) cont.resumeWithException(ApiError("network"))
+                        return
+                    }
+                    if (cont.isActive) cont.resume(got)
+                }
+            })
+        }
+        val obj = runCatching { json.parseToJsonElement(text) as JsonObject }.getOrNull()
+        val id = ((obj?.get("data") as? JsonObject)?.get("id"))?.jsonPrimitive?.contentOrNull
+        if (id != null) return id
+        val err = obj?.get("error")?.jsonPrimitive?.contentOrNull ?: if (status == 429) "too_many_requests" else "server_error"
+        throw ApiError(err.substringBefore(':'), err.substringAfter(':', ""))
+    }
 }

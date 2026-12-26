@@ -91,7 +91,7 @@ object Photos {
         runCatching { File(dir, "$id.jpg").writeBytes(jpeg) }
     }
 
-    class Prepared(val full: ByteArray, val thumb: ByteArray, val width: Int, val height: Int, val takenDate: String?)
+    class Prepared(val full: ByteArray, val thumb: ByteArray, val width: Int, val height: Int)
 
     /** 고른 사진을 큰 것(긴 변 2560px, 품질 90)·작은 것(1080px, 82) 두 벌의 JPEG 로 */
     suspend fun prepare(context: Context, uri: Uri): Prepared? = withContext(Dispatchers.IO) {
@@ -110,13 +110,17 @@ object Photos {
             }
             val full = scaled(src, 2560)
             val thumb = scaled(src, 1080)
-            val taken = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { s ->
-                    ExifInterface(s).getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)?.take(10)?.replace(':', '-')
-                }
-            }.getOrNull()?.takeIf { Regex("""\d{4}-\d{2}-\d{2}""").matches(it) }
-            Prepared(jpeg(full, 90), jpeg(thumb, 82), full.width, full.height, taken)
+            Prepared(jpeg(full, 90), jpeg(thumb, 82), full.width, full.height)
         }.getOrNull()
+    }
+
+    /** 사진을 찍은 날(EXIF), 모르면 null. 사진을 열지 않고 앞부분만 읽는다. */
+    suspend fun takenDate(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.use { s ->
+                ExifInterface(s).getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)?.take(10)?.replace(':', '-')
+            }
+        }.getOrNull()?.takeIf { Regex("""\d{4}-\d{2}-\d{2}""").matches(it) }
     }
 
     /**
@@ -135,7 +139,7 @@ object Photos {
             val (fs, ts) = com.vizney.calendar.domain.PhotoSize.chatScales(src.width, src.height)
             val full = scaledBy(src, fs)
             val thumb = scaledBy(src, ts)
-            Prepared(jpeg(full, 90), jpeg(thumb, 82), full.width, full.height, null)
+            Prepared(jpeg(full, 90), jpeg(thumb, 82), full.width, full.height)
         }.getOrNull()
     }
 

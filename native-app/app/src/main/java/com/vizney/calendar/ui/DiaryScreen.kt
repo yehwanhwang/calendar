@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -67,6 +68,8 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.vizney.calendar.data.PhotoUp
+import com.vizney.calendar.data.PhotoUploads
 import com.vizney.calendar.data.Photos
 import com.vizney.calendar.data.Repo
 import com.vizney.calendar.data.Snapshot
@@ -75,6 +78,7 @@ import com.vizney.calendar.domain.DiaryPhoto
 import com.vizney.calendar.domain.DiaryPost
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** 드라이브 사진 한 장 (폰에 없으면 받아 온다) */
@@ -265,7 +269,7 @@ fun DiaryPostScreen(screen: Screen.DiaryPost) {
 /** 고른 사진 한 장: 이미 올린 것(DiaryPhoto) 또는 새로 고른 것(Uri) */
 private sealed interface Pick {
     data class Old(val photo: DiaryPhoto) : Pick
-    data class New(val uri: Uri) : Pick
+    class New(val uri: Uri, val up: PhotoUp) : Pick
 }
 
 @Composable
@@ -284,43 +288,54 @@ fun DiaryWriteScreen(screen: Screen.DiaryWrite) {
     var pickDate by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
         val room = 20 - picks.size
-        uris.take(room).forEach { picks.add(Pick.New(it)) }
+        // 고르자마자 올리기 시작한다
+        uris.take(room).forEach { picks.add(Pick.New(it, PhotoUp(context, it))) }
         // 첫 사진의 찍은 날을 날짜로
         if (!dateTouched && uris.isNotEmpty()) scope.launch {
-            Photos.prepare(context, uris.first())?.takenDate?.let { date = it }
+            Photos.takenDate(context, uris.first())?.let { date = it }
         }
     }
     BackHandler(enabled = busy != null) {}
+    // 저장하지 않고 나가면 올려 둔 사진을 치운다
+    var saved by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose { if (!saved) picks.forEach { if (it is Pick.New) it.up.discard() } }
+    }
 
     fun save() {
         if (picks.isEmpty() && body.isBlank()) { Repo.emitError("사진이나 글을 넣어 주세요."); return }
         scope.launch {
-            val out = ArrayList<DiaryPhoto>()
-            val news = picks.count { it is Pick.New }
-            var n = 0
-            for (pk in picks) {
-                when (pk) {
-                    is Pick.Old -> out.add(pk.photo)
-                    is Pick.New -> {
-                        n++
-                        busy = "사진 올리는 중 $n/$news"
-                        val prep = Photos.prepare(context, pk.uri)
-                        if (prep == null) { Repo.emitError("사진 한 장을 읽지 못해 뺐어요."); continue }
-                        try {
-                            val (f, t) = Repo.uploadPhoto(Photos.b64(prep.full), Photos.b64(prep.thumb), date)
-                            Photos.remember(f, prep.full)
-                            Photos.remember(t, prep.thumb)
-                            out.add(DiaryPhoto(f, t, prep.width, prep.height))
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            busy = null
-                            Repo.emitError((e.message ?: "사진을 올리지 못했어요.") + " 다시 해 주세요.")
-                            return@launch
-                        }
+            // 고를 때 이미 올리기 시작했다. 다 될 때까지 기다리고, 실패한 것만 한 번 더 올린다.
+            val news = picks.filterIsInstance<Pick.New>()
+            val done = HashMap<Pick.New, DiaryPhoto>()
+            var unread = 0
+            var failed = 0
+            var why: Exception? = null
+            if (news.isNotEmpty()) busy = "사진 올리는 중 0/${news.size}"
+            coroutineScope {
+                for (pk in news) launch {
+                    try {
+                        val photo = pk.up.finish()
+                        if (photo == null) unread++ else done[pk] = photo
+                        busy = "사진 올리는 중 ${done.size + unread}/${news.size}"
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failed++
+                        if (why == null) why = e
                     }
                 }
             }
+            if (failed > 0) {
+                busy = null
+                Repo.emitError(PhotoUploads.failedText(failed, why) + " 다시 올리면 남은 사진만 이어서 올려요.")
+                return@launch
+            }
+            if (unread > 0) Repo.emitError("사진 ${unread}장을 읽지 못해 뺐어요.")
+            // 고른 순서 그대로
+            val out = picks.mapNotNull { if (it is Pick.Old) it.photo else done[it] }
+            if (out.isEmpty() && body.isBlank()) { busy = null; return@launch }
+            saved = true
             Repo.saveDiary(DiaryPost(id = original?.id ?: Dates.newId(), date = date, body = body.trim(), photos = out))
             busy = null
             Nav.stack.clear()
@@ -340,7 +355,7 @@ fun DiaryWriteScreen(screen: Screen.DiaryWrite) {
                         }
                         if (i == 0) Text("대표", style = T.sans(10.sp, FontWeight.Bold), color = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(999.dp)).background(Color(0xCC111111)).padding(horizontal = 6.dp, vertical = 2.dp))
                         Box(
-                            Modifier.align(Alignment.TopEnd).padding(4.dp).size(26.dp).clip(CircleShape).background(Color(0xCC111111)).clickable(enabled = busy == null) { picks.removeAt(i) },
+                            Modifier.align(Alignment.TopEnd).padding(4.dp).size(26.dp).clip(CircleShape).background(Color(0xCC111111)).clickable(enabled = busy == null) { (picks.removeAt(i) as? Pick.New)?.up?.discard() },
                             contentAlignment = Alignment.Center,
                         ) { Icon(Ic.close, "빼기", tint = Color.White, modifier = Modifier.size(14.dp)) }
                     }

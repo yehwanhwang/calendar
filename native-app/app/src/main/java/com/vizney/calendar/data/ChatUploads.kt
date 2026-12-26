@@ -4,6 +4,10 @@ import android.content.Context
 import android.net.Uri
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.DiaryPhoto
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -27,24 +31,30 @@ object ChatUploads {
         val job = Sending(Dates.newId(), eventId, uris.take(MAX))
         _sending.update { it + job }
         Repo.scope.launch {
-            val out = ArrayList<DiaryPhoto>()
             try {
-                for (uri in job.uris) {
-                    val prep = Photos.prepareChat(app, uri)
-                    if (prep == null) { Repo.emitError("사진 한 장을 읽지 못해 뺐어요."); continue }
-                    val (f, t) = Repo.uploadPhoto(Photos.b64(prep.full), Photos.b64(prep.thumb), Dates.today())
-                    Photos.remember(f, prep.full)
-                    Photos.remember(t, prep.thumb)
-                    out.add(DiaryPhoto(f, t, prep.width, prep.height))
-                    _sending.update { list -> list.map { if (it.key == job.key) it.copy(done = out.size) else it } }
+                // 여러 장을 나란히 올리고, 보낼 때는 고른 순서대로(awaitAll 은 순서를 지킨다)
+                val results = coroutineScope {
+                    job.uris.map { uri ->
+                        async {
+                            try {
+                                val photo = PhotoUploads.put { Photos.prepareChat(app, uri) }
+                                if (photo != null) _sending.update { list -> list.map { if (it.key == job.key) it.copy(done = it.done + 1) else it } }
+                                Result.success(photo)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Result.failure<DiaryPhoto?>(e)
+                            }
+                        }
+                    }.awaitAll()
                 }
-                if (out.isNotEmpty() || body.isNotBlank()) Repo.addComment(eventId, body.trim(), out)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
                 // 다 못 올렸어도 올린 사진은 보낸다
-                if (out.isNotEmpty()) Repo.addComment(eventId, body.trim(), out)
-                Repo.emitError((e.message ?: "사진을 올리지 못했어요.") + " 다시 해 주세요.")
+                val out = results.mapNotNull { it.getOrNull() }
+                if (out.isNotEmpty() || body.isNotBlank()) Repo.addComment(eventId, body.trim(), out)
+                val failed = results.filter { it.isFailure }
+                val unread = results.count { it.isSuccess && it.getOrNull() == null }
+                if (failed.isNotEmpty()) Repo.emitError(PhotoUploads.failedText(failed.size, failed.first().exceptionOrNull()) + " 그 사진만 다시 보내 주세요.")
+                else if (unread > 0) Repo.emitError("사진 ${unread}장을 읽지 못해 뺐어요.")
             } finally {
                 _sending.update { list -> list.filterNot { it.key == job.key } }
             }

@@ -6,6 +6,7 @@ import { createService, safeResolve } from './service.js';
 import { memoryStore } from './store-memory.js';
 import { b64url } from './util.js';
 import { withSharedKey } from './ai.js';
+import { receivePhoto } from './photo-upload.js';
 
 /**
  * @param {{ fetch?(req): {code, text} | Promise, props?: Record<string,string>, now?(): number, random?(n): Uint8Array,
@@ -86,5 +87,15 @@ export function memoryService(o = {}) {
     couple: (id) => ({ handle: (b, who) => coupleApp(id).handle(b, who) }),
   });
 
-  return { service, call: (body) => service.handle(body), directory, dirStore, couples, photos: photosFor, coupleApp, props, settle };
+  /** POST /photo 흉내: 사진 바이트를 그대로 받는다 */
+  const upload = (authorization, bytes) =>
+    receivePhoto({
+      authorization,
+      length: bytes.length,
+      read: async () => new Uint8Array(bytes),
+      resolve: async (t) => safeResolve(directory, t),
+      save: (id, b) => photosFor(id).save(Buffer.from(b).toString('base64')),
+    });
+
+  return { upload, service, call: (body) => service.handle(body), directory, dirStore, couples, photos: photosFor, coupleApp, props, settle };
 }
