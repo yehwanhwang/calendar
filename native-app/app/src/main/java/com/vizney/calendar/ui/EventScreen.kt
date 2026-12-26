@@ -1,7 +1,6 @@
 package com.vizney.calendar.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -187,7 +186,7 @@ fun EventScreen(screen: Screen.Event) {
         if (!(addingCheck && imeOpen)) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 Modifier.size(46.dp).clip(CircleShape).border(1.5.dp, p.ink, CircleShape)
-                    .clickable(onClickLabel = "사진 보내기") { pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    .clickable(onClickLabel = "사진 보내기") { pickPhotos.launch(orderedPhotos(ChatUploads.MAX)) },
                 contentAlignment = Alignment.Center,
             ) { Icon(Ic.photo, "사진 보내기", tint = p.ink, modifier = Modifier.size(22.dp)) }
             BasicTextField(

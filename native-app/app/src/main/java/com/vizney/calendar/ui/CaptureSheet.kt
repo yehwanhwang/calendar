@@ -4,7 +4,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -192,7 +191,7 @@ fun CaptureSheet(initial: CaptureInput?, onPick: (EventDraft, String) -> Unit, o
                 }
                 Row(Modifier.padding(start = 6.dp, end = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     ToolButton(Ic.photo, "사진", enabled = !busy && uris.size < MAX_IMAGES) {
-                        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        picker.launch(orderedPhotos(MAX_IMAGES - uris.size))
                     }
                     ToolButton(Ic.clipboard, "붙여넣기", enabled = !busy) { paste() }
                 }
