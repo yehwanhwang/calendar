@@ -822,14 +822,22 @@ object Repo {
         else saveEvent(CalEvent(id = Dates.newId(), title = "할 일", categoryId = cat.id, startDate = date, endDate = date, checklist = listOf(item)))
     }
 
-    /** 할 일 하나 지우기. 그 날 목록이 비면 목록(일정)째 지운다. */
-    fun removeTodo(eventId: String, itemId: String) {
+    /** 일정에 준비물 한 줄 더하기: 편집에 들어가지 않고 일정 방에서 바로(2026-12-24 사용자) */
+    fun addCheck(eventId: String, text: String) {
         val e = _data.value?.events?.get(eventId) ?: return
-        val rest = e.checklist.filter { it.id != itemId }
-        if (rest.isEmpty()) deleteEvent(e.id) else saveEvent(e.copy(checklist = rest))
+        val t = text.trim().take(200)
+        if (t.isNotEmpty()) saveEvent(e.copy(checklist = e.checklist + com.vizney.calendar.domain.ChecklistItem(Dates.newId(), t)))
     }
 
-    /** 할 일 글자 고치기. 비우면 지운다. */
+    /** 할 일·준비물 하나 지우기. 할 일은 그 날 목록이 비면 목록(일정)째 지운다. 일정은 준비물이 비어도 그대로 둔다. */
+    fun removeTodo(eventId: String, itemId: String) {
+        val snap = _data.value ?: return
+        val e = snap.events[eventId] ?: return
+        val rest = e.checklist.filter { it.id != itemId }
+        if (rest.isEmpty() && snap.categories[e.categoryId]?.isTodo == true) deleteEvent(e.id) else saveEvent(e.copy(checklist = rest))
+    }
+
+    /** 할 일·준비물 글자 고치기. 비우면 지운다. */
     fun renameTodo(eventId: String, itemId: String, text: String) {
         val e = _data.value?.events?.get(eventId) ?: return
         val t = text.trim().take(200)

@@ -66,6 +66,8 @@ interface StoreValue {
   deleteEvent(e: CalEvent): Promise<void>;
   addComment(e: CalEvent, body: string, photos?: DiaryPhoto[]): Promise<Comment>;
   addTodo(date: string, text: string): Promise<void>;
+  /** 일정 준비물(할 일 목록이면 할 일) 한 줄 더하기 */
+  addCheck(eventId: string, text: string): Promise<void>;
   defaultCategoryId(): string | null;
 }
 
@@ -370,6 +372,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [events, saveEvent, todoCategory, categories, repo, reload],
   );
 
+  /** 일정에 준비물 한 줄 더하기: 편집에 들어가지 않고 일정 방에서 바로(2026-12-24 사용자) */
+  const addCheck = useCallback(
+    async (eventId: string, text: string) => {
+      const e = events.find((x) => x.id === eventId);
+      const t = text.trim().slice(0, 200);
+      if (!e || !t) return;
+      await saveEvent({ ...e, checklist: [...e.checklist, { id: newId(), text: t, done: false, doneBy: null }] }, false);
+    },
+    [events, saveEvent],
+  );
+
   const value: StoreValue = {
     repo,
     phase,
@@ -412,6 +425,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     deleteEvent,
     addComment,
     addTodo,
+    addCheck,
     defaultCategoryId,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

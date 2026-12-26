@@ -261,7 +261,12 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
     list[i] = { ...list[i], ...p };
     set({ checklist: list });
   };
-  const addItem = () => set({ checklist: [...draft.checklist, { id: newId(), text: '', done: false, doneBy: null }] });
+  // 새 줄에 바로 이어 적게 커서를 옮긴다
+  const focusNew = useRef(false);
+  const addItem = () => {
+    focusNew.current = true;
+    set({ checklist: [...draft.checklist, { id: newId(), text: '', done: false, doneBy: null }] });
+  };
 
   // 새로 만들면 달력의 그 날짜로 돌아간다. 복사는 원래 일정 화면을 거쳐 왔으니 달력까지 한 번에
   const finishNew = (date: string) => (copied ? goHome(date) : returnToCalendar(date));
@@ -557,7 +562,7 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
                   value={c.text}
                   placeholder={isTodo ? '할 일' : '항목'}
                   aria-label={`${i + 1}번째 ${isTodo ? '할 일' : '항목'}`}
-                  autoFocus={isTodo && !c.text && i === draft.checklist.length - 1}
+                  autoFocus={(isTodo || focusNew.current) && !c.text && i === draft.checklist.length - 1}
                   enterKeyHint="next"
                   onChange={(e) => setItem(i, { text: e.target.value })}
                   onKeyDown={(e) => {

@@ -337,7 +337,8 @@ function send(keys: string[], fn: string, p: Record<string, unknown>, after?: (d
   const job = outbox.then(async () => {
     try {
       const data = await rpc(fn, p);
-      after?.(data);
+      // 그사이 같은 것을 또 바꿨으면(준비물을 연달아 넣기) 늦게 온 옛 답으로 되돌리지 않는다(앱 Repo.send 와 같음)
+      if (keys.every((k) => (pending.get(k) ?? 0) <= 1)) after?.(data);
     } catch (e) {
       const msg = e instanceof ApiError ? e.message : errorText('server_error');
       errorListeners.forEach((cb) => cb(`${msg} 방금 바꾼 내용은 저장되지 않았어요.`));

@@ -22,7 +22,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -61,7 +64,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -90,7 +92,7 @@ fun repeatText(e: CalEvent): String? = when (e.repeat) {
     else -> Labels.REPEAT[e.repeat]
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun EventScreen(screen: Screen.Event) {
     val p = LocalPalette.current
@@ -126,6 +128,9 @@ fun EventScreen(screen: Screen.Event) {
     val list = rememberLazyListState()
     // 대화가 없으면 화면이 허전하지 않게 메모·준비물을 펼쳐서 연다.
     var detailOpen by remember(e.id) { mutableStateOf(shown == 0) }
+    // 준비물을 적는 중(키보드가 떠 있을 때)에는 대화 입력 칸을 치워 자리를 넓힌다
+    var addingCheck by remember(e.id) { mutableStateOf(false) }
+    val imeOpen = WindowInsets.isImeVisible
     var seenCount by remember(e.id) { mutableStateOf(shown) }
     LaunchedEffect(shown) {
         if (shown > seenCount) list.animateScrollToItem(0)
@@ -152,7 +157,7 @@ fun EventScreen(screen: Screen.Event) {
             Spacer(Modifier.width(6.dp))
         }
         // 일정 요약은 위에 고정하고, 아래 대화만 넘긴다. 누르면 메모·준비물이 펼쳐진다.
-        EventSummary(e, occ, cat?.name, categoryColor(cat?.color, p.dark), showCat = cat?.isTodo == true || cat?.tab == true || !s.oneCategory, canHeart = cat?.isTodo != true, expanded = detailOpen, onToggle = { detailOpen = !detailOpen }, nameOf = { s.nameOf(it) })
+        EventSummary(e, occ, cat?.name, categoryColor(cat?.color, p.dark), showCat = cat?.isTodo == true || cat?.tab == true || !s.oneCategory, canHeart = cat?.isTodo != true, expanded = detailOpen, onToggle = { detailOpen = !detailOpen }, onAdding = { addingCheck = it }, nameOf = { s.nameOf(it) })
         val bot = s.bot
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, reverseLayout = true, contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp)) {
             if (comments.isEmpty() && sending.isEmpty()) item {
@@ -177,7 +182,7 @@ fun EventScreen(screen: Screen.Event) {
             }
         }
         // 보내기
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!(addingCheck && imeOpen)) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(
                 Modifier.size(46.dp).clip(CircleShape).border(1.5.dp, p.ink, CircleShape)
                     .clickable(onClickLabel = "사진 보내기") { pickPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -235,16 +240,28 @@ fun EventScreen(screen: Screen.Event) {
 
 /**
  * 일정 화면 위에 고정되는 요약: 카테고리 · 제목 · 날짜와 시간, 메모·준비물 칩.
- * 누르면 반복·메모·준비물이 펼쳐지고(바로 체크), 다시 누르면 접힌다. 길면 그 안에서 넘긴다.
+ * 누르면 반복·메모·준비물이 펼쳐지고, 다시 누르면 접힌다. 길면 그 안에서 넘긴다.
+ * 준비물은 편집에 들어가지 않고 여기서 바로 체크하고, 연달아 추가하고, 눌러서 고친다(2026-12-24 사용자).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EventSummary(
     e: CalEvent, occ: Occurrence, catName: String?, catColor: Color, showCat: Boolean, canHeart: Boolean,
-    expanded: Boolean, onToggle: () -> Unit, nameOf: (String?) -> String,
+    expanded: Boolean, onToggle: () -> Unit, onAdding: (Boolean) -> Unit, nameOf: (String?) -> String,
 ) {
     val p = LocalPalette.current
     val rep = repeatText(e)
-    val hasDetail = rep != null || e.memo.isNotBlank() || e.checklist.isNotEmpty()
+    // 접힌 요약의 '+ 준비물'을 누르면 펼치면서 바로 적게 커서를 둔다
+    var focusAdd by remember(e.id) { mutableStateOf(false) }
+    var adding by remember(e.id) { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    val imeOpen = WindowInsets.isImeVisible
+    // 키보드가 뜨거나 한 줄 늘면 적는 칸(맨 아래)이 보이게 내린다
+    LaunchedEffect(adding, imeOpen, e.checklist.size) {
+        if (!adding) return@LaunchedEffect
+        delay(if (imeOpen) 60 else 300)
+        scroll.animateScrollTo(scroll.maxValue)
+    }
     val whenText = if (e.startTime == null) {
         if (occ.multiDay) "${Dates.formatDay(occ.date)} – ${Dates.formatDay(occ.endDate)}" else Dates.formatDay(occ.date)
     } else if (occ.multiDay) {
@@ -253,65 +270,77 @@ private fun EventSummary(
         "${Dates.formatDay(occ.date)} · ${e.startTime} – ${e.endTime ?: ""}"
     }
     val dur = Dates.duration(occ.date, occ.endDate, e.startTime, e.endTime)
-    Column(
-        Modifier.fillMaxWidth()
-            .then(if (hasDetail) Modifier.clickable(onClickLabel = if (expanded) "접기" else "자세히 보기", onClick = onToggle) else Modifier)
-            .padding(start = 24.dp, end = 20.dp, top = 2.dp, bottom = 12.dp),
-    ) {
-        // 일정 카테고리가 하나뿐이면 이름을 적지 않는다
-        if (showCat) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ColorBar(catColor, 16.dp, 4.dp)
-            Text(catName ?: "카테고리 없음", style = T.label)
-        }
-        // 제목 옆 하트: 편집에 들어가지 않고 바로 켜고 끈다(2026-12-18 사용자). 규칙은 편집 화면과 같은 Anniversaries.applyHeart
-        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Top) {
-            Text(
-                e.title, style = T.sans(22.sp, FontWeight.ExtraBold, (-0.02).em).copy(lineHeight = 28.sp),
-                maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (canHeart) {
-                val hearted = Anniversaries.isHearted(e)
-                Box(
-                    Modifier.padding(start = 8.dp).offset(y = (-7).dp).size(42.dp).clip(CircleShape)
-                        .toggleable(hearted, role = Role.Switch) { Repo.saveEvent(Anniversaries.applyHeart(e, it)) },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(if (hearted) Ic.heart else Ic.heartLine, "달력 위에 D-day 로 보기", tint = if (hearted) p.ink else p.muted, modifier = Modifier.size(26.dp)) }
+    Column(Modifier.fillMaxWidth()) {
+        // 펼치고 접기는 머리(제목·날짜)와 '접기' 줄에서만: 준비물을 적다가 옆을 눌러 접히지 않게
+        Column(
+            Modifier.fillMaxWidth()
+                .clickable(onClickLabel = if (expanded) "접기" else "자세히 보기") { focusAdd = false; onToggle() }
+                .padding(start = 24.dp, end = 20.dp, top = 2.dp, bottom = if (expanded) 4.dp else 12.dp),
+        ) {
+            // 일정 카테고리가 하나뿐이면 이름을 적지 않는다
+            if (showCat) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ColorBar(catColor, 16.dp, 4.dp)
+                Text(catName ?: "카테고리 없음", style = T.label)
             }
-        }
-        Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(whenText, style = T.sans(13.sp, FontWeight.Bold))
-            if (dur.isNotBlank()) Text("  $dur", style = T.small, color = p.muted)
-        }
-        if (hasDetail && !expanded) {
-            Row(Modifier.fillMaxWidth().padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (rep != null) SummaryChip { Icon(Ic.repeat, null, tint = p.ink, modifier = Modifier.size(13.dp)); Text(rep, style = T.small, maxLines = 1) }
-                if (e.memo.isNotBlank()) SummaryChip { Icon(Ic.note, null, tint = p.ink, modifier = Modifier.size(13.dp)); Text("메모", style = T.small) }
-                if (e.checklist.isNotEmpty()) SummaryChip {
-                    Text("준비물", style = T.small)
-                    Text("${e.checklist.count { it.done }}/${e.checklist.size}", style = T.sans(12.sp, FontWeight.Bold))
+            // 제목 옆 하트: 편집에 들어가지 않고 바로 켜고 끈다(2026-12-18 사용자). 규칙은 편집 화면과 같은 Anniversaries.applyHeart
+            Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Top) {
+                Text(
+                    e.title, style = T.sans(22.sp, FontWeight.ExtraBold, (-0.02).em).copy(lineHeight = 28.sp),
+                    maxLines = if (expanded) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (canHeart) {
+                    val hearted = Anniversaries.isHearted(e)
+                    Box(
+                        Modifier.padding(start = 8.dp).offset(y = (-7).dp).size(42.dp).clip(CircleShape)
+                            .toggleable(hearted, role = Role.Switch) { Repo.saveEvent(Anniversaries.applyHeart(e, it)) },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(if (hearted) Ic.heart else Ic.heartLine, "달력 위에 D-day 로 보기", tint = if (hearted) p.ink else p.muted, modifier = Modifier.size(26.dp)) }
                 }
-                Spacer(Modifier.weight(1f))
-                Text("자세히", style = T.small, color = p.muted)
-                Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(14.dp).rotate(90f))
+            }
+            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(whenText, style = T.sans(13.sp, FontWeight.Bold))
+                if (dur.isNotBlank()) Text("  $dur", style = T.small, color = p.muted)
+            }
+            if (!expanded) {
+                Row(Modifier.fillMaxWidth().padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (rep != null) SummaryChip { Icon(Ic.repeat, null, tint = p.ink, modifier = Modifier.size(13.dp)); Text(rep, style = T.small, maxLines = 1) }
+                    if (e.memo.isNotBlank()) SummaryChip { Icon(Ic.note, null, tint = p.ink, modifier = Modifier.size(13.dp)); Text("메모", style = T.small) }
+                    if (e.checklist.isNotEmpty()) SummaryChip {
+                        Text("준비물", style = T.small)
+                        Text("${e.checklist.count { it.done }}/${e.checklist.size}", style = T.sans(12.sp, FontWeight.Bold))
+                    } else SummaryChip(onClick = { focusAdd = true; onToggle() }) {
+                        Icon(Ic.plus, null, tint = p.ink, modifier = Modifier.size(13.dp))
+                        Text("준비물", style = T.sans(12.sp, FontWeight.Bold))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text("자세히", style = T.small, color = p.muted)
+                    Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(14.dp).rotate(90f))
+                }
             }
         }
         if (expanded) {
             Column(
-                Modifier.padding(top = 10.dp).heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                Modifier.weight(1f, fill = false).padding(start = 24.dp, end = 20.dp, top = 6.dp).heightIn(max = 320.dp).verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (rep != null) DetailRow(Ic.repeat) { Text(rep, style = T.body) }
                 if (e.memo.isNotBlank()) DetailRow(Ic.note) { Text(e.memo, style = T.body.copy(lineHeight = 22.sp)) }
-                for (c in e.checklist) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.heightIn(min = 32.dp)) {
-                        CheckBox(c.done) { Repo.toggleCheck(e.id, c.id) }
-                        Text(c.text, style = T.body.copy(textDecoration = if (c.done) TextDecoration.LineThrough else null), color = if (c.done) p.muted else p.ink)
-                        if (c.done && c.doneBy != null) Text(nameOf(c.doneBy), style = T.small, color = p.muted)
+                Column {
+                    for (c in e.checklist) androidx.compose.runtime.key(c.id) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.heightIn(min = 40.dp)) {
+                            CheckBox(c.done) { Repo.toggleCheck(e.id, c.id) }
+                            CheckText(c) { Repo.renameTodo(e.id, c.id, it) }
+                            if (c.done && c.doneBy != null) Text(nameOf(c.doneBy), style = T.small, color = p.muted)
+                        }
                     }
+                    CheckAdd("준비물 추가", focusNow = focusAdd, onFocus = { adding = it; onAdding(it) }) { Repo.addCheck(e.id, it) }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = "접기") { focusAdd = false; onToggle() }.padding(start = 24.dp, end = 20.dp, top = 6.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text("접기", style = T.small, color = p.muted)
                 Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(14.dp).rotate(-90f))
             }
@@ -321,10 +350,11 @@ private fun EventSummary(
 }
 
 @Composable
-private fun SummaryChip(content: @Composable () -> Unit) {
+private fun SummaryChip(onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     Row(
-        Modifier.clip(RoundedCornerShape(999.dp)).border(1.dp, p.line, RoundedCornerShape(999.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+        Modifier.clip(RoundedCornerShape(999.dp)).border(1.dp, if (onClick != null) p.ink else p.line, RoundedCornerShape(999.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) { content() }
 }
