@@ -104,6 +104,7 @@ import com.vizney.calendar.domain.Layout
 import com.vizney.calendar.domain.Occurrence
 import com.vizney.calendar.domain.PrepTodo
 import com.vizney.calendar.domain.PrepTodos
+import com.vizney.calendar.domain.TodoMove
 import com.vizney.calendar.domain.Recurrence
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
@@ -639,6 +640,8 @@ private fun DaySheet(
     val todoItems = rawTodos.sortedWith(
         compareBy({ !isPrep(it.first) && it.first.createdBy != null && it.first.createdBy != s.userId }, { settledDone[it.second.id] ?: it.second.done }),
     )
+    val next = TodoMove.next(date, today)
+    val nextLabel = TodoMove.label(next, today)
     val holiday = Holidays.name(date)
     val commentsBy = remember(s.comments) { s.comments.values.groupingBy { it.eventId }.eachCount() }
     var adding by remember(date) { mutableStateOf("") }
@@ -720,7 +723,7 @@ private fun DaySheet(
             if (occs.isNotEmpty()) item(key = "swipe-hint") { Text("일정은 왼쪽으로 밀면 지워져요.", style = T.small, color = p.faint, modifier = Modifier.padding(top = 10.dp)) }
             return@LazyColumn
         }
-        // 할 일: 제목·시간 없이 이 날의 체크 목록. 옆으로 밀면 지운다.
+        // 할 일: 제목·시간 없이 이 날의 체크 목록. 왼쪽으로 밀면 지우고, 오른쪽으로 밀면 미룬다.
         item(key = "todo-head") {
             Text("할 일", style = T.sans(12.sp, FontWeight.Bold), color = p.muted, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
         }
@@ -760,7 +763,11 @@ private fun DaySheet(
                 }
             }
             // 내 할 일만 밀어서 지운다
-            if (mine) SwipeToDelete(Modifier.animateItem(), onDelete = { Repo.removeTodo(e.id, it.id) }) { row() }
+            // 오른쪽으로 밀면 내일로 미룬다(지난 날의 할 일은 오늘로). 끝낸 할 일은 미룰 것이 없다
+            if (mine) SwipeToDelete(
+                Modifier.animateItem(), onDelete = { Repo.removeTodo(e.id, it.id) },
+                rightLabel = nextLabel, onRight = if (it.done) null else ({ Repo.moveTodo(it.id, next) }),
+            ) { row() }
             else Box(Modifier.animateItem()) { row() }
         }
         // 키를 고정해 둔다: 키가 없으면 자리 번호가 키라, 할 일이 하나 늘면 이 칸이 새로 만들어져
@@ -793,9 +800,9 @@ private fun DaySheet(
             )
             val myTodos = todoItems.any { (e, _) -> !isPrep(e) && (e.createdBy == null || e.createdBy == s.userId) }
             when {
-                occs.isNotEmpty() && myTodos -> "일정과 할 일은 왼쪽으로 밀면 지워져요. 할 일은 눌러서 고쳐요."
+                occs.isNotEmpty() && myTodos -> "일정과 할 일은 왼쪽으로 밀면 지워져요. 할 일은 눌러서 고치고, 오른쪽으로 밀면 $nextLabel 미뤄요."
                 occs.isNotEmpty() -> "일정은 왼쪽으로 밀면 지워져요."
-                myTodos -> "할 일은 눌러서 고치고, 왼쪽으로 밀면 지워져요."
+                myTodos -> "할 일은 눌러서 고쳐요. 왼쪽으로 밀면 지워지고, 오른쪽으로 밀면 $nextLabel 미뤄요."
                 else -> null
             }?.let { Text(it, style = T.small, color = p.faint) }
         }
@@ -829,14 +836,21 @@ private fun PrepRow(e: CalEvent, item: ChecklistItem, date: String, modifier: Mo
  * 가로 밀기는 이 줄이 먼저 가져간다(PointerEventPass.Initial). 안에 든 할 일 글자 칸(BasicTextField)은 글이 칸보다 길면
  * 가로로 넘기는 스크롤을 갖고 있어서, 예전 draggable 로는 그 칸이 밀기를 먼저 먹어 긴 할 일이 안 지워졌다(2026-12-17).
  * 세로로 먼저 움직이면 손을 떼 목록 스크롤에 맡긴다.
+ *
+ * [onRight] 가 있으면 오른쪽으로도 밀린다(할 일 미루기, 2026-12-26). 뒤에는 검은 바탕과 화살표·[rightLabel].
  */
 @Composable
-private fun SwipeToDelete(modifier: Modifier = Modifier, onDelete: () -> Unit, content: @Composable () -> Unit) {
+private fun SwipeToDelete(
+    modifier: Modifier = Modifier, onDelete: () -> Unit,
+    rightLabel: String = "", onRight: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
     var width by remember { mutableStateOf(1f) }
     val delete by rememberUpdatedState(onDelete)
+    val right by rememberUpdatedState(onRight)
     val focus = LocalFocusManager.current
     // 지우기로 넘어간 뒤에는 다시 밀리지 않게
     var gone by remember { mutableStateOf(false) }
@@ -862,10 +876,11 @@ private fun SwipeToDelete(modifier: Modifier = Modifier, onDelete: () -> Unit, c
                                 val x = offset.value
                                 val vx = tracker.calculateVelocity().x
                                 val out = x < -width * 0.35f || (vx < -fling && x < 0f)
+                                val move = right?.takeIf { x > width * 0.35f || (vx > fling && x > 0f) }
                                 scope.launch {
-                                    if (out) {
+                                    if (out || move != null) {
                                         gone = true
-                                        try { offset.animateTo(-width, tween(160)) } finally { delete() }
+                                        try { offset.animateTo(if (out) -width else width, tween(160)) } finally { if (out) delete() else move?.invoke() }
                                         // 지웠는데도 줄이 남아 있으면(이미 지워진 것 등) 제자리로
                                         kotlinx.coroutines.delay(800)
                                         gone = false
@@ -881,7 +896,7 @@ private fun SwipeToDelete(modifier: Modifier = Modifier, onDelete: () -> Unit, c
                         if (!dragging) {
                             if (c.isConsumed) break
                             if (abs(dy) > slop && abs(dy) >= abs(dx)) break // 세로: 목록 스크롤
-                            if (abs(dx) > slop && abs(dx) > abs(dy) && (dx < 0f || base < 0f)) {
+                            if (abs(dx) > slop && abs(dx) > abs(dy) && (dx < 0f || base < 0f || right != null)) {
                                 dragging = true
                                 focus.clearFocus() // 고치던 글자 칸·키보드를 닫고 민다
                                 dx = if (dx < 0f) dx + slop else dx - slop
@@ -889,7 +904,7 @@ private fun SwipeToDelete(modifier: Modifier = Modifier, onDelete: () -> Unit, c
                         }
                         c.consume()
                         tracker.addPosition(c.uptimeMillis, Offset(dx, 0f))
-                        val x = (base + dx).coerceIn(-width, 0f)
+                        val x = (base + dx).coerceIn(-width, if (right != null) width else 0f)
                         scope.launch { offset.snapTo(x) }
                     }
                 }
@@ -899,6 +914,13 @@ private fun SwipeToDelete(modifier: Modifier = Modifier, onDelete: () -> Unit, c
             Modifier.matchParentSize().background(p.red).padding(end = 18.dp),
             horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
         ) { Icon(Ic.trash, "지우기", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(18.dp)) }
+        if (offset.value > 0f) Row(
+            Modifier.matchParentSize().background(p.ink).padding(start = 18.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Ic.arrow, null, tint = p.onInk, modifier = Modifier.size(18.dp))
+            Text(rightLabel, style = T.sans(14.sp, FontWeight.Bold), color = p.onInk, maxLines = 1, softWrap = false)
+        }
         Box(Modifier.fillMaxWidth().offset { IntOffset(offset.value.roundToInt(), 0) }.background(p.bg)) { content() }
     }
 }

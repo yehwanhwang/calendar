@@ -530,9 +530,10 @@ export const localRepo: Repo = {
     const data = load();
     const i = data.events.findIndex((x) => x.id === e.id);
     const prev = i >= 0 ? data.events[i] : null;
-    const saved = { ...e, updatedAt: stamp(), updatedBy: data.me };
+    // 서버처럼 처음 만든 사람은 바뀌지 않는다
+    const saved = { ...e, createdBy: prev ? prev.createdBy : data.me, createdAt: prev ? prev.createdAt : stamp(), updatedAt: stamp(), updatedBy: data.me };
     if (prev) data.events[i] = saved;
-    else data.events.push({ ...saved, createdBy: data.me, createdAt: stamp() });
+    else data.events.push(saved);
     if (notifies(data, saved)) {
       if (!prev) log(data, eventLog(saved, 'event_created'));
       else if (!sameExceptChecklist(prev, saved)) log(data, eventLog(saved, 'event_updated'));

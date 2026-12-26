@@ -19,6 +19,8 @@ import com.vizney.calendar.domain.Member
 import com.vizney.calendar.domain.MemberPrefs
 import com.vizney.calendar.domain.Memo
 import com.vizney.calendar.domain.Reaction
+import com.vizney.calendar.domain.TodoMove
+import com.vizney.calendar.domain.TodoMoved
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -836,6 +838,31 @@ object Repo {
         if (t.isEmpty()) { removeTodo(eventId, itemId); return }
         if (e.checklist.none { it.id == itemId && it.text != t }) return
         saveEvent(e.copy(checklist = e.checklist.map { if (it.id == itemId) it.copy(text = t) else it }))
+    }
+
+    /** 방금 미룬 할 일. 화면 아래 '다른 날'·'되돌리기' 안내를 띄운다 */
+    private val _moved = MutableSharedFlow<TodoMoved>(extraBufferCapacity = 8)
+    val moved: SharedFlow<TodoMoved> = _moved
+
+    /** 할 일 하나를 다른 날로. first = 안내의 '다른 날'로 다시 옮길 때 처음 옮긴 것(되돌리면 처음 날로) */
+    fun moveTodo(itemId: String, to: String, first: TodoMoved? = null) {
+        val m = applyMove(itemId, to, first?.index?.takeIf { to == first.from }) ?: return
+        val shown = first?.copy(to = to) ?: m
+        if (shown.to != shown.from) _moved.tryEmit(shown) // '다른 날'로 처음 날을 다시 골랐으면 되돌릴 것이 없다
+    }
+
+    fun undoMove(m: TodoMoved) {
+        applyMove(m.itemId, m.from, m.index)
+    }
+
+    private fun applyMove(itemId: String, to: String, index: Int? = null): TodoMoved? {
+        val snap = _data.value ?: return null
+        val cat = snap.todoCategory?.id ?: return null
+        val src = snap.events.values.firstOrNull { e -> e.categoryId == cat && e.checklist.any { it.id == itemId } } ?: return null
+        val plan = TodoMove.plan(snap.events.values, src, itemId, to, Dates.newId(), index) ?: return null
+        plan.saves.forEach { saveEvent(it) }
+        plan.remove?.let { deleteEvent(it.id) }
+        return TodoMoved(itemId, src.startDate, to, src.checklist.indexOfFirst { it.id == itemId })
     }
 
     fun toggleCheck(eventId: String, itemId: String) {

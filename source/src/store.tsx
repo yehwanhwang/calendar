@@ -8,6 +8,7 @@ import { localRepo } from './lib/localRepo';
 import { sheetRepo } from './lib/sheetRepo';
 import { loadHolidaysForYears } from './lib/holidays';
 import { newId, todayKST } from './lib/dates';
+import { movedText, planTodoMove, type TodoMoved } from './lib/todoMove';
 import { calTabsOf, cleanTab, deleteTab, editSticker, editTabDays, orderTabs, saveTab, type TabDraft } from './lib/calTabs';
 
 export const repo: Repo = isDemo ? localRepo : sheetRepo;
@@ -38,6 +39,10 @@ interface StoreValue {
   versions: Record<Table, number>;
   toast: string | null;
   showToast(msg: string): void;
+  /** 방금 미룬 할 일. 있으면 안내에 '다른 날'·'되돌리기'가 붙는다 */
+  moved: TodoMoved | null;
+  /** 날짜를 고르는 동안 안내를 붙잡아 둔다(false 면 다시 잠시 뒤 사라짐) */
+  holdToast(on: boolean): void;
   ask: { message: string; ok: string; danger: boolean; resolve: (v: boolean) => void } | null;
   confirm(message: string, ok?: string, danger?: boolean): Promise<boolean>;
   refreshAuth(): Promise<void>;
@@ -66,6 +71,9 @@ interface StoreValue {
   deleteEvent(e: CalEvent): Promise<void>;
   addComment(e: CalEvent, body: string, photos?: DiaryPhoto[]): Promise<Comment>;
   addTodo(date: string, text: string): Promise<void>;
+  /** 할 일 하나를 다른 날로. first = 안내의 '다른 날'로 다시 옮길 때 처음 옮긴 것(되돌리면 처음 날로) */
+  moveTodo(itemId: string, to: string, first?: TodoMoved): Promise<void>;
+  undoMove(m: TodoMoved): Promise<void>;
   defaultCategoryId(): string | null;
 }
 
@@ -91,12 +99,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<string | null>(null);
   const [ask, setAsk] = useState<StoreValue['ask']>(null);
   const loadedYears = useRef(new Set<number>());
+  const [moved, setMoved] = useState<TodoMoved | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
+    setMoved(null);
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+  }, []);
+  // 누를 것이 있는 안내는 조금 더 오래 둔다
+  const holdToast = useCallback((on: boolean) => {
+    window.clearTimeout(toastTimer.current);
+    if (!on)
+      toastTimer.current = window.setTimeout(() => {
+        setToast(null);
+        setMoved(null);
+      }, 6000);
   }, []);
 
   // 브라우저 기본 확인 창 대신 앱 안의 창 (미리보기 화면에서도 동작하게)
@@ -335,7 +354,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await reload('categories');
       }
       const item = { id: newId(), text, done: false, doneBy: null };
-      const existing = events.find((e) => e.categoryId === cat.id && e.startDate === date);
+      // 앱처럼 각자 자기 목록에(상대 목록에 넣으면 앱에서는 상대 할 일로 보인다)
+      const existing = events.find((e) => e.categoryId === cat.id && e.startDate === date && (!e.createdBy || e.createdBy === user?.id));
       if (existing) {
         await saveEvent({ ...existing, checklist: [...existing.checklist, item] }, false);
         return;
@@ -367,7 +387,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         true,
       );
     },
-    [events, saveEvent, todoCategory, categories, repo, reload],
+    [events, saveEvent, todoCategory, categories, repo, reload, user],
+  );
+
+  const applyMove = useCallback(
+    async (itemId: string, to: string, index?: number) => {
+      const src = events.find((e) => e.categoryId === todoCategory?.id && e.checklist.some((c) => c.id === itemId));
+      const plan = src && planTodoMove(events, src, itemId, to, newId(), index);
+      if (!src || !plan) return null;
+      const at = src.checklist.findIndex((c) => c.id === itemId);
+      for (const e of plan.saves) await saveEvent(e, false);
+      if (plan.remove) await deleteEvent(plan.remove);
+      return { itemId, from: src.startDate, to, index: at };
+    },
+    [events, saveEvent, deleteEvent, todoCategory],
+  );
+  const moveTodo = useCallback(
+    async (itemId: string, to: string, first?: TodoMoved) => {
+      const m = await applyMove(itemId, to, first && to === first.from ? first.index : undefined);
+      if (!m) return;
+      const shown = first ? { ...first, to } : m;
+      showToast(movedText(shown, todayKST()));
+      // '다른 날'로 처음 날을 다시 골랐으면 되돌릴 것이 없다
+      if (shown.to !== shown.from) setMoved(shown);
+      holdToast(false);
+    },
+    [applyMove, showToast, holdToast],
+  );
+  const undoMove = useCallback(
+    async (m: TodoMoved) => {
+      window.clearTimeout(toastTimer.current);
+      setToast(null);
+      setMoved(null);
+      await applyMove(m.itemId, m.from, m.index);
+    },
+    [applyMove],
   );
 
   const value: StoreValue = {
@@ -389,6 +443,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     versions,
     toast,
     showToast,
+    moved,
+    holdToast,
     ask,
     confirm,
     refreshAuth,
@@ -412,6 +468,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     deleteEvent,
     addComment,
     addTodo,
+    moveTodo,
+    undoMove,
     defaultCategoryId,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

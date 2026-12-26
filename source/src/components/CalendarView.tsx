@@ -9,6 +9,7 @@ import type { CalEvent, CalTab, ChecklistItem, Occurrence } from '../lib/types';
 import { REPEAT_LABEL } from '../lib/types';
 import { formatLunar } from '../lib/lunar';
 import { dayStickers, stickersOf } from '../lib/marks';
+import { postponeTo, toLabel } from '../lib/todoMove';
 import { PARTNER_TODOS, prepTodos, type PrepTodo } from '../lib/prepTodos';
 import { periodBand, periodLabel, periodView, togglePeriod } from '../lib/period';
 import { isDemo } from '../lib/config';
@@ -897,7 +898,9 @@ function EventRow({ o, day }: { o: Occurrence; day: string }) {
 
 /** 그날 할 일: 미리 알림 앱처럼 동그라미를 눌러 체크하고, 바로 아래 줄에 이어서 적는다. 그날 일정의 준비물도 일정 이름을 달고 같이 보인다 */
 function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; preps: PrepTodo[] }) {
-  const { todoCategory, canWriteTodo, saveEvent, addTodo, showToast, user, partner } = useStore();
+  const { todoCategory, canWriteTodo, saveEvent, addTodo, moveTodo, showToast, user, partner } = useStore();
+  const next = postponeTo(date, todayKST());
+  const nextLabel = toLabel(next, todayKST());
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const items: Array<{ e: CalEvent; c: ChecklistItem; occ?: Occurrence }> = [...lists.flatMap((e) => e.checklist.map((c) => ({ e, c }))), ...preps];
@@ -909,6 +912,18 @@ function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; pre
       await saveEvent({ ...e, checklist: list }, false);
     } catch (err) {
       showToast((err as Error).message);
+    }
+  };
+
+  const postpone = async (id: string) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await moveTodo(id, next);
+    } catch (err) {
+      showToast((err as Error).message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -965,6 +980,11 @@ function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; pre
           {occ && (
             <button type="button" className="todo-from" aria-label={`${e.title} 일정 열기`} onClick={() => go(`/event/${e.id}?d=${occ.date}`)}>
               {e.title}
+            </button>
+          )}
+          {!occ && !c.done && canWriteTodo && (!e.createdBy || e.createdBy === user?.id) && (
+            <button type="button" className="todo-next" title={`${nextLabel} 미루기`} aria-label={`${c.text} ${nextLabel} 미루기`} onClick={() => void postpone(c.id)}>
+              <Icon name="arrow" size={18} />
             </button>
           )}
         </div>

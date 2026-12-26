@@ -4,20 +4,11 @@ import type { CalEvent, Category, ChecklistItem, Repeat } from '../lib/types';
 import { REPEAT_LABEL, isEventCat } from '../lib/types';
 import { WEEKDAYS, addDays, diffDays, formatDay, newId, nowTimeKST, pad, todayKST, weekday } from '../lib/dates';
 import { lunarToSolar, solarToLunar, withLunar } from '../lib/lunar';
-import { Dot, Icon, Switch } from './ui';
+import { Dot, Icon, Switch, openPicker } from './ui';
 import { useBackClose } from '../lib/backstack';
 import { CaptureSheet } from './CaptureSheet';
 import type { EventDraft } from '../lib/ai';
 import { applyHeart, isHearted } from '../lib/anniversary';
-
-/** 칸 어디를 눌러도 날짜·시간 고르는 창이 뜨게 (지원하는 브라우저에서) */
-function openPicker(e: { currentTarget: HTMLInputElement }) {
-  try {
-    e.currentTarget.showPicker?.();
-  } catch {
-    /* 이미 열려 있거나 지원하지 않으면 그냥 둔다 */
-  }
-}
 
 /** 오전 10:00 — 편집 화면은 삼성 캘린더처럼 오전·오후로 크게 보여 준다 */
 function ampm(t: string | null): string {

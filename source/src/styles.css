@@ -5439,3 +5439,39 @@ button.news-card:disabled {
 .dp-head .icon-btn svg {
   color: var(--label2);
 }
+
+/* ---- 할 일 미루기: 줄 끝 화살표 = 내일로, 안내에 '다른 날'·'되돌리기' ---- */
+.todo-next {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-right: -10px;
+  color: var(--label2);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .todo-next {
+    opacity: 0;
+  }
+  .todo-item:hover .todo-next,
+  .todo-next:focus-visible {
+    opacity: 1;
+  }
+}
+
+.toast.has-act {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  white-space: nowrap;
+}
+
+.toast-act {
+  position: relative;
+  padding: 6px 0;
+  color: inherit;
+  font-size: 15px;
+  font-weight: 700;
+}

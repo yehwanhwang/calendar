@@ -57,6 +57,13 @@ import com.kakao.sdk.auth.model.OAuthToken
 import com.kakao.sdk.common.model.ClientError
 import com.kakao.sdk.common.model.ClientErrorCause
 import com.kakao.sdk.user.UserApiClient
+import com.vizney.calendar.domain.Dates
+import com.vizney.calendar.domain.TodoMove
+import com.vizney.calendar.domain.TodoMoved
+import androidx.compose.material3.SnackbarVisuals
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
 import com.vizney.calendar.data.ApiError
 import com.vizney.calendar.data.AuthState
 import com.vizney.calendar.data.Push
@@ -87,6 +94,15 @@ fun AppRoot() {
             }
         }
     }
+    // 할 일을 미루면 '다른 날'·'되돌리기' 안내. 떠 있던 안내는 바로 비켜 준다
+    LaunchedEffect(Unit) {
+        Repo.moved.collectLatest { m ->
+            snack.currentSnackbarData?.dismiss()
+            if (snack.showSnackbar(MovedVisuals(m)) == SnackbarResult.ActionPerformed) Repo.undoMove(m)
+        }
+    }
+    var pickFor by remember { mutableStateOf<TodoMoved?>(null) }
+    pickFor?.let { m -> DayPickerDialog(m.to, onDismiss = { pickFor = null }) { d -> Repo.moveTodo(m.itemId, d, m) } }
     Box(Modifier.fillMaxSize().background(p.bg)) {
         when (val a = auth) {
             AuthState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = p.ink, strokeWidth = 2.dp) }
@@ -95,9 +111,33 @@ fun AppRoot() {
             AuthState.Ready -> Main()
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 84.dp)) {
-            Snackbar(it, containerColor = p.ink, contentColor = p.onInk, actionColor = p.onInk, shape = RoundedCornerShape(14.dp))
+            val moved = (it.visuals as? MovedVisuals)?.move
+            if (moved == null) Snackbar(it, containerColor = p.ink, contentColor = p.onInk, actionColor = p.onInk, shape = RoundedCornerShape(14.dp))
+            else Snackbar(
+                modifier = Modifier.padding(12.dp),
+                action = {
+                    Row {
+                        SnackAction("다른 날") { pickFor = moved; it.dismiss() }
+                        SnackAction("되돌리기") { it.performAction() }
+                    }
+                },
+                shape = RoundedCornerShape(14.dp), containerColor = p.ink, contentColor = p.onInk,
+            ) { Text(it.visuals.message) }
         }
     }
+}
+
+/** 할 일을 미룬 뒤의 안내: 누를 것이 둘이라 보통 안내보다 오래 둔다 */
+private class MovedVisuals(val move: TodoMoved) : SnackbarVisuals {
+    override val message = TodoMove.text(move, Dates.today())
+    override val actionLabel = "되돌리기"
+    override val withDismissAction = false
+    override val duration = SnackbarDuration.Long
+}
+
+@Composable
+private fun SnackAction(label: String, onClick: () -> Unit) {
+    TextButton(onClick, colors = ButtonDefaults.textButtonColors(contentColor = LocalPalette.current.onInk)) { Text(label) }
 }
 
 // ---- 로그인 ----

@@ -10,7 +10,7 @@ import { SearchView } from './components/SearchView';
 import { InviteView } from './components/InviteView';
 import { SettingsView } from './components/SettingsView';
 import { JoinView, LoginView } from './components/AuthViews';
-import { Avatar, Icon, TabIcon, type IconName } from './components/ui';
+import { Avatar, Icon, TabIcon, openPicker, type IconName } from './components/ui';
 import { parts, todayKST } from './lib/dates';
 import { enablePush, registerServiceWorker } from './lib/push';
 import { APK_URL, isNativeApp, minimizeApp, needsAppUpdate, onBackButton, onNotificationTap } from './lib/native';
@@ -57,7 +57,7 @@ function InAppNotice({ onStay }: { onStay: () => void }) {
 const leaving = !isDemo && leaveInApp();
 
 function Shell() {
-  const { phase, toast, ask, showToast } = useStore();
+  const { phase, toast, moved, moveTodo, undoMove, holdToast, ask, showToast } = useStore();
   const [inApp, setInApp] = useState(() => leaving || (!isDemo && waysOut().length > 0 && (() => {
     try {
       return sessionStorage.getItem('couple.left') !== 'stay';
@@ -157,8 +157,28 @@ function Shell() {
         </div>
       )}
       {toast && (
-        <div className="toast" role="status">
+        <div className={`toast ${moved ? 'has-act' : ''}`} role="status">
           {toast}
+          {moved && (
+            <>
+              <label className="toast-act">
+                다른 날
+                <input
+                  type="date"
+                  className="ed-native"
+                  aria-label="다른 날로 미루기"
+                  value={moved.to}
+                  onClick={openPicker}
+                  onFocus={() => holdToast(true)}
+                  onBlur={() => holdToast(false)}
+                  onChange={(e) => e.target.value && void moveTodo(moved.itemId, e.target.value, moved).catch((err) => showToast((err as Error).message))}
+                />
+              </label>
+              <button type="button" className="toast-act" onClick={() => void undoMove(moved).catch((err) => showToast((err as Error).message))}>
+                되돌리기
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>
