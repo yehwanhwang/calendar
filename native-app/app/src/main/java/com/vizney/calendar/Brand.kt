@@ -10,6 +10,8 @@ object Brand {
     const val TAGLINE = "일정·할 일·메모·사진 일기를 한 곳에. 원하면 한 사람과 같이 써요."
     const val WEB_URL = "https://calendar.vizney.com/"
     const val WEB_HOST = "calendar.vizney.com"
+    /** 앱을 받는 곳. 정식판은 여기 Latest 의 calendar.apk */
+    const val RELEASES_URL = "https://github.com/yehwanhwang/calendar/releases"
     const val PRIVACY_URL = "https://calendar.vizney.com/privacy/"
     const val TERMS_URL = "https://calendar.vizney.com/terms/"
     /** 약관·방침 페이지가 웹에 올라가면 true 로. 그 전에는 링크와 동의 문구를 숨긴다(죽은 링크가 안 보이게). */
