@@ -1,12 +1,12 @@
 // 사진 올리기 확인: 느린 회선(왕복 150ms·업로드 10Mbps)에서 걸린 시간, 고른 순서, 끊겼을 때 이어 올리기, 뺀 사진 치우기
-//   node tools/flow-upload.mjs [화면 폴더] 사진1.jpg 사진2.jpg …     LEGACY=1 이면 사진 바로 올리기가 없는 예전 서버로
+//   node tools/flow-upload.mjs [화면 폴더] 사진1.jpg 사진2.jpg …     LEGACY=1 이면 사진 바로 올리기가 없는 예전 서버로, SEOUL=1 이면 서울에서 받는 길로
 import { spawn } from 'node:child_process';
 import puppeteer from 'puppeteer-core';
 
 const [dist = 'dist', ...pics] = process.argv.slice(2);
 const port = 8793;
 const base = `http://localhost:${port}/`;
-const srv = spawn('node', ['node_modules/vite-node/vite-node.mjs', '--script', 'scripts/dev-server.mjs', String(port), dist, ...(process.env.LEGACY ? ['--legacy'] : [])], { cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'inherit'] });
+const srv = spawn('node', ['node_modules/vite-node/vite-node.mjs', '--script', 'scripts/dev-server.mjs', String(port), dist, ...(process.env.LEGACY ? ['--legacy'] : []), ...(process.env.SEOUL ? ['--seoul'] : [])], { cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'inherit'] });
 await new Promise((r) => srv.stdout.once('data', r));
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], headless: true });
 const check = (name, ok, extra = '') => console.log(`${ok ? 'PASS' : 'FAIL'} ${name}  ${extra}`);
@@ -101,6 +101,23 @@ try {
       const dropped = p.waitForResponse((r) => (r.request().postData() ?? '').includes('dropPhotos'), { timeout: 10000 });
       await p.click('.pick-x');
       check('뺀 사진 치우기', (await (await dropped).json()).data?.removed === 2);
+    }
+
+    // 6) 서울에서 받기: 모두 서울로 갔다가 저장소로 옮겨져 비고, 서울이 멈추면 지금 길로 올라간다
+    if (process.env.SEOUL) {
+      const seoul = async (q = '') => (await fetch(`${base}__seoul${q}`)).json();
+      await wait(500);
+      const s1 = await seoul();
+      check('서울로 올리고 비웠다', s1.puts >= pics.length * 4 && s1.left === 0, JSON.stringify(s1));
+      await seoul('?down=1');
+      await p.reload({ waitUntil: 'networkidle0' });
+      await open();
+      await choose([wide]);
+      await p.type('.sheet textarea', '멈춤');
+      await submit();
+      await closed();
+      await wait(1000);
+      check('서울이 멈추면 지금 길로', (await photosOf('멈춤')).length === 1);
     }
   }
 } finally {

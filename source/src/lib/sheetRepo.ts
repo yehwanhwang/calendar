@@ -16,6 +16,7 @@ import { newId } from './dates';
 import { pdfBody, pdfName } from './pdfFile';
 import { videoPart, videoParts, videoType, type VideoFile } from './videoFile';
 import { lanes, UPLOAD_LANES, withRetry } from './uploads';
+import { Tickets, type Ticket } from './tickets';
 import { normalizeInvite } from './brand';
 
 const SESSION_KEY = 'couple.session';
@@ -179,6 +180,7 @@ function noteMe(info: MeInfo) {
 function dropSession() {
   const had = !!session;
   session = null;
+  tickets.clear();
   cache = null;
   meInfo = null;
   invite = { inviteCode: null, inviteExpiresAt: null };
@@ -239,6 +241,41 @@ async function sendPhoto(b: Blob, type = 'image/jpeg'): Promise<string> {
   throw new ApiError(code, detail);
 }
 const uploadLane = lanes(UPLOAD_LANES);
+
+/** 서울 올리기(서버 seoul.js)에 묻는다. 예전 서버면 bad_request 라 지금 길로 간다. */
+async function seoul<T>(path: string, body?: unknown): Promise<T> {
+  if (!session) throw new ApiError('not_authenticated');
+  const res = await fetch(config.apiUrl.replace(/\/?$/, `/photo/seoul${path}`), {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${session.token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    credentials: 'omit',
+    cache: 'no-store',
+    keepalive: true, // 올리고 바로 창을 닫아도 옮기라는 말은 간다
+  });
+  const json = (await res.json().catch(() => null)) as { ok?: boolean; data?: T } | null;
+  if (!json?.ok || !json.data) throw new ApiError('server_error');
+  return json.data;
+}
+const tickets = new Tickets(async (n) => (await seoul<{ tickets: Ticket[] }>(`?n=${n}`)).tickets);
+
+/** 사진 한 벌: 가까운 서울로, 안 되면 지금 길로. moved 에 서울로 간 id 를 적는다. */
+async function sendNear(b: Blob, moved: string[]): Promise<string> {
+  const t = await tickets.take();
+  if (t) {
+    try {
+      const res = await fetch(t.url, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: b, credentials: 'omit', referrerPolicy: 'no-referrer' });
+      if (res.ok) {
+        moved.push(t.id);
+        return t.id;
+      }
+    } catch {
+      /* 아래 */
+    }
+    tickets.failed();
+  }
+  return withRetry(() => sendPhoto(b));
+}
 
 /** 이번 방문에 올리거나 연 PDF(다시 열 때 받지 않게) */
 const pdfs = new Map<string, Blob>();
@@ -574,6 +611,7 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     };
   },
   async createCouple(name) {
+    tickets.clear(); // 주소는 캘린더마다 다르다
     try {
       const d = await rpc<{ member: Member; couple: MeInfo['couple'] }>('createCouple', { name });
       noteMe({ ...(meInfo ?? { vapidPublicKey: null }), member: d.member, couple: d.couple ?? null, ended: null });
@@ -583,6 +621,7 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     }
   },
   async joinCouple(code, name) {
+    tickets.clear(); // 주소는 캘린더마다 다르다
     try {
       const d = await rpc<{ member: Member; couple: MeInfo['couple'] }>('joinCouple', { code: normalizeInvite(code), name });
       noteMe({ ...(meInfo ?? { vapidPublicKey: null }), member: d.member, couple: d.couple ?? null, ended: null });
@@ -602,6 +641,7 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     authListeners.forEach((fn) => fn());
   },
   async restoreCouple() {
+    tickets.clear(); // 주소는 캘린더마다 다르다
     // 먼저 부른 사람은 옛 캘린더로 돌아가 초대 코드를 받고(joined=false), 짝이 먼저 되돌렸으면 바로 다시 함께(joined=true)
     const d = await rpc<{ member: Member; couple: MeInfo['couple']; joined: boolean }>('restoreCouple');
     cache = null;
@@ -741,8 +781,11 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
       let ids: { f: string; t: string };
       try {
         // 큰 것·작은 것을 나란히, 끊기면 그 한 벌만 다시
-        const [f, t] = await Promise.all([withRetry(() => sendPhoto(full)), withRetry(() => sendPhoto(thumb))]);
+        const moved: string[] = [];
+        const [f, t] = await Promise.all([sendNear(full, moved), sendNear(thumb, moved)]);
         ids = { f, t };
+        // 저장소로 옮기는 것은 기다리지 않는다. 못 전해도 서버가 매일, 또 누가 볼 때 옮긴다
+        if (moved.length) void seoul('/done', { ids: moved }).catch(() => {});
       } catch (e) {
         // 서버에 새 길이 아직 없으면(bad_request, 브라우저 사전 요청에 막히면 network) 예전 길로 한 번
         if (!['bad_request', 'network'].includes((e as ApiError).code)) throw e;
@@ -753,6 +796,9 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
       rememberPhoto(ids.t, thumb);
       return ids;
     });
+  },
+  warmUploads() {
+    if (session) tickets.warm();
   },
   async dropPhotos(ids) {
     if (ids.length) await rpc('dropPhotos', { ids }).catch(() => {});

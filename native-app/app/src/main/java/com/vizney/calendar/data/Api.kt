@@ -1,6 +1,7 @@
 package com.vizney.calendar.data
 
 import com.vizney.calendar.BuildConfig
+import com.vizney.calendar.domain.Ticket
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -13,6 +14,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.Call
@@ -140,6 +143,24 @@ object Api {
     /** 사진 한 벌을 원본 그대로 보내고 파일 id 를 받는다(서버 photo-upload.js). 예전 서버면 ApiError("bad_request"). */
     suspend fun photo(jpeg: ByteArray, token: String): String = upload(jpeg, JPEG, token)
 
+    // ---- 사진을 서울에서 받기(서버 seoul.js) ----
+
+    /** 서울 올리기 주소 n 개. 서울을 쓸 수 없으면 빈 목록 */
+    suspend fun seoulTickets(n: Int, token: String): List<Ticket> =
+        post("$PHOTO_URL/seoul?n=$n", ByteArray(0).toRequestBody(BYTES), token)["tickets"]!!.jsonArray.map { it.jsonObject.let { t -> Ticket(t.text("id"), t.text("url")) } }
+
+    /** 받은 주소로 사진 한 벌을 보낸다 */
+    suspend fun seoulPut(url: String, jpeg: ByteArray) {
+        val (status, _) = send(Request.Builder().url(url).put(jpeg.toRequestBody(JPEG)).build())
+        if (status !in 200..299) throw ApiError("server_error")
+    }
+
+    /** 다 올렸으니 저장소로 옮겨 달라고 알린다 */
+    suspend fun seoulDone(ids: List<String>, token: String) {
+        val body = buildJsonObject { put("ids", JsonArray(ids.map { JsonPrimitive(it) })) }.toString()
+        post("$PHOTO_URL/seoul/done", body.toRequestBody(BYTES), token)
+    }
+
     /** 일정 대화의 PDF 하나. 사진과 같은 길로 보낸다 */
     suspend fun pdf(bytes: ByteArray, token: String): String = upload(bytes, PDF, token)
 
@@ -213,32 +234,34 @@ object Api {
 
     private fun JsonObject.text(key: String): String = get(key)?.jsonPrimitive?.contentOrNull ?: throw ApiError("server_error")
 
-    /** 바이트를 보내고 답의 data 를 받는다. 그만두면(취소) 보내던 것도 끊는다 */
+    /** 바이트를 보내고 답의 data 를 받는다 */
     private suspend fun post(url: String, body: RequestBody, token: String): JsonObject {
-        val req = Request.Builder().url(url).header("Authorization", "Bearer $token").post(body).build()
-        val (status, text) = suspendCancellableCoroutine<Pair<Int, String>> { cont ->
-            val call = photoClient.newCall(req)
-            cont.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (cont.isActive) cont.resumeWithException(ApiError("network"))
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    val got = try {
-                        response.use { it.code to (it.body?.string() ?: "") }
-                    } catch (e: IOException) {
-                        if (cont.isActive) cont.resumeWithException(ApiError("network"))
-                        return
-                    }
-                    if (cont.isActive) cont.resume(got)
-                }
-            })
-        }
+        val (status, text) = send(Request.Builder().url(url).header("Authorization", "Bearer $token").post(body).build())
         val obj = runCatching { json.parseToJsonElement(text) as JsonObject }.getOrNull()
         val data = obj?.get("data") as? JsonObject
         if (data != null) return data
         val err = obj?.get("error")?.jsonPrimitive?.contentOrNull ?: if (status == 429) "too_many_requests" else "server_error"
         throw ApiError(err.substringBefore(':'), err.substringAfter(':', ""))
+    }
+
+    /** 보내고 (상태, 본문)을 받는다. 그만두면(취소) 보내던 것도 끊는다 */
+    private suspend fun send(req: Request): Pair<Int, String> = suspendCancellableCoroutine { cont ->
+        val call = photoClient.newCall(req)
+        cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isActive) cont.resumeWithException(ApiError("network"))
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                val got = try {
+                    response.use { it.code to (it.body?.string() ?: "") }
+                } catch (e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(ApiError("network"))
+                    return
+                }
+                if (cont.isActive) cont.resume(got)
+            }
+        })
     }
 }

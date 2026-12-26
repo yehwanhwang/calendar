@@ -11,8 +11,8 @@ export const FILE_PATH = '/file/';
 const PDF = 'application/pdf';
 const JPEG = 'image/jpeg';
 
-const tokenOf = (authorization) => /^Bearer (.+)$/.exec(authorization ?? '')?.[1];
-const isJpeg = (b) => b.length >= 100 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+export const tokenOf = (authorization) => /^Bearer (.+)$/.exec(authorization ?? '')?.[1];
+export const isJpeg = (b) => b.length >= 100 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
 
 /**
  * @param {{ authorization: string|null, type?: string|null, length: number, read(): Promise<Uint8Array>,

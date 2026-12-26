@@ -70,6 +70,8 @@ export interface Repo {
   listDiary(): Promise<DiaryPost[]>;
   /** 사진 한 장(큰 것·작은 것)을 올리고 파일 id 를 받는다. 글 저장 전에 먼저 올린다. */
   uploadPhoto(full: Blob, thumb: Blob, date: string): Promise<Pick<DiaryPhoto, 'f' | 't'>>;
+  /** 곧 사진을 고를 것 같을 때: 서울 올리기 주소를 미리 받아 둔다 */
+  warmUploads(): void;
   /** 올려 두고 안 쓰게 된 사진(일기 쓰다 뺀 것)을 치운다 */
   dropPhotos(ids: string[]): Promise<void>;
   /** 사진을 화면에 띄울 주소(blob:). 이 기기에 한 번 받아 두면 다시 받지 않는다. */

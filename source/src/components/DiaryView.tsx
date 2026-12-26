@@ -406,6 +406,7 @@ function DiaryEditor({ post, onClose }: { post: DiaryPost | null; onClose: () =>
   useEffect(
     () => {
       alive.current = true;
+      repo.warmUploads();
       return () => {
         alive.current = false;
         for (const s of slotsRef.current) if (s.kind === 'new') URL.revokeObjectURL(s.prep.preview);

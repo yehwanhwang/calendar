@@ -838,6 +838,7 @@ export const localRepo: Repo = {
     if (!u) throw new Error('미리보기에서는 올린 동영상을 새로 고침 전까지만 볼 수 있어요.');
     return u;
   },
+  warmUploads() {},
   async dropPhotos(ids) {
     ids.forEach((id) => demoPhotos.delete(id));
   },
