@@ -442,6 +442,60 @@ describe('여러 커플 서버', () => {
     expect((await s.call('photos', a, { ids: [up2.f] })).data).toEqual({});
   });
 
+  it('사진 바로 올리기(POST /photo): 원본 그대로 받아 일기에 붙이고, 안 쓴 것만 치운다', async () => {
+    const s = setup();
+    const { a, b } = await couple(s);
+    const jpeg = Buffer.from(JPEG, 'base64');
+    const put = (token, bytes = jpeg) => s.upload(token && `Bearer ${token}`, bytes);
+    expect((await put(null)).error).toBe('not_authenticated');
+    expect((await put('x'.repeat(43))).error).toBe('not_authenticated');
+    expect((await put(await s.login(3))).error).toBe('not_member');
+    expect((await put(a, Buffer.alloc(500))).error).toBe('bad_input:photo');
+    expect((await put(a, Buffer.concat([jpeg, Buffer.alloc(9 * 1024 * 1024)]))).error).toBe('bad_input:photo');
+    const [f, t, x] = (await Promise.all([put(a), put(a), put(a)])).map((r) => r.data.id);
+    await s.call('saveDiary', a, { post: { id: 'diary-fast-1', date: '2026-12-12', body: '', photos: [{ f, t, w: 10, h: 10 }] } });
+    expect((await s.call('photos', b, { ids: [f] })).data[f]).toBe(jpeg.toString('base64'));
+    // 붙은 사진은 남고, 안 붙은 사진만 사라진다
+    expect((await s.call('dropPhotos', a, { ids: [f, t, x] })).data).toEqual({ removed: 1 });
+    expect(Object.keys((await s.call('photos', b, { ids: [f, t] })).data)).toHaveLength(2);
+  });
+
+  it('일정 대화에 PDF: 그대로 올려 말에 붙이고, 두 사람만 받고, 지우면 파일도 지운다', async () => {
+    const s = setup();
+    const { a, b, coupleId } = await couple(s);
+    const other = await couple(s, 3, 4);
+    const pdf = Buffer.from(`%PDF-1.7\n${'x'.repeat(300)}`);
+    const put = (token, bytes = pdf, type = 'application/pdf') => s.upload(`Bearer ${token}`, bytes, type);
+    // 종류가 다르거나 너무 크면 받지 않는다
+    expect((await put(a, Buffer.from('<html>아님</html>'))).error).toBe('bad_input:file');
+    expect((await put(a, pdf, 'image/jpeg')).error).toBe('bad_input:photo');
+    expect((await put(a, Buffer.concat([pdf, Buffer.alloc(20 * 1024 * 1024)]))).error).toBe('bad_input:file');
+    const id = (await put(a)).data.id;
+    const get = (token, x = id) => s.download(token && `Bearer ${token}`, x);
+    const e = ev();
+    await s.call('saveEvent', a, { event: e });
+    // 말에 붙기 전에는 아무도 못 받는다
+    expect((await get(a)).error).toBe('not_found');
+    const c = (await s.call('addComment', a, { id: 'comment-pdf1', eventId: e.id, body: '무시', file: { id, name: '../제주 항공권.PDF', size: pdf.length } })).data;
+    expect(c).toMatchObject({ body: 'PDF: 제주 항공권.pdf', file: { id, name: '제주 항공권.pdf', size: pdf.length } });
+    expect((await s.call('addComment', a, { id: 'comment-pdf2', eventId: e.id, file: { id, name: 'x', size: 21 * 1024 * 1024 } })).error).toBe('bad_input:file');
+    // 붙은 파일은 '안 쓴 것 치우기'에 걸리지 않는다
+    expect((await s.call('dropPhotos', a, { ids: [id] })).data).toEqual({ removed: 0 });
+    expect(Buffer.compare((await get(b)).body, pdf)).toBe(0);
+    expect((await get(null)).error).toBe('not_authenticated');
+    expect((await get(other.a)).error).toBe('not_found');
+    expect((await get(b, '../x')).error).toBe('bad_input:photo');
+    // 일정을 지우면 휴지통에 있는 동안 남고, 되살리면 다시 받는다
+    await s.call('deleteEvent', a, { id: e.id });
+    expect(s.photos(coupleId).map.has(id)).toBe(true);
+    const t = (await s.call('listTrash', a)).data.items[0];
+    await s.call('restoreTrash', a, { id: t.id });
+    expect((await get(b)).ok).toBe(true);
+    // 말을 지우면 파일도
+    await s.call('deleteComment', a, { id: 'comment-pdf1' });
+    expect(s.photos(coupleId).map.has(id)).toBe(false);
+  });
+
   it('휴지통: 지운 일정·메모·일기를 모아 두고 되살리거나 영구 삭제, 30일 지나면 비운다', async () => {
     const s = setup();
     const { a, b } = await couple(s);

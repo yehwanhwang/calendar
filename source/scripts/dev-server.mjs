@@ -97,6 +97,26 @@ http
       });
       return;
     }
+    // 새 서버의 사진 바로 올리기(--legacy 는 예전 서버라 없다 → 화면이 uploadPhoto 로 올린다)
+    if (req.method === 'POST' && u.pathname === '/api/photo' && !legacy) {
+      const parts = [];
+      req.on('data', (c) => parts.push(c));
+      req.on('end', async () => {
+        const out = JSON.stringify(await fresh.upload(req.headers.authorization ?? null, Buffer.concat(parts), req.headers['content-type']));
+        setTimeout(() => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(out);
+        }, slow ? 1200 : 0);
+      });
+      return;
+    }
+    if (req.method === 'GET' && u.pathname.startsWith('/api/file/') && !legacy) {
+      void fresh.download(req.headers.authorization ?? null, u.pathname.slice('/api/file/'.length)).then((out) => {
+        res.writeHead(200, { 'Content-Type': out.ok ? 'application/pdf' : 'application/json' });
+        res.end(out.ok ? out.body : JSON.stringify(out));
+      });
+      return;
+    }
     if (u.pathname === '/fake-kakao') {
       const back = (n) => `${u.searchParams.get('redirect_uri')}?code=u${n}&state=${encodeURIComponent(u.searchParams.get('state'))}`;
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

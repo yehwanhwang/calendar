@@ -13,7 +13,8 @@ import { isNativeApp, kakaoLogin, kakaoLogout } from './native';
 import type { AuthUser, Repo, Table } from './repo';
 import { config } from './config';
 import { newId } from './dates';
-import { pdfBody, type PdfFile } from './pdfFile';
+import { pdfBody, pdfName } from './pdfFile';
+import { lanes, UPLOAD_LANES, withRetry } from './uploads';
 import { normalizeInvite } from './brand';
 
 const SESSION_KEY = 'couple.session';
@@ -212,6 +213,46 @@ async function post<T>(body: Record<string, unknown>): Promise<T> {
     throw new ApiError(code, detail);
   }
   return json.data as T;
+}
+
+/** 사진 한 벌(또는 PDF 하나)을 원본 그대로 보낸다(서버 photo-upload.js). base64 로 부풀리지 않고 커플 저장소도 거치지 않는다. */
+async function sendPhoto(b: Blob, type = 'image/jpeg'): Promise<string> {
+  if (!session) throw new ApiError('not_authenticated');
+  let res: Response;
+  try {
+    res = await fetch(config.apiUrl.replace(/\/?$/, '/photo'), {
+      method: 'POST',
+      headers: { 'Content-Type': type, Authorization: `Bearer ${session.token}` },
+      body: b,
+      credentials: 'omit',
+      cache: 'no-store',
+    });
+  } catch {
+    throw new ApiError('network');
+  }
+  const json = (await res.json().catch(() => null)) as { ok?: boolean; data?: { id: string }; error?: string } | null;
+  if (json?.ok && json.data) return json.data.id;
+  const [code, detail = ''] = String(json?.error || (res.status === 429 ? 'too_many_requests' : res.status === 404 ? 'bad_request' : 'server_error')).split(':');
+  if (code === 'not_authenticated') dropSession();
+  throw new ApiError(code, detail);
+}
+const uploadLane = lanes(UPLOAD_LANES);
+
+/** 이번 방문에 올리거나 연 PDF(다시 열 때 받지 않게) */
+const pdfs = new Map<string, Blob>();
+async function fetchPdf(id: string): Promise<Blob> {
+  if (!session) throw new ApiError('not_authenticated');
+  let res: Response;
+  try {
+    res = await fetch(config.apiUrl.replace(/\/?$/, `/file/${id}`), { headers: { Authorization: `Bearer ${session.token}` }, credentials: 'omit', cache: 'no-store' });
+    if (res.ok && res.headers.get('Content-Type')?.startsWith('application/pdf')) return await res.blob();
+  } catch {
+    throw new ApiError('network');
+  }
+  const json = (await res.json().catch(() => null)) as { error?: string } | null;
+  const [code, detail = ''] = String(json?.error || 'server_error').split(':');
+  if (code === 'not_authenticated') dropSession();
+  throw new ApiError(code, detail);
 }
 
 /** 새 서버 함수가 아직 없을 때(예전 서버): 남은 자리에 들어간다 */
@@ -669,11 +710,35 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     return out as never;
   },
   async uploadPhoto(full, thumb, date) {
-    const [f64, t64] = await Promise.all([blobToBase64(full), blobToBase64(thumb)]);
-    const ids = await rpc<{ f: string; t: string }>('uploadPhoto', { full: f64, thumb: t64, date });
-    rememberPhoto(ids.f, full);
-    rememberPhoto(ids.t, thumb);
-    return ids;
+    return uploadLane(async () => {
+      let ids: { f: string; t: string };
+      try {
+        // 큰 것·작은 것을 나란히, 끊기면 그 한 벌만 다시
+        const [f, t] = await Promise.all([withRetry(() => sendPhoto(full)), withRetry(() => sendPhoto(thumb))]);
+        ids = { f, t };
+      } catch (e) {
+        // 서버에 새 길이 아직 없으면(bad_request, 브라우저 사전 요청에 막히면 network) 예전 길로 한 번
+        if (!['bad_request', 'network'].includes((e as ApiError).code)) throw e;
+        const [f64, t64] = await Promise.all([blobToBase64(full), blobToBase64(thumb)]);
+        ids = await rpc<{ f: string; t: string }>('uploadPhoto', { full: f64, thumb: t64, date });
+      }
+      rememberPhoto(ids.f, full);
+      rememberPhoto(ids.t, thumb);
+      return ids;
+    });
+  },
+  async dropPhotos(ids) {
+    if (ids.length) await rpc('dropPhotos', { ids }).catch(() => {});
+  },
+  async uploadPdf(file) {
+    const id = await uploadLane(() => withRetry(() => sendPhoto(file, 'application/pdf')));
+    pdfs.set(id, file);
+    return { id, name: pdfName(file.name), size: file.size };
+  },
+  async pdfBlob(id) {
+    const b = pdfs.get(id) ?? (await withRetry(() => fetchPdf(id)));
+    pdfs.set(id, b);
+    return b;
   },
   photoUrl: (id) => loadPhoto(id),
   async saveDiary(d: DiaryPost) {

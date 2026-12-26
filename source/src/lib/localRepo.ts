@@ -822,6 +822,9 @@ export const localRepo: Repo = {
     if (!b) throw new Error('미리보기에서는 올린 PDF 를 새로 고침 전까지만 열 수 있어요.');
     return b;
   },
+  async dropPhotos(ids) {
+    ids.forEach((id) => demoPhotos.delete(id));
+  },
   async photoUrl(id) {
     return demoPhotos.get(id) ?? drawScene(id);
   },

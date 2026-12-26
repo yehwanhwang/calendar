@@ -604,6 +604,25 @@ export function createCoupleApp(env) {
       return { f, t };
     },
 
+    /** 올려 두고 안 쓰게 된 사진(일기 쓰다 뺀 것)을 치운다. 어디든 붙어 있는 사진은 건드리지 않는다. */
+    dropPhotos: async (p, who) => {
+      requireMember(who);
+      if (!env.photos) fail('photos_not_ready');
+      const ids = Array.isArray(p.ids) ? p.ids.slice(0, 40).map(fileId) : fail('bad_input:ids');
+      const known = knownPhotos();
+      const gone = ids.filter((x) => !known.has(x));
+      if (gone.length) await env.photos.remove(gone);
+      return { removed: gone.length };
+    },
+
+    /** 살아 있는 일정 대화에 붙은 PDF 인지 확인한다. 파일은 GET /file/{id} 가 바로 내준다(photo-upload.js) */
+    fileInfo: async (p, who) => {
+      requireMember(who);
+      const fid = fileId(p.id);
+      const hit = live('comments').find((r) => r.data.file?.id === fid) ?? fail('not_found');
+      return { name: hit.data.file.name, size: hit.data.file.size };
+    },
+
     /** 사진을 꺼내 base64 로 돌려준다. 일기·일정 대화·프로필에 붙은 사진만. */
     photos: async (p, who) => {
       requireMember(who);
