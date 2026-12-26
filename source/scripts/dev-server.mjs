@@ -102,11 +102,18 @@ http
       const parts = [];
       req.on('data', (c) => parts.push(c));
       req.on('end', async () => {
-        const out = JSON.stringify(await fresh.upload(req.headers.authorization ?? null, Buffer.concat(parts)));
+        const out = JSON.stringify(await fresh.upload(req.headers.authorization ?? null, Buffer.concat(parts), req.headers['content-type']));
         setTimeout(() => {
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(out);
         }, slow ? 1200 : 0);
+      });
+      return;
+    }
+    if (req.method === 'GET' && u.pathname.startsWith('/api/file/') && !legacy) {
+      void fresh.download(req.headers.authorization ?? null, u.pathname.slice('/api/file/'.length)).then((out) => {
+        res.writeHead(200, { 'Content-Type': out.ok ? 'application/pdf' : 'application/json' });
+        res.end(out.ok ? out.body : JSON.stringify(out));
       });
       return;
     }

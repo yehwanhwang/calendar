@@ -15,8 +15,9 @@ import { botProfile, worthReading } from '../lib/bot';
 import { sameRun } from '../lib/chatRun';
 import { BotAvatar, Face } from './BotAvatar';
 import { EventChecks } from './EventChecks';
+import { PdfCard, usePdf } from './PdfCard';
 import { PhotoImg, Viewer } from './DiaryView';
-import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
+import { BackButton, Dot, Icon, Nav, Sheet, TintButton } from './ui';
 
 /** 한 번에 보내는 사진 수 */
 const MAX_PHOTOS = 10;
@@ -34,6 +35,9 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   const [uploading, setUploading] = useState<{ previews: string[]; done: number } | null>(null);
   const [viewer, setViewer] = useState<{ photos: DiaryPhoto[]; start: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const pdfRef = useRef<HTMLInputElement>(null);
+  const [attaching, setAttaching] = useState(false);
+  const pdf = usePdf(event, (c) => setComments((l) => (l.some((x) => x.id === c.id) ? l : [...l, c])));
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const firstLoad = useRef(true);
@@ -84,7 +88,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
       return;
     }
     endRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' });
-  }, [comments.length, uploading !== null]);
+  }, [comments.length, uploading !== null, pdf.sending.length]);
 
   // 위 요약을 펼치거나 접어 대화 칸 높이가 바뀌어도 최근 말이 보이게
   useEffect(() => {
@@ -124,10 +128,10 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   // 혼자 쓸 때 이 칸은 대화가 아니라 메모와 AI 에게 묻는 자리다
   const aiOn = !!me?.prefs?.aiConsent;
   const emptyHint = !alone
-    ? '첫 마디를 남기거나 준비물 캡처를 올려 보세요. 날씨·길 상황을 물으면 AI도 대화에 들어와 찾아봐 줘요.'
+    ? '첫 마디를 남기거나 준비물 캡처, 예약 PDF 를 올려 보세요. 날씨·길 상황을 물으면 AI도 대화에 들어와 찾아봐 줘요.'
     : aiOn
-      ? '날씨·길 상황처럼 궁금한 걸 적으면 AI 가 찾아봐 답해 줘요. 메모나 준비물 캡처를 남겨 둬도 좋아요.'
-      : '메모나 준비물 캡처를 남겨 보세요. 설정에서 AI 를 켜면 날씨·길 상황도 물어볼 수 있어요.';
+      ? '날씨·길 상황처럼 궁금한 걸 적으면 AI 가 찾아봐 답해 줘요. 메모나 준비물 캡처, 예약 PDF 를 남겨 둬도 좋아요.'
+      : '메모나 준비물 캡처, 예약 PDF 를 남겨 보세요. 설정에서 AI 를 켜면 날씨·길 상황도 물어볼 수 있어요.';
   const composerHint = !alone ? '메시지' : aiOn ? 'AI 에게 묻거나 메모 남기기' : '메모 남기기';
   const years = event.isAnniversary ? yearsAt(event, occ.date) : 0;
   const multi = occ.date !== occ.endDate;
@@ -230,7 +234,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   };
   const talkActs = (c: Comment) => (
     <>
-      {c.body && !c.pending && (
+      {c.body && !c.file && !c.pending && (
         <button type="button" onClick={() => void copyBody(c)} aria-label="글 복사">
           <Icon name="copy" size={18} />
         </button>
@@ -388,7 +392,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
             </div>
           </>
         )}
-        {comments.length === 0 && !uploading && <p className="hint pad-x">{emptyHint}</p>}
+        {comments.length === 0 && !uploading && !pdf.sending.length && <p className="hint pad-x">{emptyHint}</p>}
         <ul className="bubbles">
           {comments.map((c, i) => {
             if (c.bot) {
@@ -474,7 +478,10 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
                     ))}
                   </div>
                 )}
-                {(c.body || !c.photos?.length) && (
+                {c.file && (
+                  <PdfCard file={c.file} state={pdf.opening === c.file.id ? '여는 중' : undefined} onOpen={() => void pdf.open(c.file!)} onMenu={() => setPicker(c.id)} />
+                )}
+                {!c.file && (c.body || !c.photos?.length) && (
                   <button type="button" className="bubble" aria-expanded={picker === c.id} onClick={() => setPicker(picker === c.id ? null : c.id)}>
                     {c.body}
                   </button>
@@ -535,13 +542,18 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
               </span>
             </li>
           )}
+          {pdf.sending.map((f) => (
+            <li key={f.key} className="mine">
+              <PdfCard file={f} state="올리는 중" />
+            </li>
+          ))}
         </ul>
         <div ref={endRef} />
       </div>
 
       <div className="composer">
-        <button type="button" className="attach" disabled={!!uploading} onClick={() => fileRef.current?.click()} aria-label="사진 보내기">
-          <Icon name="photo" size={20} />
+        <button type="button" className="attach" onClick={() => setAttaching(true)} aria-label="사진·PDF 보내기" aria-haspopup="dialog">
+          <Icon name="plus" size={20} />
         </button>
         <input
           ref={fileRef}
@@ -553,6 +565,18 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
             const files = Array.from(e.target.files ?? []);
             e.target.value = '';
             void sendPhotos(files);
+          }}
+        />
+        <input
+          ref={pdfRef}
+          type="file"
+          accept="application/pdf,.pdf"
+          multiple
+          hidden
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = '';
+            void pdf.send(files);
           }}
         />
         <div className="composer-field">
@@ -577,6 +601,38 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
           </button>
         </div>
       </div>
+      {attaching && (
+        <Sheet title="올리기" onClose={() => setAttaching(false)}>
+          <div className="group-wrap">
+            <div className="group">
+              <button
+                type="button"
+                className="row"
+                disabled={!!uploading}
+                onClick={() => {
+                  setAttaching(false);
+                  fileRef.current?.click();
+                }}
+              >
+                <Icon name="photo" size={20} />
+                <span className="k">사진</span>
+                {uploading && <span className="v">올리는 중</span>}
+              </button>
+              <button
+                type="button"
+                className="row"
+                onClick={() => {
+                  setAttaching(false);
+                  pdfRef.current?.click();
+                }}
+              >
+                <Icon name="file" size={20} />
+                <span className="k">PDF</span>
+              </button>
+            </div>
+          </div>
+        </Sheet>
+      )}
       {viewer && <Viewer photos={viewer.photos} start={viewer.start} onClose={() => setViewer(null)} />}
     </div>
   );

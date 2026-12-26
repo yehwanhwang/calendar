@@ -13,6 +13,7 @@ import { isNativeApp, kakaoLogin, kakaoLogout } from './native';
 import type { AuthUser, Repo, Table } from './repo';
 import { config } from './config';
 import { newId } from './dates';
+import { pdfBody, pdfName } from './pdfFile';
 import { lanes, UPLOAD_LANES, withRetry } from './uploads';
 import { normalizeInvite } from './brand';
 
@@ -214,14 +215,14 @@ async function post<T>(body: Record<string, unknown>): Promise<T> {
   return json.data as T;
 }
 
-/** 사진 한 벌을 원본 그대로 보낸다(서버 photo-upload.js). base64 로 부풀리지 않고 커플 저장소도 거치지 않는다. */
-async function sendPhoto(b: Blob): Promise<string> {
+/** 사진 한 벌(또는 PDF 하나)을 원본 그대로 보낸다(서버 photo-upload.js). base64 로 부풀리지 않고 커플 저장소도 거치지 않는다. */
+async function sendPhoto(b: Blob, type = 'image/jpeg'): Promise<string> {
   if (!session) throw new ApiError('not_authenticated');
   let res: Response;
   try {
     res = await fetch(config.apiUrl.replace(/\/?$/, '/photo'), {
       method: 'POST',
-      headers: { 'Content-Type': 'image/jpeg', Authorization: `Bearer ${session.token}` },
+      headers: { 'Content-Type': type, Authorization: `Bearer ${session.token}` },
       body: b,
       credentials: 'omit',
       cache: 'no-store',
@@ -236,6 +237,23 @@ async function sendPhoto(b: Blob): Promise<string> {
   throw new ApiError(code, detail);
 }
 const uploadLane = lanes(UPLOAD_LANES);
+
+/** 이번 방문에 올리거나 연 PDF(다시 열 때 받지 않게) */
+const pdfs = new Map<string, Blob>();
+async function fetchPdf(id: string): Promise<Blob> {
+  if (!session) throw new ApiError('not_authenticated');
+  let res: Response;
+  try {
+    res = await fetch(config.apiUrl.replace(/\/?$/, `/file/${id}`), { headers: { Authorization: `Bearer ${session.token}` }, credentials: 'omit', cache: 'no-store' });
+    if (res.ok && res.headers.get('Content-Type')?.startsWith('application/pdf')) return await res.blob();
+  } catch {
+    throw new ApiError('network');
+  }
+  const json = (await res.json().catch(() => null)) as { error?: string } | null;
+  const [code, detail = ''] = String(json?.error || 'server_error').split(':');
+  if (code === 'not_authenticated') dropSession();
+  throw new ApiError(code, detail);
+}
 
 /** 새 서버 함수가 아직 없을 때(예전 서버): 남은 자리에 들어간다 */
 async function legacyJoin(name: string) {
@@ -626,10 +644,11 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
       .filter((c) => c.eventId === eventId)
       .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
   },
-  async addComment(eventId, body, photos = []) {
-    const c: Comment = { id: newId(), eventId, authorId: me(), authorName: null, body, createdAt: nowIso(), reactions: [], ...(photos.length ? { photos } : {}) };
+  async addComment(eventId, body, photos = [], file) {
+    const extra = { ...(photos.length ? { photos } : {}), ...(file ? { file } : {}) };
+    const c: Comment = { id: newId(), eventId, authorId: me(), authorName: null, body: file ? pdfBody(file) : body, createdAt: nowIso(), reactions: [], ...extra };
     put('comments', c);
-    void send([`comments:${c.id}`], 'addComment', { id: c.id, eventId, body, ...(photos.length ? { photos } : {}) }, (d) => put('comments', d as Comment));
+    void send([`comments:${c.id}`], 'addComment', { id: c.id, eventId, body, ...extra }, (d) => put('comments', d as Comment));
     return c;
   },
   async deleteComment(id) {
@@ -710,6 +729,16 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
   },
   async dropPhotos(ids) {
     if (ids.length) await rpc('dropPhotos', { ids }).catch(() => {});
+  },
+  async uploadPdf(file) {
+    const id = await uploadLane(() => withRetry(() => sendPhoto(file, 'application/pdf')));
+    pdfs.set(id, file);
+    return { id, name: pdfName(file.name), size: file.size };
+  },
+  async pdfBlob(id) {
+    const b = pdfs.get(id) ?? (await withRetry(() => fetchPdf(id)));
+    pdfs.set(id, b);
+    return b;
   },
   photoUrl: (id) => loadPhoto(id),
   async saveDiary(d: DiaryPost) {

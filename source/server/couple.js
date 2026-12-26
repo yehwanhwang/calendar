@@ -12,6 +12,7 @@ import { pushRequest } from './webpush.js';
 import { AppError, fail } from './errors.js';
 import { FEATURES } from './features/index.js';
 import { checklistChange, wantsNotify } from '../src/lib/notify.ts';
+import { PDF_MAX, pdfBody, pdfName } from '../src/lib/pdfFile.ts';
 
 export { AppError };
 const COLLAPSE_MS = 10 * 60000;
@@ -33,7 +34,8 @@ const PHOTOS_PER_POST = 20;
 const COMMENT_PHOTOS = 10;
 /** 사진만 보낸 말은 알림·기록에 '사진 2장' 으로 */
 const commentText = (c) => c.body || `사진 ${c.photos?.length ?? 0}장`;
-const photoFiles = (c) => (c.photos ?? []).flatMap((x) => [x.f, x.t]);
+/** 말에 붙은 저장소 파일 id(사진 두 벌, PDF) */
+const photoFiles = (c) => [...(c.photos ?? []).flatMap((x) => [x.f, x.t]), ...(c.file ? [c.file.id] : [])];
 /** 휴지통 한 칸에 든 사진 파일 id(일기 사진, 일정 대화 사진) */
 const trashFiles = (t) => [...(t.rows?.diary ?? []).flatMap((d) => (d.photos ?? []).flatMap((x) => [x.f, x.t])), ...(t.rows?.comments ?? []).flatMap(photoFiles)];
 const fileId = (v) => (typeof v === 'string' && /^[A-Za-z0-9_-]{10,100}$/.test(v) ? v : fail('bad_input:photo'));
@@ -119,6 +121,12 @@ function cleanPhotos(list) {
     w: int(x.w, 1, 20000, 'photos'),
     h: int(x.h, 1, 20000, 'photos'),
   }));
+}
+
+function cleanFile(x) {
+  if (x == null) return null;
+  if (typeof x !== 'object' || !isStr(x.name, 1000)) fail('bad_input:file');
+  return { id: fileId(x.id), name: pdfName(x.name), size: int(x.size, 1, PDF_MAX, 'file') };
 }
 
 // ---- 커플 앱 ----
@@ -402,7 +410,10 @@ export function createCoupleApp(env) {
       return out;
     },
 
-    /** 일정 대화 한 마디. 사진(uploadPhoto 로 먼저 올린 {f, t, w, h})만 보내도 된다. */
+    /**
+     * 일정 대화 한 마디. 사진(uploadPhoto 로 먼저 올린 {f, t, w, h})이나 PDF 하나(먼저 올린 {id, name, size})만 보내도 된다.
+     * PDF 말의 body 는 늘 'PDF: 이름'(알림·검색·AI·옛 앱이 읽는 글). 새 화면은 body 대신 카드를 보인다.
+     */
     addComment: async (p, who) => {
       let added = false;
       const out = await write(who, (me) => {
@@ -412,10 +423,13 @@ export function createCoupleApp(env) {
         added = true;
         const photos = cleanPhotos(p.photos ?? []);
         if (photos.length > COMMENT_PHOTOS) fail('bad_input:photos');
-        const body = text(p.body ?? '', 2000, 'body');
+        const file = cleanFile(p.file);
+        if (file && photos.length) fail('bad_input:file');
+        const body = file ? pdfBody(file) : text(p.body ?? '', 2000, 'body');
         if (!body && photos.length === 0) fail('bad_input:body');
         const c = { id: cid, eventId: e.id, authorId: me.userId, authorName: null, body, createdAt: nowIso(), reactions: [] };
         if (photos.length) c.photos = photos;
+        if (file) c.file = file;
         const said = commentText(c);
         store.put('comments', cid, c, `${e.title}: ${said.slice(0, 40)}`);
         log(me, eventLog(e, 'comment', said.slice(0, 120)));
@@ -423,7 +437,8 @@ export function createCoupleApp(env) {
         return c;
       });
       // 덧붙인 기능이 새 말에 이어서 할 일(예: 물음 아래 AI 한 줄 답). 답을 기다리지 않고 뒤에서 한다
-      if (added) for (const hook of commentHooks) later(() => hook(out, who));
+      // PDF 를 올린 것은 물음이 아니라서 넘긴다
+      if (added && !out.file) for (const hook of commentHooks) later(() => hook(out, who));
       return out;
     },
 
@@ -598,6 +613,14 @@ export function createCoupleApp(env) {
       const gone = ids.filter((x) => !known.has(x));
       if (gone.length) await env.photos.remove(gone);
       return { removed: gone.length };
+    },
+
+    /** 살아 있는 일정 대화에 붙은 PDF 인지 확인한다. 파일은 GET /file/{id} 가 바로 내준다(photo-upload.js) */
+    fileInfo: async (p, who) => {
+      requireMember(who);
+      const fid = fileId(p.id);
+      const hit = live('comments').find((r) => r.data.file?.id === fid) ?? fail('not_found');
+      return { name: hit.data.file.name, size: hit.data.file.size };
     },
 
     /** 사진을 꺼내 base64 로 돌려준다. 일기·일정 대화·프로필에 붙은 사진만. */

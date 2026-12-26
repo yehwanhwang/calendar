@@ -6,7 +6,7 @@ import { createService, safeResolve } from './service.js';
 import { memoryStore } from './store-memory.js';
 import { b64url } from './util.js';
 import { withSharedKey } from './ai.js';
-import { receivePhoto } from './photo-upload.js';
+import { receivePhoto, sendFile } from './photo-upload.js';
 
 /**
  * @param {{ fetch?(req): {code, text} | Promise, props?: Record<string,string>, now?(): number, random?(n): Uint8Array,
@@ -88,14 +88,29 @@ export function memoryService(o = {}) {
   });
 
   /** POST /photo 흉내: 사진 바이트를 그대로 받는다 */
-  const upload = (authorization, bytes) =>
+  const upload = (authorization, bytes, type = 'image/jpeg') =>
     receivePhoto({
       authorization,
+      type,
       length: bytes.length,
       read: async () => new Uint8Array(bytes),
       resolve: async (t) => safeResolve(directory, t),
       save: (id, b) => photosFor(id).save(Buffer.from(b).toString('base64')),
     });
 
-  return { upload, service, call: (body) => service.handle(body), directory, dirStore, couples, photos: photosFor, coupleApp, props, settle };
+  /** GET /file/{id} 흉내: 대화에 붙은 PDF 를 꺼낸다 */
+  const download = (authorization, id) =>
+    sendFile({
+      authorization,
+      id,
+      resolve: async (t) => safeResolve(directory, t),
+      info: (who, x) => coupleApp(who.coupleId).handle({ fn: 'fileInfo', p: { id: x } }, who),
+      open: async (coupleId, x) => {
+        const b64 = photosFor(coupleId).map.get(x);
+        const body = b64 && Buffer.from(b64, 'base64');
+        return body ? { body, size: body.length } : null;
+      },
+    });
+
+  return { upload, download, service, call: (body) => service.handle(body), directory, dirStore, couples, photos: photosFor, coupleApp, props, settle };
 }

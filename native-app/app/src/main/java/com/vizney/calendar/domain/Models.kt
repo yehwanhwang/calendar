@@ -81,6 +81,8 @@ data class Comment(
     val reactions: List<Reaction> = emptyList(),
     /** 대화에 올린 사진(준비물 캡처 등). 사진만 보내면 body 는 빈 글 */
     val photos: List<DiaryPhoto> = emptyList(),
+    /** 대화에 올린 PDF 하나. body 는 'PDF: 이름'이지만 화면은 카드로 보인다(PdfFile) */
+    val file: ChatFile? = null,
     /** AI 가 남긴 말: authorId 없이 authorName Bot.NAME (서버 features/prep.js) */
     val bot: Boolean = false,
     /** 예전(PR 36) 물음 아래 한 줄 답. 지금은 다른 AI 말과 같이 말풍선으로 보인다 */
@@ -104,6 +106,10 @@ data class Memo(
     val createdAt: String = "",
     val updatedAt: String = "",
 )
+
+/** 일정 대화의 PDF: 저장소 파일 id·이름·바이트 */
+@Serializable
+data class ChatFile(val id: String, val name: String = "", val size: Long = 0)
 
 @Serializable
 data class DiaryPhoto(val f: String, val t: String, val w: Int = 1, val h: Int = 1)

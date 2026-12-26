@@ -2510,8 +2510,54 @@ textarea {
   box-shadow: inset 0 0 0 1.5px currentColor;
 }
 
-.composer .attach:disabled {
-  opacity: 0.4;
+.pdf-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 270px;
+  max-width: 100%;
+  padding: 12px 14px 12px 12px;
+  border: 1px solid var(--sep);
+  border-radius: 14px;
+  background: var(--bg);
+  text-align: left;
+}
+
+.pdf-card.sending {
+  opacity: 0.5;
+}
+
+.pdf-ic {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--fill);
+}
+
+.pdf-t {
+  min-width: 0;
+}
+
+.pdf-t b,
+.pdf-t small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-t b {
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.pdf-t small {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--label2);
 }
 
 /* 쓰기 */

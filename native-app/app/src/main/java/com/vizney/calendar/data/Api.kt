@@ -16,12 +16,14 @@ import kotlinx.serialization.json.put
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Dispatcher
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -123,11 +125,37 @@ object Api {
             .build()
     }
     private val JPEG = "image/jpeg".toMediaType()
+    private val PDF = "application/pdf".toMediaType()
     private val PHOTO_URL = BuildConfig.API_URL.trimEnd('/') + "/photo"
+    private val FILE_URL = BuildConfig.API_URL.trimEnd('/') + "/file/"
 
     /** 사진 한 벌을 원본 그대로 보내고 파일 id 를 받는다(서버 photo-upload.js). 예전 서버면 ApiError("bad_request"). */
-    suspend fun photo(jpeg: ByteArray, token: String): String {
-        val req = Request.Builder().url(PHOTO_URL).header("Authorization", "Bearer $token").post(jpeg.toRequestBody(JPEG)).build()
+    suspend fun photo(jpeg: ByteArray, token: String): String = upload(jpeg, JPEG, token)
+
+    /** 일정 대화의 PDF 하나. 사진과 같은 길로 보낸다 */
+    suspend fun pdf(bytes: ByteArray, token: String): String = upload(bytes, PDF, token)
+
+    /** 대화에 붙은 PDF 를 파일로 받는다(서버 photo-upload.js 의 sendFile) */
+    suspend fun fetchPdf(id: String, token: String, into: File) = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(FILE_URL + id).header("Authorization", "Bearer $token").build()
+        val refused = try {
+            photoClient.newCall(req).execute().use { r ->
+                if (r.isSuccessful && r.header("Content-Type").orEmpty().startsWith("application/pdf")) {
+                    into.outputStream().use { out -> r.body!!.byteStream().copyTo(out) }
+                    null
+                } else r.body?.string().orEmpty()
+            }
+        } catch (e: IOException) {
+            throw ApiError("network")
+        }
+        if (refused != null) {
+            val err = runCatching { (json.parseToJsonElement(refused) as JsonObject)["error"]?.jsonPrimitive?.contentOrNull }.getOrNull() ?: "server_error"
+            throw ApiError(err.substringBefore(':'), err.substringAfter(':', ""))
+        }
+    }
+
+    private suspend fun upload(bytes: ByteArray, type: MediaType, token: String): String {
+        val req = Request.Builder().url(PHOTO_URL).header("Authorization", "Bearer $token").post(bytes.toRequestBody(type)).build()
         val (status, text) = suspendCancellableCoroutine<Pair<Int, String>> { cont ->
             val call = photoClient.newCall(req)
             cont.invokeOnCancellation { call.cancel() }

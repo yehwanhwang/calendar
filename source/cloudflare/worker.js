@@ -8,7 +8,7 @@ import { createService, safeResolve } from '../server/service.js';
 import { fcmAccessTokenAsync } from '../server/fcm.js';
 import { b64url } from '../server/util.js';
 import { withSharedKey } from '../server/ai.js';
-import { PHOTO_PATH, receivePhoto } from '../server/photo-upload.js';
+import { FILE_PATH, PHOTO_PATH, receivePhoto, sendFile } from '../server/photo-upload.js';
 import { sqlStore } from './sql-store.js';
 
 const random = (n) => crypto.getRandomValues(new Uint8Array(n));
@@ -62,10 +62,15 @@ function r2Photos(bucket, coupleId) {
     save(b64) {
       return this.saveBytes(Buffer.from(b64, 'base64'));
     },
-    async saveBytes(bytes) {
+    async saveBytes(bytes, contentType = 'image/jpeg') {
       const id = b64url(random(18));
-      await bucket.put(key(id), bytes, { httpMetadata: { contentType: 'image/jpeg' } });
+      await bucket.put(key(id), bytes, { httpMetadata: { contentType } });
       return id;
+    },
+    /** 파일 하나를 통째로 읽지 않고 흘려보낸다 */
+    async open(id) {
+      const o = await bucket.get(key(id));
+      return o ? { body: o.body, size: o.size } : null;
     },
     async read(ids) {
       const out = {};
@@ -259,16 +264,33 @@ export default {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (request.method === 'GET' && url.pathname === '/') return new Response('캘린더 서버가 동작 중이에요.', { headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' } });
+    if (request.method === 'GET' && url.pathname.startsWith(FILE_PATH)) {
+      try {
+        const out = await sendFile({
+          authorization: request.headers.get('Authorization'),
+          id: url.pathname.slice(FILE_PATH.length),
+          resolve: (t) => directoryStub(env).resolve(t),
+          info: (who, id) => coupleStub(env, who.coupleId).handle(who.coupleId, { fn: 'fileInfo', p: { id } }, who),
+          open: (coupleId, id) => r2Photos(env.PHOTOS, coupleId).open(id),
+        });
+        if (!out.ok) return reply(out);
+        return new Response(out.body, { headers: { ...CORS, 'Content-Type': 'application/pdf', 'Content-Length': String(out.size), 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' } });
+      } catch (e) {
+        log(`파일 받기 오류 ${e && e.stack}`);
+        return reply({ ok: false, error: 'server_error' }, 500);
+      }
+    }
     if (request.method !== 'POST') return reply({ ok: false, error: 'bad_request' }, 405);
     if (Number(request.headers.get('Content-Length') || 0) > 40 * 1024 * 1024) return reply({ ok: false, error: 'bad_input:too_large' }, 413);
     if (url.pathname === PHOTO_PATH) {
       try {
         const out = await receivePhoto({
           authorization: request.headers.get('Authorization'),
+          type: request.headers.get('Content-Type'),
           length: Number(request.headers.get('Content-Length') || 0),
           read: async () => new Uint8Array(await request.arrayBuffer()),
           resolve: (t) => directoryStub(env).resolve(t),
-          save: (coupleId, bytes) => r2Photos(env.PHOTOS, coupleId).saveBytes(bytes),
+          save: (coupleId, bytes, type) => r2Photos(env.PHOTOS, coupleId).saveBytes(bytes, type),
         });
         return reply(out);
       } catch (e) {

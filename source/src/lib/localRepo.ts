@@ -3,6 +3,7 @@ import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, Memo, Ro
 import type { AuthUser, Repo, Table } from './repo';
 import { addDays, newId, todayKST, weekday } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
+import { pdfBody, pdfName } from './pdfFile';
 import { BOT_NAME, BOT_NAME_MAX, botProfile, worthReading } from './bot';
 
 const KEY = 'couple-calendar-demo-v11';
@@ -404,6 +405,7 @@ function eventLog(e: CalEvent, kind: Activity['kind'], detail = ''): Omit<Activi
 
 // ---- 미리보기 사진: 올린 사진은 이번 방문 동안만, 예시 사진은 그려서 만든다 ----
 const demoPhotos = new Map<string, string>();
+const demoPdfs = new Map<string, Blob>();
 const SCENES = [
   ['#9ec9ff', '#e9f3ff', '#5b7a52', '#fff6c8'],
   ['#ffb37a', '#ffe0c2', '#5d4a63', '#fff1a6'],
@@ -560,16 +562,17 @@ export const localRepo: Repo = {
       .comments.filter((c) => c.eventId === eventId)
       .sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
   },
-  async addComment(eventId, body, photos = []) {
+  async addComment(eventId, said, photos = [], file) {
+    const body = file ? pdfBody(file) : said;
     const data = load();
-    const c: Comment = { id: newId(), eventId, authorId: data.me, authorName: null, body, createdAt: stamp(), reactions: [], ...(photos.length ? { photos } : {}) };
+    const c: Comment = { id: newId(), eventId, authorId: data.me, authorName: null, body, createdAt: stamp(), reactions: [], ...(photos.length ? { photos } : {}), ...(file ? { file } : {}) };
     data.comments.push(c);
     const e = data.events.find((x) => x.id === eventId);
     if (e) log(data, eventLog(e, 'comment', (body || `사진 ${photos.length}장`).slice(0, 120)));
     changed('comments');
     changed('activity');
     // 미리보기: 물음이면 AI 참여자가 '•••' 뒤에 답하는 모습을 흉내 낸다(실제 서버는 도울 수 있는 물음인지 판단하고 웹에서 찾아본다)
-    if (worthReading(body) && /[?？]|려나|할까|을까|ㄹ까/.test(body)) {
+    if (!file && worthReading(body) && /[?？]|려나|할까|을까|ㄹ까/.test(body)) {
       const bid = `bot-${c.id}`;
       const put = (fields: Partial<Comment>) => {
         const d = load();
@@ -808,6 +811,16 @@ export const localRepo: Repo = {
     demoPhotos.set(`up-f${n}`, URL.createObjectURL(full));
     demoPhotos.set(`up-t${n}`, URL.createObjectURL(thumb));
     return { f: `up-f${n}`, t: `up-t${n}` };
+  },
+  async uploadPdf(file) {
+    const id = `pdf-${newId()}`;
+    demoPdfs.set(id, file);
+    return { id, name: pdfName(file.name), size: file.size };
+  },
+  async pdfBlob(id) {
+    const b = demoPdfs.get(id);
+    if (!b) throw new Error('미리보기에서는 올린 PDF 를 새로 고침 전까지만 열 수 있어요.');
+    return b;
   },
   async dropPhotos(ids) {
     ids.forEach((id) => demoPhotos.delete(id));
