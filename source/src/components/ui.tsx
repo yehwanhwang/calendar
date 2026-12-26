@@ -259,3 +259,12 @@ export function Avatar({ mine, name }: { mine: boolean; name: string }) {
     </span>
   );
 }
+
+/** 칸 어디를 눌러도 날짜·시간 고르는 창이 뜨게 (지원하는 브라우저에서) */
+export function openPicker(e: { currentTarget: HTMLInputElement }) {
+  try {
+    e.currentTarget.showPicker?.();
+  } catch {
+    /* 이미 열려 있거나 지원하지 않으면 그냥 둔다 */
+  }
+}

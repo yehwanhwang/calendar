@@ -103,7 +103,10 @@ import com.vizney.calendar.domain.Holidays
 import com.vizney.calendar.domain.Layout
 import com.vizney.calendar.domain.Occurrence
 import com.vizney.calendar.domain.PrepTodo
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.vizney.calendar.domain.PrepTodos
+import com.vizney.calendar.domain.TodoMove
 import com.vizney.calendar.domain.Recurrence
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
@@ -642,6 +645,10 @@ private fun DaySheet(
     val holiday = Holidays.name(date)
     val commentsBy = remember(s.comments) { s.comments.values.groupingBy { it.eventId }.eachCount() }
     var adding by remember(date) { mutableStateOf("") }
+    // 글자를 누르고 있는(고치는 중인) 내 할 일. 있으면 키보드 위에 미루기 단추가 뜬다
+    var editing by remember(date) { mutableStateOf<EditingTodo?>(null) }
+    // '날짜 고르기'로 미룰 할 일 id
+    var pickFor by remember(date) { mutableStateOf<String?>(null) }
     // '할 일 추가' 칸을 누르면 키보드가 다 올라온 뒤 맨 아래(그 칸)까지 내리고, 하나 넣을 때마다 다시 내린다
     val listState = rememberLazyListState()
     var addFocused by remember { mutableStateOf(false) }
@@ -744,14 +751,21 @@ private fun DaySheet(
                         val commit: () -> Unit = { if (text.trim() != it.text) Repo.renameTodo(e.id, it.id, text) }
                         val focus = androidx.compose.ui.platform.LocalFocusManager.current
                         BasicTextField(
-                            text, { v -> text = v.take(200) },
+                            text, { v ->
+                                text = v.take(200)
+                                if (focused) editing = EditingTodo(e.id, it.id, text)
+                            },
                             singleLine = true,
                             textStyle = textStyle,
                             cursorBrush = SolidColor(p.ink),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
                             modifier = Modifier.weight(1f).padding(vertical = 10.dp).onFocusChanged { f ->
-                                if (focused && !f.isFocused) commit()
+                                if (focused && !f.isFocused) {
+                                    commit()
+                                    if (editing?.itemId == it.id) editing = null
+                                }
+                                if (!focused && f.isFocused) editing = EditingTodo(e.id, it.id, text)
                                 focused = f.isFocused
                             },
                         )
@@ -793,12 +807,52 @@ private fun DaySheet(
             )
             val myTodos = todoItems.any { (e, _) -> !isPrep(e) && (e.createdBy == null || e.createdBy == s.userId) }
             when {
-                occs.isNotEmpty() && myTodos -> "일정과 할 일은 왼쪽으로 밀면 지워져요. 할 일은 눌러서 고쳐요."
+                occs.isNotEmpty() && myTodos -> "일정과 할 일은 왼쪽으로 밀면 지워져요. 할 일은 눌러서 고치거나 미뤄요."
                 occs.isNotEmpty() -> "일정은 왼쪽으로 밀면 지워져요."
-                myTodos -> "할 일은 눌러서 고치고, 왼쪽으로 밀면 지워져요."
+                myTodos -> "할 일은 눌러서 고치거나 미루고, 왼쪽으로 밀면 지워져요."
                 else -> null
             }?.let { Text(it, style = T.small, color = p.faint) }
         }
+        }
+        // 고치는 중인 할 일 미루기(2026-12-26 시안 B). 다 한 할 일이나 글을 비운 때는 미룰 것이 없다
+        val target = editing?.takeIf { t -> open && imeOpen && t.text.isNotBlank() && rawTodos.any { (_, c) -> c.id == t.itemId && !c.done } }
+        if (target != null) {
+            val focus = LocalFocusManager.current
+            // 고치던 글을 먼저 저장하고 옮긴다(옮긴 뒤에는 원래 목록에 그 줄이 없어 고친 글이 사라진다)
+            fun finish(then: () -> Unit) {
+                Repo.renameTodo(target.eventId, target.itemId, target.text)
+                then()
+                editing = null
+                focus.clearFocus()
+            }
+            PostponeBar(
+                TodoMove.nextLabel(date, today),
+                onNext = { finish { Repo.moveTodo(target.itemId, TodoMove.next(date, today)) } },
+                onWeek = { finish { Repo.moveTodo(target.itemId, TodoMove.nextWeek(date, today)) } },
+                onPick = { finish { pickFor = target.itemId } },
+            )
+        }
+    }
+    pickFor?.let { id -> DayPickerDialog(TodoMove.next(date, today), onDismiss = { pickFor = null }) { d -> Repo.moveTodo(id, d) } }
+}
+
+/** 고치는 중인 할 일과 지금 칸에 적힌 글 */
+private data class EditingTodo(val eventId: String, val itemId: String, val text: String)
+
+/** 키보드 바로 위 한 줄: 미루기 [내일] [다음 주] [날짜 고르기] */
+@Composable
+private fun PostponeBar(nextLabel: String, onNext: () -> Unit, onWeek: () -> Unit, onPick: () -> Unit) {
+    val p = LocalPalette.current
+    Column(Modifier.fillMaxWidth().background(p.bg)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("미루기", style = T.sans(13.sp), color = p.muted, maxLines = 1, softWrap = false, modifier = Modifier.padding(end = 4.dp))
+            Pill(nextLabel, filled = true, onClick = onNext)
+            Pill("다음 주", onClick = onWeek)
+            Pill("날짜 고르기", onClick = onPick)
         }
     }
 }

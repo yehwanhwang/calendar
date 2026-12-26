@@ -57,7 +57,7 @@ function InAppNotice({ onStay }: { onStay: () => void }) {
 const leaving = !isDemo && leaveInApp();
 
 function Shell() {
-  const { phase, toast, ask, showToast } = useStore();
+  const { phase, toast, moved, undoMove, ask, showToast } = useStore();
   const [inApp, setInApp] = useState(() => leaving || (!isDemo && waysOut().length > 0 && (() => {
     try {
       return sessionStorage.getItem('couple.left') !== 'stay';
@@ -157,8 +157,13 @@ function Shell() {
         </div>
       )}
       {toast && (
-        <div className="toast" role="status">
+        <div className={`toast ${moved ? 'has-act' : ''}`} role="status">
           {toast}
+          {moved && (
+            <button type="button" className="toast-act" onClick={() => void undoMove(moved).catch((err) => showToast((err as Error).message))}>
+              되돌리기
+            </button>
+          )}
         </div>
       )}
     </div>

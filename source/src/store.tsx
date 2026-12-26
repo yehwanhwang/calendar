@@ -8,6 +8,7 @@ import { localRepo } from './lib/localRepo';
 import { sheetRepo } from './lib/sheetRepo';
 import { loadHolidaysForYears } from './lib/holidays';
 import { newId, todayKST } from './lib/dates';
+import { movedText, planTodoMove, type TodoMoved } from './lib/todoMove';
 import { calTabsOf, cleanTab, deleteTab, editSticker, editTabDays, orderTabs, saveTab, type TabDraft } from './lib/calTabs';
 
 export const repo: Repo = isDemo ? localRepo : sheetRepo;
@@ -38,6 +39,8 @@ interface StoreValue {
   versions: Record<Table, number>;
   toast: string | null;
   showToast(msg: string): void;
+  /** 방금 미룬 할 일. 있으면 안내에 '되돌리기'가 붙는다 */
+  moved: TodoMoved | null;
   ask: { message: string; ok: string; danger: boolean; resolve: (v: boolean) => void } | null;
   confirm(message: string, ok?: string, danger?: boolean): Promise<boolean>;
   refreshAuth(): Promise<void>;
@@ -66,6 +69,9 @@ interface StoreValue {
   deleteEvent(e: CalEvent): Promise<void>;
   addComment(e: CalEvent, body: string, photos?: DiaryPhoto[]): Promise<Comment>;
   addTodo(date: string, text: string): Promise<void>;
+  /** 할 일 하나를 다른 날로 */
+  moveTodo(itemId: string, to: string): Promise<void>;
+  undoMove(m: TodoMoved): Promise<void>;
   /** 일정 준비물(할 일 목록이면 할 일) 한 줄 더하기 */
   addCheck(eventId: string, text: string): Promise<void>;
   defaultCategoryId(): string | null;
@@ -93,10 +99,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<string | null>(null);
   const [ask, setAsk] = useState<StoreValue['ask']>(null);
   const loadedYears = useRef(new Set<number>());
+  const [moved, setMoved] = useState<TodoMoved | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
+    setMoved(null);
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
@@ -337,7 +345,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         await reload('categories');
       }
       const item = { id: newId(), text, done: false, doneBy: null };
-      const existing = events.find((e) => e.categoryId === cat.id && e.startDate === date);
+      // 앱처럼 각자 자기 목록에(상대 목록에 넣으면 앱에서는 상대 할 일로 보인다)
+      const existing = events.find((e) => e.categoryId === cat.id && e.startDate === date && (!e.createdBy || e.createdBy === user?.id));
       if (existing) {
         await saveEvent({ ...existing, checklist: [...existing.checklist, item] }, false);
         return;
@@ -369,7 +378,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         true,
       );
     },
-    [events, saveEvent, todoCategory, categories, repo, reload],
+    [events, saveEvent, todoCategory, categories, repo, reload, user],
+  );
+
+  const applyMove = useCallback(
+    async (itemId: string, to: string, index?: number) => {
+      const src = events.find((e) => e.categoryId === todoCategory?.id && e.checklist.some((c) => c.id === itemId));
+      const plan = src && planTodoMove(events, src, itemId, to, newId(), index);
+      if (!src || !plan) return null;
+      const at = src.checklist.findIndex((c) => c.id === itemId);
+      for (const e of plan.saves) await saveEvent(e, false);
+      if (plan.remove) await deleteEvent(plan.remove);
+      return { itemId, from: src.startDate, to, index: at };
+    },
+    [events, saveEvent, deleteEvent, todoCategory],
+  );
+  const moveTodo = useCallback(
+    async (itemId: string, to: string) => {
+      const m = await applyMove(itemId, to);
+      if (!m) return;
+      showToast(movedText(m, todayKST()));
+      setMoved(m);
+      // 누를 것이 있는 안내는 조금 더 오래 둔다
+      window.clearTimeout(toastTimer.current);
+      toastTimer.current = window.setTimeout(() => {
+        setToast(null);
+        setMoved(null);
+      }, 6000);
+    },
+    [applyMove, showToast],
+  );
+  const undoMove = useCallback(
+    async (m: TodoMoved) => {
+      window.clearTimeout(toastTimer.current);
+      setToast(null);
+      setMoved(null);
+      await applyMove(m.itemId, m.from, m.index);
+    },
+    [applyMove],
   );
 
   /** 일정에 준비물 한 줄 더하기: 편집에 들어가지 않고 일정 방에서 바로(2026-12-24 사용자) */
@@ -402,6 +448,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     versions,
     toast,
     showToast,
+    moved,
     ask,
     confirm,
     refreshAuth,
@@ -425,6 +472,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     deleteEvent,
     addComment,
     addTodo,
+    moveTodo,
+    undoMove,
     addCheck,
     defaultCategoryId,
   };

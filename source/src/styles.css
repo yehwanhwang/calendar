@@ -5464,3 +5464,51 @@ button.news-card:disabled {
 .dp-head .icon-btn svg {
   color: var(--label2);
 }
+
+/* ---- 할 일 미루기: 할 일을 누르면 아래에 단추 셋, 옮긴 뒤 안내에 '되돌리기' ---- */
+.todo-move {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0 10px 32px;
+}
+
+.todo-move small {
+  font-size: 13px;
+  color: var(--label2);
+}
+
+.todo-move button,
+.todo-move label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 11px;
+  border: 1.5px solid var(--label);
+  border-radius: 99px;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.todo-move .on {
+  background: var(--label);
+  color: var(--bg);
+}
+
+.toast.has-act {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  white-space: nowrap;
+}
+
+.toast-act {
+  position: relative;
+  padding: 6px 0;
+  color: inherit;
+  font-size: 15px;
+  font-weight: 700;
+}

@@ -61,6 +61,8 @@ import com.vizney.calendar.data.ApiError
 import com.vizney.calendar.data.AuthState
 import com.vizney.calendar.data.Push
 import com.vizney.calendar.data.Repo
+import com.vizney.calendar.domain.Dates
+import com.vizney.calendar.domain.TodoMove
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
 import kotlinx.coroutines.flow.collectLatest
@@ -85,6 +87,14 @@ fun AppRoot() {
             } finally {
                 if (undone) Repo.undoDelete(id) else Repo.commitDelete(id)
             }
+        }
+    }
+    // 할 일을 미루면 '되돌리기' 안내. 떠 있던 안내는 바로 비켜 준다
+    LaunchedEffect(Unit) {
+        Repo.moved.collectLatest { m ->
+            snack.currentSnackbarData?.dismiss()
+            val res = snack.showSnackbar(TodoMove.text(m, Dates.today()), actionLabel = "되돌리기", duration = SnackbarDuration.Short)
+            if (res == SnackbarResult.ActionPerformed) Repo.undoMove(m)
         }
     }
     Box(Modifier.fillMaxSize().background(p.bg)) {

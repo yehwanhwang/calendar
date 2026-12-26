@@ -636,7 +636,8 @@ export default (ctx) => {
             }
             continue;
           }
-          const e = data('events', a.eventId);
+          // 할 일은 그 뒤 다른 날로 미뤘을 수 있어 그 줄이 든 목록을 찾는다
+          const e = a.kind === 'todo' ? live('events').map((r) => r.data).find((x) => x.checklist.some((c) => c.id === a.itemId)) : data('events', a.eventId);
           if (!e) continue;
           if (a.kind === 'todo') {
             const rest = e.checklist.filter((c) => c.id !== a.itemId);

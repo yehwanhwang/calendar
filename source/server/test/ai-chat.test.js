@@ -304,12 +304,17 @@ describe('알림 탭의 AI 대화', () => {
     expect(dentist).toMatchObject({ categoryId: cat, startDate: '2026-12-23', endDate: '2026-12-23', startTime: '14:00', endTime: null, memo: '스케일링', repeat: 'none' });
     expect(synced.events.find((e) => e.id === list.id).checklist).toHaveLength(1);
 
+    // 넣은 할 일을 다른 날로 미뤄(다른 목록으로 옮김) 두어도 되돌리면 그 줄을 찾아 뺀다
+    const moved = synced.events.find((e) => e.id === list.id);
+    await s.call('saveEvent', a, { event: { ...moved, id: 'evt-moved1', startDate: '2027-03-22', endDate: '2027-03-22' } });
+    await s.call('deleteEvent', a, { id: list.id });
+
     // 되돌리기: 일정은 지우고, 할 일은 그 줄만 빼고 비면 목록째 지운다
     expect((await s.call('undoAiAdd', a, { id: r2.data.reply.id })).data.reply.added.undone).toBe(true);
     expect((await s.call('undoAiAdd', a, { id: r.data.reply.id })).data.reply.added.undone).toBe(true);
     const after = (await s.call('sync', a)).data.changes.events;
     expect(after.find((e) => e.title === '치과')).toBeUndefined();
-    expect(after.find((e) => e.id === list.id)).toBeUndefined();
+    expect(after.find((e) => e.id === list.id || e.id === 'evt-moved1')).toBeUndefined();
     expect((await s.call('aiChat', a)).data.list.find((m) => m.id === r.data.reply.id).added.undone).toBe(true);
   });
 
