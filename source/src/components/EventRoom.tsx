@@ -10,6 +10,7 @@ import { WEEKDAYS, formatDay, formatStamp, formatTime, todayKST } from '../lib/d
 import { formatLunar } from '../lib/lunar';
 import { preparePhoto } from '../lib/photos';
 import { failedText, lanes, UPLOAD_LANES } from '../lib/uploads';
+import { savePhotos } from '../lib/savePhoto';
 import { botProfile, worthReading } from '../lib/bot';
 import { sameRun } from '../lib/chatRun';
 import { BotAvatar, Face } from './BotAvatar';
@@ -89,6 +90,11 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' });
   }, [detailOpen]);
+
+  // 맨 아래 말을 누르면 단추 줄(반응·복사·저장)이 입력 칸 뒤로 숨지 않게
+  useEffect(() => {
+    if (picker) document.querySelector('.bubbles .tapback')?.scrollIntoView({ block: 'nearest' });
+  }, [picker]);
 
   // 입력창이 글에 맞춰 늘어나게
   useEffect(() => {
@@ -211,6 +217,38 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
       setUploading(null);
     }
   };
+
+  // 말을 눌러 뜨는 줄: 반응 뒤에 글 복사·사진 저장
+  const copyBody = async (c: Comment) => {
+    setPicker(null);
+    try {
+      await navigator.clipboard.writeText(c.body);
+      showToast('글을 복사했어요.');
+    } catch {
+      showToast('복사하지 못했어요. 다시 해 주세요.');
+    }
+  };
+  const talkActs = (c: Comment) => (
+    <>
+      {c.body && !c.pending && (
+        <button type="button" onClick={() => void copyBody(c)} aria-label="글 복사">
+          <Icon name="copy" size={18} />
+        </button>
+      )}
+      {!!c.photos?.length && (
+        <button
+          type="button"
+          onClick={() => {
+            setPicker(null);
+            void savePhotos(repo, c.photos!).then(showToast);
+          }}
+          aria-label={c.photos.length > 1 ? `사진 ${c.photos.length}장 저장` : '사진 저장'}
+        >
+          <Icon name="download" size={19} />
+        </button>
+      )}
+    </>
+  );
 
   const react = async (commentId: string, emoji: string) => {
     setPicker(null);
@@ -398,6 +436,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
                             {r}
                           </button>
                         ))}
+                        {talkActs(c)}
                         <button type="button" className="del" onClick={() => removeComment(c.id)} aria-label="AI 말 지우기">
                           <Icon name="trash" size={18} />
                         </button>
@@ -457,6 +496,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
                         {r}
                       </button>
                     ))}
+                    {talkActs(c)}
                     {(mine || !c.authorId) && (
                       <button type="button" className="del" onClick={() => removeComment(c.id)} aria-label="댓글 지우기">
                         <Icon name="trash" size={18} />

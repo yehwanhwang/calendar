@@ -61,6 +61,14 @@ object Photos {
         return wait.await()
     }
 
+    fun onDisk(id: String): Boolean = File(dir, "$id.jpg").exists()
+
+    /** 폰에 받아 둔 사진 파일(없으면 받아 온다). 갤러리에 저장할 때 다시 줄이지 않고 그대로 쓴다 */
+    suspend fun file(id: String): File? {
+        load(id) ?: return null
+        return File(dir, "$id.jpg").takeIf { it.exists() }
+    }
+
     /** 기다리는 사진을 12장씩 묶어 서버에서 받는다 */
     private suspend fun flush() {
         while (true) {

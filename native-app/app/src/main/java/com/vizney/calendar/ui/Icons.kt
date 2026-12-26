@@ -94,6 +94,7 @@ object Ic {
         "M17.5 14l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z",
     )
     val clipboard = line("clipboard", 1.8f, rrect(5.5f, 5f, 13f, 15.5f, 2.5f), "M9 5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1", "M9 11h6M9 15h4")
+    val download = line("download", 1.8f, "M12 4v11M7.5 10.5L12 15l4.5-4.5", "M5 20h14")
     val back = line("back", 2f, "M15 5l-7 7 7 7")
     val close = line("close", 2f, "M6 6l12 12M18 6L6 18")
     val check = line("check", 3f, "M4 12l5 5L20 6")

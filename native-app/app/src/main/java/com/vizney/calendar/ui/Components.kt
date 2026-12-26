@@ -1,5 +1,7 @@
 package com.vizney.calendar.ui
 
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -181,3 +183,13 @@ fun rememberAlone(s: com.vizney.calendar.data.Snapshot): Boolean {
     val full by com.vizney.calendar.data.Repo.full.collectAsState()
     return !(full ?: (s.partner != null))
 }
+
+/**
+ * 사진 여러 장 고르기 요청: 카톡처럼 누른 순서대로 1, 2, 3 번호가 붙고 그 순서로 돌아온다.
+ * room = 더 넣을 수 있는 장수. 여러 장 고르기 창은 2장부터라 한 장만 남았을 때는 받은 쪽에서 자른다.
+ */
+fun orderedPhotos(room: Int): PickVisualMediaRequest = PickVisualMediaRequest(
+    mediaType = ActivityResultContracts.PickVisualMedia.ImageOnly,
+    maxItems = room.coerceAtLeast(2),
+    isOrderedSelection = true,
+)

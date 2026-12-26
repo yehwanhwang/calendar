@@ -3,7 +3,6 @@ package com.vizney.calendar.ui
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -362,7 +361,7 @@ fun DiaryWriteScreen(screen: Screen.DiaryWrite) {
                 }
                 if (picks.size < 20) Box(
                     Modifier.size(104.dp).clip(RoundedCornerShape(12.dp)).border(1.5.dp, p.ink, RoundedCornerShape(12.dp))
-                        .clickable(enabled = busy == null) { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        .clickable(enabled = busy == null) { picker.launch(orderedPhotos(20 - picks.size)) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {

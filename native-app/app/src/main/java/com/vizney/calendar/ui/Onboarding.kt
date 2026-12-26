@@ -302,6 +302,12 @@ fun copyText(context: Context, label: String, text: String) {
     cm.setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
+/** 대화의 글 복사. 안드로이드 13 부터는 폰이 복사했다고 직접 알려 주므로 그 전에만 안내를 띄운다 */
+fun copyTalk(context: Context, text: String) {
+    copyText(context, "대화", text)
+    if (android.os.Build.VERSION.SDK_INT < 33) Repo.emitError("글을 복사했어요.")
+}
+
 fun shareText(context: Context, title: String, text: String) {
     val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     runCatching { context.startActivity(Intent.createChooser(i, title)) }
