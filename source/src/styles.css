@@ -710,6 +710,27 @@ textarea {
   padding: 8px 0;
 }
 
+/* 일정 방의 준비물은 글자를 누르면 그 자리에서 고친다 */
+.todo-item button.txt {
+  min-height: 40px;
+  text-align: left;
+  color: inherit;
+}
+
+.todo-item input.txt {
+  min-width: 0;
+  padding: 8px 0;
+}
+
+.todo-item .txt-x {
+  flex: none;
+  width: 36px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  color: var(--label2);
+}
+
 /* ---- 아래 탭 ---- */
 .tabbar {
   position: fixed;
@@ -4187,6 +4208,10 @@ a.row:active,
   font-size: 12px;
   white-space: nowrap;
 }
+.room-chip.add {
+  border-color: var(--label);
+  font-weight: 600;
+}
 .room-more-label {
   margin-left: auto;
   font-size: 12px;
@@ -5441,17 +5466,11 @@ button.news-card:disabled {
 }
 
 /* ---- 할 일 미루기: 할 일을 누르면 아래에 단추 셋, 옮긴 뒤 안내에 '되돌리기' ---- */
-.todo-item button.txt {
-  min-height: 40px;
-  text-align: left;
-  color: inherit;
-}
-
 .todo-move {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   padding: 2px 0 10px 32px;
 }
 
@@ -5466,7 +5485,7 @@ button.news-card:disabled {
   display: flex;
   align-items: center;
   height: 34px;
-  padding: 0 13px;
+  padding: 0 11px;
   border: 1.5px solid var(--label);
   border-radius: 99px;
   font-size: 14px;

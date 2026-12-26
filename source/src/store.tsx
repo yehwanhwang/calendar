@@ -72,6 +72,8 @@ interface StoreValue {
   /** 할 일 하나를 다른 날로 */
   moveTodo(itemId: string, to: string): Promise<void>;
   undoMove(m: TodoMoved): Promise<void>;
+  /** 일정 준비물(할 일 목록이면 할 일) 한 줄 더하기 */
+  addCheck(eventId: string, text: string): Promise<void>;
   defaultCategoryId(): string | null;
 }
 
@@ -416,6 +418,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [applyMove],
   );
 
+  /** 일정에 준비물 한 줄 더하기: 편집에 들어가지 않고 일정 방에서 바로(2026-12-24 사용자) */
+  const addCheck = useCallback(
+    async (eventId: string, text: string) => {
+      const e = events.find((x) => x.id === eventId);
+      const t = text.trim().slice(0, 200);
+      if (!e || !t) return;
+      await saveEvent({ ...e, checklist: [...e.checklist, { id: newId(), text: t, done: false, doneBy: null }] }, false);
+    },
+    [events, saveEvent],
+  );
+
   const value: StoreValue = {
     repo,
     phase,
@@ -461,6 +474,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     addTodo,
     moveTodo,
     undoMove,
+    addCheck,
     defaultCategoryId,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

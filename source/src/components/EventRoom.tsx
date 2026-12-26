@@ -12,6 +12,7 @@ import { preparePhoto } from '../lib/photos';
 import { botProfile, worthReading } from '../lib/bot';
 import { sameRun } from '../lib/chatRun';
 import { BotAvatar, Face } from './BotAvatar';
+import { EventChecks } from './EventChecks';
 import { PhotoImg, Viewer } from './DiaryView';
 import { BackButton, Dot, Icon, Nav, TintButton } from './ui';
 
@@ -37,6 +38,8 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   // 대화가 없으면 화면이 허전하지 않게 메모·준비물을 펼쳐서 연다(처음 불러올 때 한 번).
   const [detailOpen, setDetailOpen] = useState(false);
   const openDecided = useRef(false);
+  // 접힌 요약의 '+ 준비물'을 누르면 펼치면서 바로 적을 수 있게 입력 칸에 커서를 둔다
+  const [focusAdd, setFocusAdd] = useState(false);
 
   // 물을 만한 말을 보낸 뒤나 AI 가 찾아보는 중(•••)이면 2분까지 자주 받아 온다
   const waitingBot = comments.some((c) => c.bot && c.pending);
@@ -130,16 +133,6 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
         : event.repeat !== 'none'
           ? `${REPEAT_LABEL[event.repeat]} 반복`
           : '';
-
-  const toggleCheck = async (itemId: string) => {
-    if (!canCheck) return;
-    const list = event.checklist.map((c) => (c.id === itemId ? { ...c, done: !c.done, doneBy: !c.done ? (user?.id ?? null) : null } : c));
-    try {
-      await saveEvent({ ...event, checklist: list }, false);
-    } catch (e) {
-      showToast((e as Error).message);
-    }
-  };
 
   // 하트: 편집에 들어가지 않고 여기서 바로 켜고 끈다(2026-12-18 사용자). 서버 답을 기다리지 않고 먼저 바꿔 보인다
   const hearted = heartNow ?? isHearted(event);
@@ -260,7 +253,9 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   };
 
   const doneCount = event.checklist.filter((c) => c.done).length;
-  const hasDetail = !!repeatText || !!event.memo || event.checklist.length > 0;
+  // 준비물을 바로 넣는 칸이 있어 늘 펼칠 수 있다(넣을 수 없는 상대 할 일 목록만 빼고)
+  const hasDetail = canCheck || !!repeatText || !!event.memo || event.checklist.length > 0;
+  const checkWord = isTodo ? '할 일' : '준비물';
   const whenLine = multi
     ? `${formatDay(occ.date, withYear)}${event.startTime ? ` ${formatTime(event.startTime)}` : ''} – ${formatDay(occ.endDate, withYear)}${event.endTime ? ` ${formatTime(event.endTime)}` : ''}`
     : `${formatDay(occ.date, withYear)} · ${event.startTime ? `${formatTime(event.startTime)} – ${formatTime(event.endTime)}` : '하루 종일'}`;
@@ -287,7 +282,10 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
 
       {/* 일정 요약은 위에 고정하고 아래 대화만 넘긴다. 누르면 메모·준비물이 펼쳐진다. */}
       <section className={`room-sum ${detailOpen ? 'open' : ''} ${isTodo ? '' : 'has-heart'}`}>
-        <button type="button" className="room-sum-head" disabled={!hasDetail} aria-expanded={hasDetail ? detailOpen : undefined} onClick={() => setDetailOpen((v) => !v)}>
+        <button type="button" className="room-sum-head" disabled={!hasDetail} aria-expanded={hasDetail ? detailOpen : undefined} onClick={(e) => {
+            setFocusAdd(!detailOpen && !!(e.target as HTMLElement).closest('.room-chip.add'));
+            setDetailOpen((v) => !v);
+          }}>
           {/* 일정 카테고리가 하나뿐이면 이름을 적지 않는다 */}
           {(isTodo || !oneCategory) && (
             <span className="room-cat">
@@ -306,9 +304,10 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
               {event.memo && <span className="room-chip">메모</span>}
               {event.checklist.length > 0 && (
                 <span className="room-chip">
-                  {isTodo ? '할 일' : '준비물'} <b>{doneCount}/{event.checklist.length}</b>
+                  {checkWord} <b>{doneCount}/{event.checklist.length}</b>
                 </span>
               )}
+              {canCheck && event.checklist.length === 0 && <span className="room-chip add">+ {checkWord}</span>}
               <span className="room-more-label">자세히</span>
             </span>
           )}
@@ -328,25 +327,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
           <div className="room-more">
             {repeatText && <div className="d-memo">{repeatText}</div>}
             {event.memo && <div className="d-memo">{event.memo}</div>}
-            {event.checklist.length > 0 && (
-              <div className={`d-checks c-${cat.color}`}>
-                {event.checklist.map((c) => (
-                  <div key={c.id} className={`todo-item ${c.done ? 'done' : ''}`}>
-                    {canCheck ? (
-                      <button type="button" role="checkbox" aria-checked={c.done} aria-label={c.text} className={`circle-check ${c.done ? 'on' : ''}`} onClick={() => toggleCheck(c.id)}>
-                        {c.done && <Icon name="check" size={13} weight={2.6} />}
-                      </button>
-                    ) : (
-                      <span className={`circle-check ${c.done ? 'on' : ''}`} role="img" aria-label={c.done ? '했어요' : '아직'}>
-                        {c.done && <Icon name="check" size={13} weight={2.6} />}
-                      </span>
-                    )}
-                    <span className="txt">{c.text}</span>
-                    {c.done && c.doneBy && c.doneBy !== user?.id && <span className="by">{nameOf(c.doneBy)}</span>}
-                  </div>
-                ))}
-              </div>
-            )}
+            <EventChecks event={event} todo={isTodo} canEdit={canCheck} focusAdd={focusAdd} onEmptied={() => goHome(occ.date)} />
             <button type="button" className="room-fold" onClick={() => setDetailOpen(false)}>
               접기
             </button>
