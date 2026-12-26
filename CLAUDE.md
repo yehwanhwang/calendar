@@ -53,7 +53,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 
 - 커밋 author: `yehwanhwang <yehwanhwang@users.noreply.github.com>`.
 - 이 작업 환경에서 GitHub API 중 Actions·Pages·Secrets 는 막혀 있다. 빌드 결과는 `commits/{sha}/check-runs`, Releases API, `ci-logs` 브랜치로 본다.
-- 앱 빌드가 Maven 429 로 실패할 때가 있어 워크플로가 세 번까지 다시 한다.
+- 앱 빌드가 Maven 429 로 실패할 때가 있어 워크플로가 세 번까지 다시 한다. 카카오 저장소(`devrepo.kakao.com`)가 GitHub 에서만 시간 초과로 안 열릴 때도 있어(2026-12-26), 카카오 SDK 버전을 고정하고 받은 부품을 캐시해 둔다.
 
 ## 서버 (클라우드플레어, 여러 커플) — 2026-12-12 옮김
 
