@@ -3,8 +3,8 @@ import { go, useStore, withNim } from '../store';
 import type { DiaryPhoto, DiaryPost } from '../lib/types';
 import { formatDay, newId, parts, todayKST } from '../lib/dates';
 import { preparePhoto, type PreparedPhoto } from '../lib/photos';
-import { savePhotos } from '../lib/savePhoto';
 import { failedText } from '../lib/uploads';
+import { savePhotos } from '../lib/savePhoto';
 import { useBackClose } from '../lib/backstack';
 import { Avatar, Icon, IconBtn, Nav, SettingsButton, Sheet, TintButton } from './ui';
 
