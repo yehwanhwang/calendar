@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 홈 화면 위젯 색: ui/theme/Theme.kt 의 DarkPalette 와 같은 값 -->
+<resources>
+    <color name="widget_bg">#0B0B0B</color>
+    <color name="widget_ink">#F5F5F5</color>
+    <color name="widget_on_ink">#0B0B0B</color>
+    <color name="widget_muted">#A3A3A3</color>
+    <color name="widget_faint">#555555</color>
+    <color name="widget_line">#242424</color>
+    <color name="widget_red">#FF6369</color>
+</resources>

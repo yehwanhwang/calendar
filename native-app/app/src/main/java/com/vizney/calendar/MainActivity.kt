@@ -63,6 +63,8 @@ class MainActivity : ComponentActivity() {
             return
         }
         val url = intent?.getStringExtra("url") ?: return
+        // 최근 앱 목록에서 다시 열 때는 예전에 누른 위젯·알림의 주소가 또 온다: 그냥 달력으로
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         intent.removeExtra("url")
         Nav.openUrl(url)
     }

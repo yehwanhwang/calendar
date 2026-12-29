@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 한 주: 아래에 누르는 날짜 칸 7개, 그 위에 일정 막대 줄들 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+    <ImageView android:layout_width="match_parent" android:layout_height="1dp" android:src="@drawable/widget_line" android:scaleType="fitXY" android:importantForAccessibility="no" />
+    <LinearLayout android:id="@+id/days" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:baselineAligned="false" />
+    <LinearLayout android:id="@+id/lanes" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginTop="25dp" android:orientation="vertical" />
+</FrameLayout>

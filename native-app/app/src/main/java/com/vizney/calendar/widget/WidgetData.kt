@@ -1,0 +1,110 @@
+package com.vizney.calendar.widget
+
+import com.vizney.calendar.data.Snapshot
+import com.vizney.calendar.domain.CalEvent
+import com.vizney.calendar.domain.Dates
+import com.vizney.calendar.domain.Holidays
+import com.vizney.calendar.domain.Layout
+import com.vizney.calendar.domain.Marks
+import com.vizney.calendar.domain.PrepTodos
+import com.vizney.calendar.domain.Recurrence
+import com.vizney.calendar.domain.WeekLayout
+import java.time.YearMonth
+
+/** 달력 위젯의 하루 칸 */
+data class DayCell(
+    val date: String,
+    val num: Int,
+    val inMonth: Boolean,
+    val red: Boolean,
+    val today: Boolean,
+    /** 남은 할 일·준비물 수 */
+    val left: Int,
+    val stickers: List<String>,
+    /** 칸이 낮을 때 막대 대신 찍는 점: 그날 일정의 카테고리 색 이름 */
+    val dots: List<String?>,
+    val events: Int,
+    /** 막대 한 줄도 안 들어가는 낮은 칸 */
+    val small: Boolean,
+)
+
+data class WeekRow(val days: List<DayCell>, val layout: WeekLayout, val lanes: Int)
+
+data class MonthGrid(val month: YearMonth, val weeks: List<WeekRow>)
+
+/** 할 일 위젯 한 줄. from = 준비물이면 그 일정 이름 */
+data class TodoRow(val eventId: String, val itemId: String, val text: String, val done: Boolean, val from: String?)
+
+/** 홈 화면 위젯에 그릴 것. 규칙은 일정 달력(ui/CalendarScreen.kt)과 같다. */
+object WidgetData {
+    /** 위젯에서 주 칸들이 쓰는 높이 = 전체 − 이만큼(위아래 여백·머리 줄·요일 줄, layout/widget_month.xml) */
+    const val HEAD = 70
+    /** 숫자 줄(막대가 시작하는 곳)·막대 한 줄·스티커 줄 높이(dp, layout/widget_week.xml·widget_lane.xml·widget_day.xml) */
+    private const val BAR_TOP = 25
+    private const val LANE = 15
+    private const val STICKER = 16
+
+    /** 일정 달력에 보이는 일정: 할 일·탭 달력(기본 달력)·가린 카테고리는 뺀다 */
+    private fun calEvents(s: Snapshot): List<CalEvent> {
+        val skip = s.categories.values.filter { it.isTodo || it.tab }.map { it.id }.toSet()
+        return s.visibleEvents.filter { it.categoryId !in skip }
+    }
+
+    fun month(s: Snapshot, month: YearMonth, today: String, height: Int): MonthGrid {
+        val first = month.atDay(1)
+        val lead = first.dayOfWeek.value % 7
+        val start = first.minusDays(lead.toLong()).toString()
+        val weeks = (lead + month.lengthOfMonth() + 6) / 7
+        val events = calEvents(s)
+        val occs = Recurrence.expandAll(events, start, Dates.addDays(start, weeks * 7L - 1))
+        val todos = HashMap<String, Int>()
+        for (e in s.visibleTodoLists) todos.merge(e.startDate, e.checklist.count { !it.done }, Int::plus)
+        for ((d, list) in PrepTodos.byDate(events, s.categories, s.myRole, s.showPartnerTodos, today)) todos.merge(d, list.count { !it.item.done }, Int::plus)
+        val mine = s.me?.prefs?.marks?.days.orEmpty()
+        val theirs = s.partner?.prefs?.marks?.days.orEmpty()
+        val rowH = (height - HEAD) / weeks
+        val fit = ((rowH - BAR_TOP) / LANE).coerceIn(0, 8)
+        // 막대 한 줄도 안 들어가는 낮은 칸에는 스티커 자리도 없다
+        val roomForStickers = rowH >= BAR_TOP + LANE + STICKER
+        return MonthGrid(month, (0 until weeks).map { w ->
+            val ws = Dates.addDays(start, w * 7L)
+            val days = (0 until 7).map { c ->
+                val date = Dates.addDays(ws, c.toLong())
+                val on = occs.filter { it.date <= date && it.endDate >= date }
+                DayCell(
+                    date, Dates.parse(date).dayOfMonth,
+                    inMonth = date.startsWith(month.toString()),
+                    red = c == 0 || Holidays.isHoliday(date),
+                    today = date == today,
+                    left = todos[date] ?: 0,
+                    stickers = if (roomForStickers) (mine[date].orEmpty() + theirs[date].orEmpty()).distinct().take(Marks.STICKER_MAX) else emptyList(),
+                    dots = if (fit == 0) on.take(4).map { s.categories[it.event.categoryId]?.color } else emptyList(),
+                    events = on.size,
+                    small = fit == 0,
+                )
+            }
+            var lanes = if (days.any { it.stickers.isNotEmpty() }) (rowH - BAR_TOP - STICKER) / LANE else fit
+            lanes = lanes.coerceAtMost(8)
+            var layout = Layout.week(occs, ws, lanes)
+            // 넘치면 마지막 줄을 '+N' 자리로 비운다
+            if (lanes > 1 && layout.more.any { it > 0 }) { lanes--; layout = Layout.week(occs, ws, lanes) }
+            WeekRow(days, layout, lanes)
+        })
+    }
+
+    /** 오늘 내 할 일과 오늘 시작하는 일정의 준비물. 다 한 것은 아래로 */
+    fun todos(s: Snapshot, today: String): List<TodoRow> {
+        val mine = s.visibleTodoLists.filter { it.startDate == today && (it.createdBy == null || it.createdBy == s.userId) }
+            .flatMap { e -> e.checklist.map { TodoRow(e.id, it.id, it.text, it.done, null) } }
+        val preps = PrepTodos.byDate(calEvents(s), s.categories, s.myRole, false, today)[today].orEmpty()
+            .map { TodoRow(it.event.id, it.item.id, it.item.text, it.item.done, it.event.title) }
+        return (mine + preps).sortedBy { it.done }
+    }
+
+    /** 넘겨 보던 달은 그날만 기억한다. 날이 바뀌면 이번 달로 */
+    fun saveMonth(m: YearMonth, today: String) = "$m|$today"
+    fun readMonth(saved: String?, today: String): YearMonth {
+        val (m, day) = saved?.split('|')?.takeIf { it.size == 2 } ?: return YearMonth.parse(today.take(7))
+        return if (day == today) YearMonth.parse(m) else YearMonth.parse(today.take(7))
+    }
+}

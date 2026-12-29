@@ -662,6 +662,17 @@ private fun DaySheet(
     }
     var drag by remember { mutableStateOf(0f) }
     val open = Nav.sheetOpen
+    // 홈 화면 위젯의 할 일 '+' 로 열렸으면 '할 일 추가' 칸에 바로 커서를 둔다(시트가 펼쳐져 칸이 생긴 뒤에)
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(Nav.addTodo, open) {
+        if (!Nav.addTodo || !open || tabCat != null) return@LaunchedEffect
+        kotlinx.coroutines.delay(400)
+        listState.layoutInfo.totalItemsCount.let { if (it > 0) listState.scrollToItem(it - 1) }
+        kotlinx.coroutines.delay(100)
+        runCatching { addRequester.requestFocus() }
+        keyboard?.show()
+        Nav.addTodo = false
+    }
     val summary = when {
         occs.isEmpty() && todoItems.isEmpty() -> "일정이 없어요"
         occs.isEmpty() -> "할 일 ${todoItems.count { !it.second.done }}개"

@@ -893,6 +893,17 @@ object Repo {
         saveEvent(e.copy(checklist = e.checklist.map { if (it.id == itemId) it.copy(done = !it.done, doneBy = if (!it.done) myId else null) else it }))
     }
 
+    /** 정해진 값으로 체크(홈 화면 위젯). 이미 그 값이면 아무것도 하지 않는다 */
+    fun setCheck(eventId: String, itemId: String, done: Boolean) {
+        val e = _data.value?.events?.get(eventId) ?: return
+        if (e.checklist.any { it.id == itemId && it.done != done }) toggleCheck(eventId, itemId)
+    }
+
+    /** 보내던 것·받던 것·폰에 적던 것이 끝날 때까지 기다린다(위젯은 이게 끝나면 앱이 꺼질 수 있다) */
+    suspend fun settle() {
+        do delay(100) while (pending.isNotEmpty() || pullLock.isLocked || saveJob?.isActive == true)
+    }
+
     // ---- 사진 일기 ----
 
     /** 사진 한 장(큰 것·작은 것)을 나란히 올린다. 끊기면 그 한 벌만 다시. 돌려주는 것은 파일 id (f, t). */
