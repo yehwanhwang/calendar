@@ -5,6 +5,6 @@
     <!-- 홈 화면 위젯(위젯 고르는 화면에 보이는 이름·설명) -->
     <string name="widget_month">달력</string>
     <string name="widget_month_desc">한 달 일정을 이름까지 보여 줘요. 날짜를 누르면 그날이 열려요.</string>
-    <string name="widget_todo">오늘 할 일</string>
-    <string name="widget_todo_desc">오늘 할 일과 준비물을 보고, 눌러서 바로 체크해요.</string>
+    <string name="widget_todo">할 일</string>
+    <string name="widget_todo_desc">남은 할 일과 준비물을 날짜순으로 보고, 바로 체크해요.</string>
 </resources>

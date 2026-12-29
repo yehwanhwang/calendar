@@ -68,7 +68,7 @@
             </intent-filter>
         </service>
 
-        <!-- 홈 화면 위젯: 달력, 오늘 할 일 (widget/) -->
+        <!-- 홈 화면 위젯: 달력, 할 일 (widget/) -->
         <receiver android:name=".widget.MonthWidget" android:exported="true" android:label="@string/widget_month">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -81,6 +81,8 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_todo_info" />
         </receiver>
+        <activity android:name=".widget.WidgetTap" android:exported="false" android:theme="@android:style/Theme.NoDisplay"
+            android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true" />
         <!-- 위젯에서 누른 것(체크·달 넘기기)과 자정·시간대 바뀜 -->
         <receiver android:name=".widget.WidgetActions" android:exported="false">
             <intent-filter>

@@ -32,8 +32,8 @@ data class WeekRow(val days: List<DayCell>, val layout: WeekLayout, val lanes: I
 
 data class MonthGrid(val month: YearMonth, val weeks: List<WeekRow>)
 
-/** 할 일 위젯 한 줄. from = 준비물이면 그 일정 이름 */
-data class TodoRow(val eventId: String, val itemId: String, val text: String, val done: Boolean, val from: String?)
+/** 할 일 위젯 한 줄. from = 준비물이면 그 일정 이름, late = 날이 지난 것 */
+data class TodoRow(val eventId: String, val itemId: String, val text: String, val done: Boolean, val date: String, val from: String?, val late: Boolean)
 
 /** 홈 화면 위젯에 그릴 것. 규칙은 일정 달력(ui/CalendarScreen.kt)과 같다. */
 object WidgetData {
@@ -92,13 +92,25 @@ object WidgetData {
         })
     }
 
-    /** 오늘 내 할 일과 오늘 시작하는 일정의 준비물. 다 한 것은 아래로 */
-    fun todos(s: Snapshot, today: String): List<TodoRow> {
-        val mine = s.visibleTodoLists.filter { it.startDate == today && (it.createdBy == null || it.createdBy == s.userId) }
-            .flatMap { e -> e.checklist.map { TodoRow(e.id, it.id, it.text, it.done, null) } }
-        val preps = PrepTodos.byDate(calEvents(s), s.categories, s.myRole, false, today)[today].orEmpty()
-            .map { TodoRow(it.event.id, it.item.id, it.item.text, it.item.done, it.event.title) }
-        return (mine + preps).sortedBy { it.done }
+    /**
+     * 아직 안 한 내 할 일과 다가오는 일정의 준비물 전부, 날짜순(지난 것이 맨 위).
+     * 2026-12-30 사용자 "투두는 다른 투두리스트 참고해서 만들어줘"(구글 Tasks 위젯). 다 한 것은 빠지고, 방금 체크한 것(keep)만 잠깐 남는다.
+     */
+    fun todos(s: Snapshot, today: String, keep: Set<String> = emptySet()): List<TodoRow> {
+        val mine = s.visibleTodoLists.filter { it.createdBy == null || it.createdBy == s.userId }
+            .flatMap { e -> e.checklist.map { TodoRow(e.id, it.id, it.text, it.done, e.startDate, null, e.startDate < today) } }
+        val preps = PrepTodos.byDate(calEvents(s), s.categories, s.myRole, false, today)
+            // 이미 시작한 여러 날 일정은 시작한 날이 지났어도 늦은 것이 아니다
+            .flatMap { (d, list) -> list.map { TodoRow(it.event.id, it.item.id, it.item.text, it.item.done, d, it.event.title, false) } }
+        return (mine + preps).filter { !it.done || it.itemId in keep }.sortedBy { it.date }
+    }
+
+    /** 할 일 아래 날짜: 어제·오늘·내일, 그 밖은 '1월 4일 (월)'(올해가 아니면 연도도) */
+    fun dayText(date: String, today: String): String = when (Dates.diffDays(date, today)) {
+        -1L -> "어제"
+        0L -> "오늘"
+        1L -> "내일"
+        else -> Dates.formatDay(date, withYear = date.take(4) != today.take(4))
     }
 
     /** 넘겨 보던 달은 그날만 기억한다. 날이 바뀌면 이번 달로 */

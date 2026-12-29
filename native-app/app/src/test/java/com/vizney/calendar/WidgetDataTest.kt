@@ -83,15 +83,29 @@ class WidgetDataTest {
         assertTrue(cell(s, today, 250).stickers.isEmpty())
     }
 
-    @Test fun todosAreMineAndDoneGoesLast() {
+    @Test fun todosAreAllMyLeftOnesByDate() {
         val s = snap(
+            ev("t3", "2027-01-04", cat = "todo", items = listOf(item("다음 주 것"))),
             ev("t", today, cat = "todo", items = listOf(item("세탁소", true), item("장보기"))),
+            ev("t0", "2026-12-29", cat = "todo", items = listOf(item("어제 것"), item("어제 한 것", true))),
             ev("t2", today, cat = "todo", by = "you", items = listOf(item("상대 것"))),
-            ev("t3", "2026-12-31", cat = "todo", items = listOf(item("내일 것"))),
-            ev("캠핑", today, items = listOf(item("난로"))),
+            ev("캠핑", "2027-01-01", items = listOf(item("난로"))),
+            ev("지난 일정", "2026-12-20", items = listOf(item("지난 준비물"))),
+            ev("여행", "2026-12-28", "2026-12-31", items = listOf(item("충전기"))),
             ev("상대 일정", today, cat = "theirs", items = listOf(item("상대 준비물"))),
         )
-        assertEquals(listOf("장보기" to null, "난로" to "캠핑", "세탁소" to null), WidgetData.todos(s, today).map { it.text to it.from })
+        val rows = WidgetData.todos(s, today)
+        assertEquals(listOf("충전기" to "여행", "어제 것" to null, "장보기" to null, "난로" to "캠핑", "다음 주 것" to null), rows.map { it.text to it.from })
+        assertEquals(listOf("어제 것"), rows.filter { it.late }.map { it.text })
+        // 방금 체크한 것은 잠깐 그 자리에 남는다
+        assertEquals(listOf("어제 것", "세탁소", "장보기"), WidgetData.todos(s, today, setOf("세탁소")).filter { it.from == null }.map { it.text }.take(3))
+    }
+
+    @Test fun dayTexts() {
+        assertEquals(
+            listOf("12월 28일 (월)", "어제", "오늘", "내일", "2027년 1월 4일 (월)"),
+            listOf("2026-12-28", "2026-12-29", today, "2026-12-31", "2027-01-04").map { WidgetData.dayText(it, today) },
+        )
     }
 
     @Test fun turnedMonthLastsOneDay() {

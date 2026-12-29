@@ -34,9 +34,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.YearMonth
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 홈 화면 위젯 둘(2026-12-30 사용자 "위젯을 만들어보자. 달력이랑 투두리스트 있으면 좋겠어"): 달력, 오늘 할 일.
+ * 홈 화면 위젯 둘(2026-12-30 사용자 "위젯을 만들어보자. 달력이랑 투두리스트 있으면 좋겠어"): 달력, 할 일.
  * 폰의 사본(Repo.data)을 그대로 그린다. 앱에서 바뀌면 바로, 상대가 바꾼 것은 30분에 한 번(updatePeriodMillis) 받아 와서 다시 그린다.
  * 위젯은 홈 화면 앱이 그리므로 글꼴은 폰 글꼴이고, 색은 values·values-night 의 widget_* 를 따라 다크 모드가 저절로 된다.
  */
@@ -104,17 +105,14 @@ object Widgets {
 
     /** 앱을 그 주소로 연다(ui/Nav.kt 의 openUrl). data 는 PendingIntent 끼리 서로 다르게 하려고만 넣는다 */
     private fun open(context: Context, url: String): PendingIntent = PendingIntent.getActivity(
-        context, 0,
-        Intent(context, MainActivity::class.java).setData(Uri.fromParts("widget", url, null)).putExtra("url", url)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-        KEEP,
+        context, 0, openIntent(context, url), KEEP,
     )
 
     private fun act(context: Context, action: String, key: String, fill: Intent.() -> Unit = {}): PendingIntent = PendingIntent.getBroadcast(
         context, 0, Intent(context, WidgetActions::class.java).setAction(action).setData(Uri.fromParts("widget", key, null)).apply(fill), KEEP,
     )
 
-    /** 자정이 지나면 오늘 표시와 오늘 할 일을 바꾼다. 화면이 꺼져 있으면 켤 때 그린다(폰을 깨우지 않음) */
+    /** 자정이 지나면 오늘 표시와 할 일의 날짜(어제·오늘·내일)를 바꾼다. 화면이 꺼져 있으면 켤 때 그린다(폰을 깨우지 않음) */
     private fun redrawAtMidnight(context: Context) {
         val at = Dates.parse(Dates.today()).plusDays(1).atStartOfDay(Dates.KST).toInstant().toEpochMilli() + 1_000
         context.getSystemService(AlarmManager::class.java)?.setAndAllowWhileIdle(AlarmManager.RTC, at, act(context, WidgetActions.REDRAW, "midnight"))
@@ -247,21 +245,20 @@ object Widgets {
         return v
     }
 
-    // ---- 오늘 할 일 ----
+    // ---- 할 일 ----
+
+    /** 방금 체크한 할 일. 잘못 눌렀으면 다시 눌러 되돌릴 수 있게 잠깐 그 자리에 남긴다(WidgetActions) */
+    val justDone: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     fun todo(context: Context, s: Snapshot?, today: String): RemoteViews {
         val v = RemoteViews(context.packageName, R.layout.widget_todo)
-        val rows = s?.let { WidgetData.todos(it, today) }.orEmpty()
-        val left = rows.count { !it.done }
-        v.setTextViewText(R.id.title, big("${Dates.parse(today).dayOfMonth}", " " + Dates.WEEKDAYS_LONG[Dates.weekday(today)], 0.66f))
-        v.setViewVisibility(R.id.todos, if (left > 0) View.VISIBLE else View.GONE)
-        v.setTextViewText(R.id.todos, "$left")
-        v.setOnClickPendingIntent(R.id.head, open(context, if (s == null) "./#/" else "./#/day?d=$today"))
+        val rows = s?.let { WidgetData.todos(it, today, justDone) }.orEmpty()
+        v.setOnClickPendingIntent(R.id.title, open(context, if (s == null) "./#/" else "./#/day?d=$today"))
         val add = open(context, "./#/todo")
         v.setOnClickPendingIntent(R.id.add, add)
         v.setViewVisibility(R.id.add, if (s == null) View.GONE else View.VISIBLE)
         v.setViewVisibility(R.id.empty, if (rows.isEmpty()) View.VISIBLE else View.GONE)
-        v.setTextViewText(R.id.empty, if (s == null) AUTH_TEXT else "오늘 할 일이 없어요")
+        v.setTextViewText(R.id.empty, if (s == null) AUTH_TEXT else "남은 할 일이 없어요")
         v.setOnClickPendingIntent(R.id.empty, if (s == null) open(context, "./#/") else add)
         // 안드로이드 12 부터는 넘겨 보는 목록, 그 전에는 들어가는 만큼만
         val scroll = Build.VERSION.SDK_INT >= 31
@@ -269,16 +266,27 @@ object Widgets {
         v.setViewVisibility(R.id.rows, if (rows.isNotEmpty() && !scroll) View.VISIBLE else View.GONE)
         if (scroll) {
             val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(2)
-            rows.take(50).forEach { r -> items.addItem(r.itemId.hashCode().toLong(), row(context, r).apply { setOnClickFillInIntent(R.id.row, check(r)) }) }
+            rows.take(100).forEach { r ->
+                items.addItem(r.itemId.hashCode().toLong(), row(context, r, today).apply {
+                    setOnClickFillInIntent(R.id.check, check(r))
+                    setOnClickFillInIntent(R.id.open, Intent().putExtra("url", url(r)))
+                })
+            }
             v.setRemoteAdapter(R.id.list, items.build())
-            // 줄마다 다른 값(어느 할 일인지)을 끼워 넣어야 해서 여기만 바꿀 수 있는 PendingIntent 를 쓴다(받는 곳은 우리 앱으로 정해져 있다)
-            v.setPendingIntentTemplate(R.id.list, PendingIntent.getBroadcast(
-                context, 0, Intent(context, WidgetActions::class.java).setAction(WidgetActions.CHECK), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            // 목록의 줄은 PendingIntent 하나를 같이 쓴다. 체크와 열기를 둘 다 하려고 보이지 않는 화면(WidgetTap)을 거친다.
+            // 줄마다 다른 값을 끼워 넣어야 해서 여기만 바꿀 수 있는 PendingIntent 를 쓴다(받는 곳은 우리 앱으로 정해져 있다)
+            v.setPendingIntentTemplate(R.id.list, PendingIntent.getActivity(
+                context, 0,
+                Intent(context, WidgetTap::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             ))
         } else {
             v.removeAllViews(R.id.rows)
             rows.take(12).forEach { r ->
-                v.addView(R.id.rows, row(context, r).apply { setOnClickPendingIntent(R.id.row, act(context, WidgetActions.CHECK, r.itemId) { putExtras(check(r)) }) })
+                v.addView(R.id.rows, row(context, r, today).apply {
+                    setOnClickPendingIntent(R.id.check, act(context, WidgetActions.CHECK, r.itemId) { putExtras(check(r)) })
+                    setOnClickPendingIntent(R.id.open, open(context, url(r)))
+                })
             }
         }
         return v
@@ -287,14 +295,23 @@ object Widgets {
     /** 누르면 이 값이 된다. 뒤집기가 아니라 정해진 값이라 빠르게 두 번 눌러도 엇갈리지 않는다 */
     private fun check(r: TodoRow) = Intent().putExtra("event", r.eventId).putExtra("item", r.itemId).putExtra("done", !r.done)
 
-    private fun row(context: Context, r: TodoRow): RemoteViews {
+    /** 글자를 누르면: 할 일은 그날(거기서 고치고 미룬다), 준비물은 그 일정 */
+    private fun url(r: TodoRow) = if (r.from == null) "./#/day?d=${r.date}" else "./#/event/${r.eventId}?d=${r.date}"
+
+    fun openIntent(context: Context, url: String): Intent =
+        Intent(context, MainActivity::class.java).setData(Uri.fromParts("widget", url, null)).putExtra("url", url)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    private fun row(context: Context, r: TodoRow, today: String): RemoteViews {
         val v = RemoteViews(context.packageName, if (r.done) R.layout.widget_todo_row_done else R.layout.widget_todo_row)
         v.setTextViewText(R.id.text, if (r.done) SpannableStringBuilder(r.text).apply { setSpan(StrikethroughSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) } else r.text)
-        v.setContentDescription(R.id.row, r.text + (r.from?.let { ", $it 준비물" } ?: "") + if (r.done) ", 완료함" else ", 누르면 완료")
-        if (!r.from.isNullOrBlank()) {
-            v.setViewVisibility(R.id.from, View.VISIBLE)
-            v.setTextViewText(R.id.from, r.from)
+        val day = WidgetData.dayText(r.date, today)
+        v.setTextViewText(R.id.date, if (r.from.isNullOrBlank()) day else "$day · ${r.from}")
+        if (r.late && !r.done) {
+            v.textColor(context, R.id.date, R.color.widget_red)
+            v.setImageViewResource(R.id.clock, R.drawable.widget_clock_late)
         }
+        v.setContentDescription(R.id.check, r.text + if (r.done) ", 완료함" else ", 누르면 완료")
         return v
     }
 }

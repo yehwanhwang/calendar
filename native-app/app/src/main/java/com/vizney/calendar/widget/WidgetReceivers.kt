@@ -1,5 +1,6 @@
 package com.vizney.calendar.widget
 
+import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.BroadcastReceiver
@@ -8,6 +9,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import com.vizney.calendar.data.Repo
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -41,6 +43,17 @@ class MonthWidget : CalendarWidget()
 
 class TodoWidget : CalendarWidget()
 
+/** 할 일 목록의 줄을 누르면 거치는, 화면이 없는 화면: 동그라미는 체크하고 끝, 글자는 앱을 연다 */
+class WidgetTap : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val url = intent.getStringExtra("url")
+        if (url != null) startActivity(Widgets.openIntent(this, url))
+        else sendBroadcast(Intent(this, WidgetActions::class.java).setAction(WidgetActions.CHECK).putExtras(intent))
+        finish()
+    }
+}
+
 /** 위젯에서 누른 것(할 일 체크·달 넘기기)과 자정·시간 바뀜 */
 class WidgetActions : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -53,11 +66,17 @@ class WidgetActions : BroadcastReceiver() {
                     // 앱 화면이 없어도 저장 실패를 알 수 있게
                     val errors = Repo.scope.launch { Repo.errors.collect { Toast.makeText(context.applicationContext, it, Toast.LENGTH_LONG).show() } }
                     try {
+                        if (done) Widgets.justDone += item else Widgets.justDone -= item
                         Repo.setCheck(event, item, done)
+                        Widgets.refresh(context)
+                        // 체크한 줄은 잠깐 그어진 채 두었다가 뺀다(그사이 다시 누르면 되돌아온다)
+                        if (done) delay(LINGER)
+                        Widgets.justDone -= item
                         Widgets.refresh(context)
                         Repo.settle()
                         Widgets.refresh(context)
                     } finally {
+                        Widgets.justDone -= item
                         errors.cancel()
                     }
                 }
@@ -71,6 +90,7 @@ class WidgetActions : BroadcastReceiver() {
     }
 
     companion object {
+        private const val LINGER = 2_500L
         const val CHECK = "com.vizney.calendar.widget.CHECK"
         const val TURN = "com.vizney.calendar.widget.TURN"
         const val REDRAW = "com.vizney.calendar.widget.REDRAW"
