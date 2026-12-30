@@ -530,7 +530,7 @@ fun CalTabEditScreen(screen: Screen.CalTabEdit) {
             }
             Spacer(Modifier.height(8.dp))
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+        BottomButtons {
             BigButton("저장", modifier = Modifier.fillMaxWidth(), enabled = draft != null) { if (lost > 0) confirmLost = true else save() }
         }
     }
