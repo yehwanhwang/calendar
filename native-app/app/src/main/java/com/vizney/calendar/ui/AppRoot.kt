@@ -46,6 +46,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +100,14 @@ fun AppRoot() {
             if (res == SnackbarResult.ActionPerformed) Repo.undoMove(m)
         }
     }
+    // 반복 일정에서 그날(이후)만 뺐을 때도 '되돌리기'
+    LaunchedEffect(Unit) {
+        Repo.trimmed.collectLatest { (before, _) ->
+            snack.currentSnackbarData?.dismiss()
+            if (snack.showSnackbar("반복에서 뺐어요", actionLabel = "되돌리기", duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) Repo.undoTrim(before)
+        }
+    }
+    LeaveDialog()
     Box(Modifier.fillMaxSize().background(p.bg)) {
         when (val a = auth) {
             AuthState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -165,6 +175,9 @@ private fun LoginScreen() {
 
 // ---- 탭과 겹친 화면 ----
 
+/** 지금 보이는 화면과 그 이름표(Nav.keyOf). 겹친 것이 없으면 탭 화면(null) */
+private data class Page(val screen: Screen?, val key: String)
+
 @Composable
 private fun Main() {
     val p = LocalPalette.current
@@ -177,21 +190,36 @@ private fun Main() {
     LaunchedEffect(justCreated) {
         if (justCreated) { Repo.inviteShown(); if (Nav.stack.lastOrNull() != Screen.Invite) Nav.push(Screen.Invite) }
     }
-    BackHandler(enabled = Nav.stack.isNotEmpty() || Nav.tab != Tab.Calendar) {
-        if (!Nav.pop()) Nav.tab = Tab.Calendar
+    // 초대 링크로 열었는데 이미 쓰는 캘린더가 있다: 들어가기 화면으로
+    LaunchedEffect(Nav.inviteCode) {
+        val code = Nav.inviteCode
+        if (code.isEmpty()) return@LaunchedEffect
+        Nav.inviteCode = ""
+        Nav.push(Screen.Join(code))
     }
-    val top = Nav.stack.lastOrNull()
+    BackHandler(enabled = Nav.stack.isNotEmpty() || Nav.tab != Tab.Calendar) {
+        Nav.leave { if (!Nav.pop()) Nav.tab = Tab.Calendar }
+    }
+    // 겹친 화면마다 쓰던 값(글·스크롤 자리)을 따로 적어 둔다: 위에 다른 화면을 열었다 돌아와도, 폰이 앱을 내렸다 다시 열어도 그대로
+    val keeper = rememberSaveableStateHolder()
+    val keys = Nav.stack.mapIndexed { i, x -> Nav.keyOf(i, x) }
+    var known by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(keys) {
+        (known - keys.toSet()).forEach { keeper.removeState(it) } // 닫은 화면 것은 버린다
+        known = keys
+    }
     AnimatedContent(
-        targetState = top,
+        targetState = Page(Nav.stack.lastOrNull(), keys.lastOrNull() ?: "home"),
+        contentKey = { it.key },
         transitionSpec = {
-            val forward = (targetState != null && initialState == null) || (targetState != null && Nav.stack.size > 1 && initialState != null)
+            val forward = targetState.screen != null && (initialState.screen == null || Nav.stack.size > 1)
             if (forward) (slideInHorizontally(tween(260)) { it / 3 } + fadeIn(tween(200))) togetherWith fadeOut(tween(160))
             else fadeIn(tween(200)) togetherWith (slideOutHorizontally(tween(240)) { it / 3 } + fadeOut(tween(180)))
         },
         label = "screens",
-    ) { screen ->
-        Box(Modifier.fillMaxSize().background(p.bg)) {
-            when (screen) {
+    ) { page ->
+        keeper.SaveableStateProvider(page.key) { Box(Modifier.fillMaxSize().background(p.bg)) {
+            when (val screen = page.screen) {
                 null -> Home()
                 is Screen.Event -> EventScreen(screen)
                 is Screen.Editor -> EditorScreen(screen)
@@ -209,8 +237,9 @@ private fun Main() {
                 Screen.Invite -> InviteScreen { Nav.pop() }
                 Screen.Notify -> NotifyScreen()
                 Screen.Trash -> TrashScreen()
+                is Screen.Join -> JoinScreen(screen)
             }
-        }
+        } }
     }
 }
 
@@ -223,12 +252,16 @@ private fun Home() {
     // enableEdgeToEdge 라 adjustResize 만으로는 줄지 않는다.
     val keyboard = WindowInsets.isImeVisible
     Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+        // 탭을 옮겨 다녀도 보던 자리·쓰던 글이 그대로
+        val tabs = rememberSaveableStateHolder()
         Box(Modifier.weight(1f)) {
-            when (Nav.tab) {
-                Tab.Calendar -> CalendarScreen()
-                Tab.Diary -> DiaryScreen()
-                Tab.Activity -> ActivityScreen()
-                Tab.Memo -> MemoScreen()
+            tabs.SaveableStateProvider(Nav.tab.name) {
+                when (Nav.tab) {
+                    Tab.Calendar -> CalendarScreen()
+                    Tab.Diary -> DiaryScreen()
+                    Tab.Activity -> ActivityScreen()
+                    Tab.Memo -> MemoScreen()
+                }
             }
         }
         if (!keyboard && (Nav.copyFrom == null || Nav.tab != Tab.Calendar)) {
@@ -272,7 +305,7 @@ private fun androidx.compose.foundation.layout.RowScope.NavItem(icon: TabIcon, l
     val on = Nav.tab == tab
     Box(
         Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(14.dp)).selectable(selected = on, role = Role.Tab) {
-            if (Nav.tab == tab && tab == Tab.Calendar) Nav.goHome(com.vizney.calendar.domain.Dates.today()) else Nav.tab = tab
+            if (Nav.tab == tab && tab == Tab.Calendar) Nav.goHome(Nav.today) else Nav.tab = tab
         },
         contentAlignment = Alignment.Center,
     ) {

@@ -630,9 +630,12 @@ object Repo {
 
     /** 인터넷이 다시 연결됐다: 밀린 저장을 바로 보내고 바뀐 것을 받는다 */
     fun online() {
-        if (session == null) return
-        box.kick()
-        scope.launch { pull() }
+        // 연결을 알려 주는 곳은 다른 스레드다: 줄은 늘 scope 에서만 만진다
+        scope.launch {
+            if (session == null) return@launch
+            box.kick()
+            pull()
+        }
     }
 
     /** 사본은 이미 고쳤다. 서버에 차례대로 보낸다(domain/Outbox.kt) */

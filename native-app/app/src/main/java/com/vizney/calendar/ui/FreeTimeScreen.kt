@@ -105,7 +105,7 @@ fun FreeTimeScreen() {
     val partnerSeat = if (mySeat == "a") "b" else "a"
     val myName = s.me?.name?.ifBlank { null } ?: "나"
     val partnerName = s.partner?.name?.ifBlank { null } ?: "상대방"
-    val today = remember { Dates.today() }
+    val today = Nav.today
     var data by remember { mutableStateOf<FreeDays?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }

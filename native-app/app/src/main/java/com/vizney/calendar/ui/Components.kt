@@ -194,3 +194,37 @@ fun orderedPhotos(room: Int, videos: Boolean = false): PickVisualMediaRequest = 
     maxItems = room.coerceAtLeast(2),
     isOrderedSelection = true,
 )
+
+/** 몇 가지 중 하나를 고르는 창(어디까지 지울까요? 등). choices = (값, 이름), picked = 지금 고른 값에 체크 */
+@Composable
+fun <V> ChoiceDialog(title: String, choices: List<Pair<V, String>>, danger: Boolean = false, picked: V? = null, onDismiss: () -> Unit, onPick: (V) -> Unit) {
+    val p = LocalPalette.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss, containerColor = p.raised,
+        title = { Text(title, style = T.sans(18.sp, FontWeight.Bold)) },
+        text = {
+            Column {
+                for ((v, label) in choices) Row(
+                    Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { onPick(v) }.padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(label, style = T.bodyBold, color = if (danger) p.red else p.ink, modifier = Modifier.weight(1f))
+                    if (picked != null && picked == v) Icon(Ic.check, "고름", tint = p.ink, modifier = Modifier.size(18.dp))
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { androidx.compose.material3.TextButton(onDismiss) { Text("취소", style = T.label, color = p.muted) } },
+    )
+}
+
+/** 반복 일정을 어디까지 지울지. 이 날만·이 날부터 뒤로 모두·반복 전체(웹 useRemoveEvent 와 같게) */
+@Composable
+fun RemoveScopeDialog(e: com.vizney.calendar.domain.CalEvent, date: String, onDismiss: () -> Unit, onPick: (com.vizney.calendar.domain.RepeatEdit.Scope) -> Unit) {
+    val scopes = listOfNotNull(
+        com.vizney.calendar.domain.RepeatEdit.Scope.One to "이 날만",
+        (com.vizney.calendar.domain.RepeatEdit.Scope.After to "이 날부터 뒤로 모두").takeIf { date > e.startDate },
+        com.vizney.calendar.domain.RepeatEdit.Scope.All to "반복 전체",
+    )
+    ChoiceDialog("반복되는 일정이에요. 어디까지 지울까요?", scopes, danger = true, onDismiss = onDismiss, onPick = onPick)
+}

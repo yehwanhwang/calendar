@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -80,7 +81,7 @@ private fun whenText(d: EventDraft): String {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CaptureSheet(initial: CaptureInput?, onPick: (EventDraft, String) -> Unit, onClose: () -> Unit) {
+fun CaptureSheet(initial: CaptureInput?, onPick: (EventDraft, String) -> Unit, onAddAll: (List<EventDraft>) -> Unit, onClose: () -> Unit) {
     val p = LocalPalette.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -91,6 +92,8 @@ fun CaptureSheet(initial: CaptureInput?, onPick: (EventDraft, String) -> Unit, o
     var error by remember { mutableStateOf("") }
     var needConsent by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<EventDraftResult?>(null) }
+    /** 여러 개를 찾았을 때 빼기로 한 것 */
+    val off = remember { mutableStateListOf<Int>() }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_IMAGES)) { got ->
         uris.addAll(got.filter { it !in uris }.take(MAX_IMAGES - uris.size))
@@ -132,12 +135,14 @@ fun CaptureSheet(initial: CaptureInput?, onPick: (EventDraft, String) -> Unit, o
                 }
                 val req = buildJsonObject {
                     put("text", text.trim())
+                    put("place", true) // 장소는 메모에 섞지 말고 따로
                     put("images", JsonArray(imgs.map { b -> buildJsonObject { put("mediaType", "image/jpeg"); put("data", b) } }))
                 }
                 val r = json.decodeFromJsonElement(EventDraftResult.serializer(), Repo.callFn("parseEventDraft", req))
                 if (r.events.size == 1) {
                     onPick(r.events[0], r.note)
                 } else {
+                    off.clear()
                     result = r
                     if (r.events.isEmpty()) error = r.note.ifBlank { "일정으로 바꿀 내용을 찾지 못했어요." }
                 }
@@ -198,15 +203,20 @@ fun CaptureSheet(initial: CaptureInput?, onPick: (EventDraft, String) -> Unit, o
             }
 
             if (many != null) {
-                Text("일정 ${many.events.size}개를 찾았어요. 넣을 것을 골라 주세요.", style = T.small, color = p.muted, modifier = Modifier.padding(top = 14.dp))
-                for (d in many.events) {
-                    Column(
+                Text("일정 ${many.events.size}개를 찾았어요. 넣지 않을 것은 눌러서 빼 주세요.", style = T.small, color = p.muted, modifier = Modifier.padding(top = 14.dp))
+                for ((i, d) in many.events.withIndex()) {
+                    val on = i !in off
+                    Row(
                         Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, p.line, RoundedCornerShape(12.dp))
-                            .clickable(role = Role.Button) { onPick(d, many.note) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                            .toggleable(on, role = Role.Checkbox) { if (on) off.add(i) else off.remove(i) }.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                      CheckBox(on, size = 20.dp)
+                      Column(Modifier.weight(1f)) {
                         Text(d.title, style = T.sans(16.sp, FontWeight.Bold))
                         Text(whenText(d), style = T.body, color = p.muted)
                         if (d.location.isNotBlank()) Text(d.location, style = T.body, color = p.muted)
+                      }
                     }
                 }
                 if (many.note.isNotBlank()) Text(many.note, style = T.small, color = p.muted, modifier = Modifier.padding(top = 10.dp))
@@ -215,6 +225,11 @@ fun CaptureSheet(initial: CaptureInput?, onPick: (EventDraft, String) -> Unit, o
             if (needConsent) Text(AI_CONSENT_TEXT, style = T.small.copy(lineHeight = 18.sp), color = p.muted, modifier = Modifier.padding(top = 14.dp))
             if (error.isNotEmpty()) Text(error, style = T.bodyBold, color = p.ink, modifier = Modifier.padding(top = 12.dp))
 
+            val chosen = many?.events?.filterIndexed { i, _ -> i !in off }.orEmpty()
+            if (many != null) BigButton(
+                if (chosen.size == 1) "확인하고 저장하기" else "${chosen.size}개 모두 넣기",
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp), enabled = chosen.isNotEmpty(),
+            ) { if (chosen.size == 1) onPick(chosen[0], many.note) else onAddAll(chosen) }
             if (many == null) {
                 BigButton(
                     if (busy) "읽고 있어요…" else if (needConsent) "동의하고 일정으로 바꾸기" else "일정으로 바꾸기",
@@ -223,7 +238,7 @@ fun CaptureSheet(initial: CaptureInput?, onPick: (EventDraft, String) -> Unit, o
                 ) { read() }
             }
             Text(
-                "바로 저장되지 않아요. 채워진 내용을 확인하고 저장해요.",
+                if (chosen.size > 1) "확인 화면 없이 바로 달력에 들어가요." else "바로 저장되지 않아요. 채워진 내용을 확인하고 저장해요.",
                 style = T.small, color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
             )
         }

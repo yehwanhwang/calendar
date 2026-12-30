@@ -48,6 +48,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,6 +74,7 @@ import com.vizney.calendar.data.PhotoUploads
 import com.vizney.calendar.data.Photos
 import com.vizney.calendar.data.Repo
 import com.vizney.calendar.data.Snapshot
+import com.vizney.calendar.data.json
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.DiaryPhoto
 import com.vizney.calendar.domain.DiaryPost
@@ -80,7 +83,7 @@ import com.vizney.calendar.ui.theme.T
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
-/** 드라이브 사진 한 장 (폰에 없으면 받아 온다) */
+/** 올려 둔 사진 한 장 (폰에 없으면 받아 온다) */
 @Composable
 fun DriveImage(id: String, modifier: Modifier, scale: ContentScale = ContentScale.Crop, alignment: Alignment = Alignment.Center) {
     val p = LocalPalette.current
@@ -240,7 +243,8 @@ fun DiaryPostScreen(screen: Screen.DiaryPost) {
     val snap by Repo.data.collectAsState()
     val s = snap ?: return
     val post = s.diary[screen.id]
-    var draft by remember { mutableStateOf("") }
+    val alone = rememberAlone(s)
+    var draft by rememberSaveable { mutableStateOf("") }
     var viewing by remember { mutableStateOf<Int?>(null) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         TopBar({ Nav.pop() }, title = "일기")
@@ -253,7 +257,7 @@ fun DiaryPostScreen(screen: Screen.DiaryPost) {
                 draft, { draft = it.take(1000) },
                 textStyle = T.body.copy(color = p.ink), cursorBrush = SolidColor(p.ink), maxLines = 4,
                 modifier = Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(23.dp)).border(1.5.dp, p.ink, RoundedCornerShape(23.dp)).padding(horizontal = 18.dp, vertical = 12.dp),
-                decorationBox = { inner -> Box { if (draft.isEmpty()) Text("댓글 달기", style = T.body, color = p.muted); inner() } },
+                decorationBox = { inner -> Box { if (draft.isEmpty()) Text(if (alone) "덧붙이는 말 남기기" else "댓글 달기", style = T.body, color = p.muted); inner() } },
             )
             Box(
                 Modifier.size(46.dp).clip(CircleShape).background(if (draft.isBlank()) p.faint else p.ink)
@@ -271,6 +275,19 @@ private sealed interface Pick {
     class New(val uri: Uri, val up: PhotoUp) : Pick
 }
 
+/** 고른 사진을 글로 적어 두기: 새로 고른 것은 사진 주소, 이미 올린 것은 'i' 로 시작하는 JSON */
+private fun picksSaver(context: android.content.Context) = listSaver<androidx.compose.runtime.snapshots.SnapshotStateList<Pick>, String>(
+    save = { l -> l.map { if (it is Pick.Old) "i" + json.encodeToString(DiaryPhoto.serializer(), it.photo) else (it as Pick.New).uri.toString() } },
+    restore = { l ->
+        mutableStateListOf<Pick>().apply {
+            for (t in l) {
+                if (t.startsWith("i")) runCatching { add(Pick.Old(json.decodeFromString(DiaryPhoto.serializer(), t.drop(1)))) }
+                else Uri.parse(t).let { add(Pick.New(it, PhotoUp(context, it))) }
+            }
+        }
+    },
+)
+
 @Composable
 fun DiaryWriteScreen(screen: Screen.DiaryWrite) {
     val p = LocalPalette.current
@@ -279,10 +296,12 @@ fun DiaryWriteScreen(screen: Screen.DiaryWrite) {
     val snap by Repo.data.collectAsState()
     val s = snap ?: return
     val original = screen.id?.let { s.diary[it] }
-    val picks = remember { mutableStateListOf<Pick>().apply { original?.photos?.forEach { add(Pick.Old(it)) } } }
-    var date by remember { mutableStateOf(original?.date ?: Dates.today()) }
-    var dateTouched by remember { mutableStateOf(original != null) }
-    var body by remember { mutableStateOf(original?.body.orEmpty()) }
+    // 폰이 앱을 내렸다가 다시 열어도 고른 사진·글이 남는다(사진은 고를 때 받은 주소로 다시 올린다)
+    val picks = rememberSaveable(saver = picksSaver(context)) { mutableStateListOf<Pick>().apply { original?.photos?.forEach { add(Pick.Old(it)) } } }
+    val first = rememberSaveable { original?.date ?: Dates.today() }
+    var date by rememberSaveable { mutableStateOf(first) }
+    var dateTouched by rememberSaveable { mutableStateOf(original != null) }
+    var body by rememberSaveable { mutableStateOf(original?.body.orEmpty()) }
     var busy by remember { mutableStateOf<String?>(null) }
     var pickDate by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
@@ -295,6 +314,9 @@ fun DiaryWriteScreen(screen: Screen.DiaryWrite) {
         }
     }
     BackHandler(enabled = busy != null) {}
+    val dirty = body.trim() != original?.body.orEmpty().trim() || (original != null && date != first) ||
+        picks.any { it is Pick.New } || picks.size != original?.photos.orEmpty().size
+    LeaveGuard(dirty, if (original != null) "고친 내용을 버릴까요?" else "쓰던 일기를 버릴까요? 고른 사진도 같이 버려요.")
     // 저장하지 않고 나가면 올려 둔 사진을 치운다
     var saved by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
@@ -344,7 +366,7 @@ fun DiaryWriteScreen(screen: Screen.DiaryWrite) {
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        TopBar(if (busy == null) ({ Nav.pop() }) else null, title = if (original == null) "새 일기" else "일기 고치기")
+        TopBar(if (busy == null) ({ Nav.leave { Nav.pop() } }) else null, title = if (original == null) "새 일기" else "일기 고치기")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((i, pk) in picks.withIndex()) {

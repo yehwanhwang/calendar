@@ -39,6 +39,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,10 +60,13 @@ import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.fillFrom
 import com.vizney.calendar.domain.Labels
 import com.vizney.calendar.domain.Lunar
+import com.vizney.calendar.domain.Remind
+import com.vizney.calendar.domain.RepeatEdit
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
 import kotlinx.coroutines.delay
 import com.vizney.calendar.ui.theme.categoryColor
+import kotlinx.serialization.Serializable
 import java.time.LocalTime
 
 private fun plusHour(t: String): String {
@@ -76,45 +80,66 @@ private fun defaultStart(date: String): String {
     return if (now.hour >= 23) "23:00" else "%02d:00".format(now.hour + 1)
 }
 
+/**
+ * 편집을 시작한 모습. base = 고치는 일정이 그때 어땠는지(저장할 때 같이 보내 그사이 상대가 바꾼 칸을 살린다, 새 일정이면 null).
+ * 폰이 앱을 내렸다가 다시 열어도 같은 기준으로 합치게 함께 적어 둔다.
+ */
+@Serializable
+private data class EditStart(val first: CalEvent, val base: CalEvent? = null)
+
+/** 반복에서 고르는 것. 격주는 '매주'에 2주마다를 더한 것이라 고르는 값만 따로 둔다 */
+private val REPEAT_PICKS = Labels.REPEAT.flatMap { (k, v) -> if (k == "weekly") listOf(k to v, "biweekly" to "격주") else listOf(k to v) }
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun EditorScreen(screen: Screen.Editor) {
     val p = LocalPalette.current
     val snap by Repo.data.collectAsState()
     val s = snap ?: return
-    val original = screen.id?.let { s.events[it] }
-    val initial = remember(screen) {
+    val start = rememberSaveable(saver = jsonSaver(EditStart.serializer())) {
         val date = screen.date ?: Nav.selected
         val src = screen.copyOf?.let { s.events[it] }
+        val opened = screen.id?.let { s.events[it] }
         when {
-            original != null -> original
-            src != null -> {
+            // '이 날만' 고치기: 그날을 따로 된 일정으로 떼어 고친다
+            opened != null && screen.one != null && opened.repeat != "none" -> EditStart(RepeatEdit.detach(opened, screen.one), opened)
+            opened != null -> EditStart(opened, opened)
+            src != null -> EditStart(run {
                 val span = Dates.diffDays(src.endDate, src.startDate)
                 src.copy(
                     id = Dates.newId(), startDate = date, endDate = Dates.addDays(date, span),
                     checklist = src.checklist.map { it.copy(id = Dates.newId(), done = false, doneBy = null) },
                     lunarMonth = null, lunarDay = null, lunarLeap = false, createdBy = null, createdAt = "", updatedBy = null, updatedAt = "",
+                    skipDates = emptyList(), repeatUntil = src.repeatUntil?.takeIf { it >= date }, sourceUid = null,
                 )
-            }
-            else -> {
+            })
+            else -> EditStart(run {
                 val st = defaultStart(date)
                 val base = CalEvent(id = Dates.newId(), title = screen.title.orEmpty(), memo = screen.memo.orEmpty(), categoryId = screen.categoryId?.takeIf { s.categories[it]?.isTodo == false } ?: s.defaultCategoryId, startDate = date, endDate = date, startTime = st, endTime = plusHour(st))
                 // 다가오는 날 화면의 '기념일 넣기'·'생일 넣기': 하루 종일, 매년, 하트 켜고 종류까지
                 // ('other' 는 종류를 비워 두어 저장할 때 제목으로 짐작한다: '결혼기념일'이라고 쓰면 wedding)
                 if (screen.annKind == null) base
                 else base.copy(startTime = null, endTime = null, repeat = "yearly", isAnniversary = true, annKind = screen.annKind.takeIf { it != "other" }, annFor = if (screen.annKind == "birthday") s.userId else null)
-            }
+            })
         }
     }
-    var e by remember(screen) { mutableStateOf(initial) }
-    var checkDraft by remember { mutableStateOf("") }
+    val base = start.base
+    /** 지금 모습(고치는 사이 상대가 지웠으면 null) */
+    val original = base?.let { s.events[it.id] }
+    val oneDay = screen.one?.takeIf { base != null && base.repeat != "none" }
+    var e by rememberSaveable(stateSaver = jsonSaver(CalEvent.serializer())) { mutableStateOf(start.first) }
+    var checkDraft by rememberSaveable { mutableStateOf("") }
     var titleFocused by remember { mutableStateOf(false) }
-    var picker by remember { mutableStateOf<String?>(null) } // startDate | endDate | startTime | endTime
-    val isNew = original == null
+    var picker by remember { mutableStateOf<String?>(null) } // startDate | endDate | startTime | endTime | until
+    var askRemind by remember { mutableStateOf(false) }
+    var askDelete by remember { mutableStateOf(false) }
+    var askGone by remember { mutableStateOf(false) }
+    val isNew = base == null
+    LeaveGuard(e != start.first || checkDraft.isNotBlank(), if (isNew) "작성 중인 일정을 버릴까요?" else "고친 내용을 버릴까요?")
     val hearted = Anniversaries.isHearted(e)
     // 자동 입력(문자·캡처를 AI 로 읽어 채우기): 공유로 받았으면 바로 연다
-    var capOpen by remember(screen) { mutableStateOf(isNew && screen.capture != null) }
-    var aiNote by remember(screen) { mutableStateOf("") }
+    var capOpen by rememberSaveable { mutableStateOf(isNew && screen.capture != null) }
+    var aiNote by rememberSaveable { mutableStateOf("") }
     val titles = remember(s.events) { s.events.values.map { it.title }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } }
     val suggestions = if (titleFocused && e.title.length >= 1) titles.filter { it != e.title && it.contains(e.title) }.take(5) else emptyList()
 
@@ -123,34 +148,44 @@ fun EditorScreen(screen: Screen.Editor) {
         e = e.copy(startDate = d, endDate = Dates.addDays(d, maxOf(0, span)))
     }
 
-    fun save() {
+    /** asNew = 고치는 사이 상대가 지운 일정을 새 일정으로 남길 때 */
+    fun save(asNew: Boolean = false) {
         if (e.title.isBlank()) { Repo.emitError("제목을 적어 주세요."); return }
-        var out = e.copy(title = e.title.trim(), memo = e.memo.trim())
+        var out = e.copy(title = e.title.trim(), memo = e.memo.trim(), place = e.place.trim())
         if (out.endDate < out.startDate) out = out.copy(endDate = out.startDate)
         if (out.startTime != null && out.startDate == out.endDate && (out.endTime ?: "") < out.startTime!!) out = out.copy(endTime = plusHour(out.startTime!!))
-        if (out.repeat != "weekly") out = out.copy(repeatDays = emptyList())
+        if (out.repeat != "none" && out.repeatUntil != null && out.repeatUntil!! < out.startDate) { Repo.emitError("반복이 끝나는 날이 시작보다 빨라요."); return }
+        if (base != null && original == null && !asNew) { askGone = true; return }
+        if (out.repeat != "weekly") out = out.copy(repeatDays = emptyList(), repeatEvery = 1)
+        if (out.repeat == "none") out = out.copy(repeatUntil = null, skipDates = emptyList())
+        out = out.copy(remind = Remind.fit(out.remind, out.startTime == null))
         out = out.copy(checklist = out.checklist.map { it.copy(text = it.text.trim()) }.filter { it.text.isNotEmpty() })
         if (checkDraft.isNotBlank()) out = out.copy(checklist = out.checklist + ChecklistItem(Dates.newId(), checkDraft.trim()))
-        if (out.repeat == "lunar_yearly" && (original?.startDate != out.startDate)) out = out.copy(lunarMonth = null, lunarDay = null)
+        if (out.repeat == "lunar_yearly" && (base?.startDate != out.startDate)) out = out.copy(lunarMonth = null, lunarDay = null)
         // 하트는 저장할 때 한 번 더 맞춘다(하트를 켠 뒤 반복·제목을 바꿨을 수 있다)
         out = Anniversaries.applyHeart(out, Anniversaries.isHearted(out))
-        Repo.saveEvent(Lunar.withLunar(out))
-        if (isNew) Nav.goHome(out.startDate, s.tabOf(out.categoryId)) else Nav.pop()
+        if (asNew) out = out.copy(id = Dates.newId())
+        Repo.saveEvent(Lunar.withLunar(out), if (asNew || oneDay != null) null else base)
+        // 이 날만 고쳤으면 원래 반복에서 그날을 뺀다
+        if (oneDay != null && original != null && !asNew) Repo.saveEvent(RepeatEdit.without(original, oneDay))
+        if (isNew || asNew || oneDay != null) Nav.goHome(out.startDate, s.tabOf(out.categoryId)) else Nav.pop()
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        TopBar({ Nav.pop() }, title = if (screen.copyOf != null) "일정 복사" else if (isNew) "새 일정" else "일정 고치기") {
+        TopBar({ Nav.leave { Nav.pop() } }, title = if (screen.copyOf != null) "일정 복사" else if (isNew) "새 일정" else "일정 고치기") {
             if (!isNew && original != null) {
                 // 확인 창 없이 바로 지우고, 달력 아래 '되돌리기'로 살린다
                 Text(
                     "삭제", style = T.label, color = p.red,
                     modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable(role = Role.Button) {
-                        Repo.deleteEventUndoable(original.id); Nav.goHome(screen.date ?: original.startDate, s.tabOf(original.categoryId))
+                        if (original.repeat != "none") askDelete = true
+                        else { Repo.deleteEventUndoable(original.id); Nav.goHome(original.startDate, s.tabOf(original.categoryId)) }
                     }.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
+            if (oneDay != null) Text("${Dates.formatDay(oneDay)} 하루만 고쳐요. 나머지 반복은 그대로예요.", style = T.small, color = p.muted, modifier = Modifier.padding(bottom = 4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BasicTextField(
                     e.title, { e = e.copy(title = it.take(200)) },
@@ -212,21 +247,44 @@ fun EditorScreen(screen: Screen.Editor) {
                 Spacer(Modifier.width(14.dp))
                 Text("하루 종일", style = T.body, modifier = Modifier.weight(1f))
                 BwSwitch(e.startTime == null) { allDay ->
-                    e = if (allDay) e.copy(startTime = null, endTime = null) else defaultStart(e.startDate).let { st -> e.copy(startTime = st, endTime = plusHour(st)) }
+                    e = if (allDay) e.copy(startTime = null, endTime = null, remind = Remind.fit(e.remind, true)) else defaultStart(e.startDate).let { st -> e.copy(startTime = st, endTime = plusHour(st)) }
                 }
             }
             WhenRow("시작", e.startDate, e.startTime, onDate = { picker = "startDate" }, onTime = { picker = "startTime" })
             WhenRow("끝", e.endDate, e.endTime, onDate = { picker = "endDate" }, onTime = { picker = "endTime" })
             Spacer(Modifier.height(6.dp))
             Divider()
+            // 장소: 일정 화면에서 누르면 지도
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Ic.pin, null, tint = p.ink, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(14.dp))
+                BasicTextField(
+                    e.place, { e = e.copy(place = it.replace("\n", " ").take(200)) },
+                    singleLine = true, textStyle = T.body.copy(color = p.ink), cursorBrush = SolidColor(p.ink),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    modifier = Modifier.weight(1f).padding(vertical = 14.dp),
+                    decorationBox = { inner -> Box { if (e.place.isEmpty()) Text("장소", style = T.body, color = p.muted); inner() } },
+                )
+            }
+            Divider()
+            // 미리 알림: 직접 켠 일정만 알린다
+            Row(Modifier.fillMaxWidth().height(56.dp).clickable(role = Role.Button) { askRemind = true }, verticalAlignment = Alignment.CenterVertically) {
+                Icon(Ic.bell, null, tint = p.ink, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(14.dp))
+                Text("미리 알림", style = T.body, modifier = Modifier.weight(1f))
+                Text(Remind.label(e).ifEmpty { "안 함" }, style = T.sans(16.sp, FontWeight.Bold), color = if (e.remind == null) p.muted else p.ink)
+                Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.padding(start = 4.dp).size(16.dp))
+            }
+            Divider()
             // 반복
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (oneDay == null) Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Ic.repeat, null, tint = p.ink, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(14.dp))
                 Text("반복", style = T.body)
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((k, label) in Labels.REPEAT) Chip(label, e.repeat == k) { e = e.copy(repeat = k) }
+            val repeatPick = if (e.repeat == "weekly" && e.repeatEvery == 2) "biweekly" else e.repeat
+            if (oneDay == null) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((k, label) in REPEAT_PICKS) Chip(label, repeatPick == k) { e = e.copy(repeat = if (k == "biweekly") "weekly" else k, repeatEvery = if (k == "biweekly") 2 else 1) }
             }
             if (e.repeat == "weekly") {
                 val days = e.repeatDays.ifEmpty { listOf(Dates.weekday(e.startDate)) }
@@ -245,8 +303,19 @@ fun EditorScreen(screen: Screen.Editor) {
                 val l = Lunar.withLunar(e.copy(lunarMonth = null, lunarDay = null))
                 if (l.lunarMonth != null && l.lunarDay != null) Text("매년 " + Lunar.format(l.lunarMonth, l.lunarDay, l.lunarLeap), style = T.small, color = p.muted, modifier = Modifier.padding(top = 8.dp))
             }
-            Spacer(Modifier.height(14.dp))
-            Divider()
+            // 반복 끝: 정하지 않으면 계속
+            if (e.repeat != "none") Row(Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("반복 끝", style = T.body, color = p.muted, modifier = Modifier.weight(1f))
+                Text(
+                    e.repeatUntil?.let { Dates.formatDay(it, withYear = it.take(4) != Dates.today().take(4)) } ?: "계속", style = T.sans(16.sp, FontWeight.Bold),
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { picker = "until" }.padding(horizontal = 6.dp, vertical = 8.dp),
+                )
+                if (e.repeatUntil != null) IconBtn(Ic.close, "끝나는 날 없애기", tint = p.muted, size = 18.dp) { e = e.copy(repeatUntil = null) }
+            }
+            if (oneDay == null) {
+                Spacer(Modifier.height(14.dp))
+                Divider()
+            }
             // 메모
             Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.Top) {
                 Icon(Ic.note, null, tint = p.ink, modifier = Modifier.padding(top = 2.dp).size(20.dp))
@@ -300,7 +369,7 @@ fun EditorScreen(screen: Screen.Editor) {
             Spacer(Modifier.height(24.dp))
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BigButton("취소", filled = false, modifier = Modifier.weight(1f)) { Nav.pop() }
+            BigButton("취소", filled = false, modifier = Modifier.weight(1f)) { Nav.leave { Nav.pop() } }
             BigButton("저장", modifier = Modifier.weight(2f)) { save() }
         }
     }
@@ -313,13 +382,43 @@ fun EditorScreen(screen: Screen.Editor) {
                 e = e.fillFrom(d) { id -> s.categories[id]?.isEvent == true }
                 aiNote = if (note.isNotBlank()) "자동으로 채웠어요. $note" else "자동으로 채웠어요. 확인하고 저장해 주세요."
             },
+            onAddAll = { list ->
+                val blank = e.copy(checklist = emptyList(), memo = "", place = "", repeat = "none", repeatDays = emptyList(), repeatUntil = null, remind = null)
+                for (d in list) Repo.saveEvent(blank.copy(id = Dates.newId()).fillFrom(d) { id -> s.categories[id]?.isEvent == true })
+                capOpen = false
+                Nav.goHome(list.minOf { it.startDate }, s.tabOf(e.categoryId))
+                Repo.emitError("일정 ${list.size}개를 넣었어요.")
+            },
             onClose = { capOpen = false },
         )
     }
+    if (askRemind) {
+        val list = Remind.options(e.allDay)
+        // 말로 넣은 '2시간 전'처럼 목록에 없는 값도 보이게
+        val more = e.remind?.takeIf { r -> list.none { it.first == r } }?.let { listOf(it to Remind.label(e)) }.orEmpty()
+        ChoiceDialog("미리 알림", listOf(-1 to "안 함") + list + more, picked = e.remind ?: -1, onDismiss = { askRemind = false }) { v ->
+            askRemind = false
+            e = e.copy(remind = v.takeIf { it >= 0 })
+        }
+    }
+    if (askDelete && original != null) {
+        val date = oneDay ?: screen.date ?: original.startDate
+        RemoveScopeDialog(original, date, onDismiss = { askDelete = false }) {
+            askDelete = false
+            Repo.removeEvent(original.id, date, it)
+            Nav.goHome(date, s.tabOf(original.categoryId))
+        }
+    }
+    if (askGone) ChoiceDialog(
+        "고치는 사이 상대방이 지운 일정이에요. 새 일정으로 저장할까요?", listOf(true to "새 일정으로 저장"), onDismiss = { askGone = false },
+    ) { askGone = false; save(asNew = true) }
 
     when (picker) {
         "startDate", "endDate" -> DayPickerDialog(if (picker == "startDate") e.startDate else e.endDate, onDismiss = { picker = null }) { d ->
             if (picker == "startDate") setStartDate(d) else e = e.copy(endDate = if (d < e.startDate) e.startDate else d)
+        }
+        "until" -> DayPickerDialog(e.repeatUntil ?: Dates.addDays(e.startDate, if (e.repeat == "yearly" || e.repeat == "lunar_yearly") 365L * 3 else 90L), onDismiss = { picker = null }) { d ->
+            e = e.copy(repeatUntil = if (d < e.startDate) e.startDate else d)
         }
         "startTime", "endTime" -> ClockPickerDialog((if (picker == "startTime") e.startTime else e.endTime) ?: "10:00", onDismiss = { picker = null }) { t ->
             e = if (picker == "startTime") {

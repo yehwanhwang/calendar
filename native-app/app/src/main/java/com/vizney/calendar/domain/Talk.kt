@@ -1,7 +1,6 @@
 package com.vizney.calendar.domain
 
 import java.time.Instant
-import java.time.ZoneId
 
 /** 대화 탭(예전 이름 비서·알림)에서 AI 와 나눈 말(서버 features/ai-chat.js 의 aiChat). 2026-12-21부터 둘이 같이 본다(상대가 나눈 말도 온다) */
 data class AiChatMsg(
@@ -66,8 +65,6 @@ sealed class TalkItem(val key: String) {
  * 웹 source/src/lib/talk.ts 와 같은 규칙.
  */
 object Talk {
-    private val KST = ZoneId.of("Asia/Seoul")
-
     private val GROUPED: Map<String, (Int) -> String> = mapOf(
         "event_created" to { n -> "일정 ${n}개를 추가했어요" },
         "event_updated" to { n -> "일정 ${n}개를 바꿨어요" },
@@ -81,7 +78,7 @@ object Talk {
         "diary_like" to { n -> "일기 ${n}개에 하트를 남겼어요" },
     )
 
-    fun kstDay(iso: String): String = runCatching { Instant.parse(iso).atZone(KST).toLocalDate().toString() }.getOrDefault("")
+    fun dayOf(iso: String): String = runCatching { Instant.parse(iso).atZone(Dates.zone).toLocalDate().toString() }.getOrDefault("")
 
     fun dayLabel(d: String, today: String): String = when (d) {
         today -> "오늘"
@@ -129,7 +126,7 @@ object Talk {
         var day = ""
         var marked = false
         for (r in raw) {
-            val d = kstDay(r.at)
+            val d = dayOf(r.at)
             if (d != day) {
                 day = d
                 out += TalkItem.Day(dayLabel(d, today), "day-$d")

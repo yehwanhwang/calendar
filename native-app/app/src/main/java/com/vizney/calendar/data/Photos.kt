@@ -24,7 +24,7 @@ import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** 사진 일기 사진: 구글 드라이브 파일 id 로 받아 폰에 저장해 둔다. 올릴 때는 폰에서 줄인다(웹과 같은 크기). */
+/** 사진 일기 사진: 서버(R2)의 파일 id 로 받아 폰에 저장해 둔다. 올릴 때는 폰에서 줄인다(웹과 같은 크기). */
 object Photos {
     private lateinit var dir: File
     private val memory = object : LruCache<String, ImageBitmap>(48 * 1024 * 1024) {

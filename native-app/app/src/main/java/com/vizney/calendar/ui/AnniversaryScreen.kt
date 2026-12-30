@@ -76,7 +76,7 @@ fun AnniversaryListScreen() {
     val snap by Repo.data.collectAsState()
     val s = snap ?: return
     val me = s.me
-    val today = Dates.today()
+    val today = Nav.today
     val items = remember(s.events, today) { Anniversaries.upcomingDays(s.events.values, today, 400) }
 
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -124,7 +124,7 @@ fun AnniversaryDetailScreen(screen: Screen.AnniversaryDetail) {
     val snap by Repo.data.collectAsState()
     val s = snap ?: return
     val alone = rememberAlone(s)
-    val today = Dates.today()
+    val today = Nav.today
     val item = remember(s.events, screen) {
         val list = Anniversaries.upcoming(s.events.values, today, 400).filter { it.event.id == screen.eventId }
         list.firstOrNull { it.date == screen.date } ?: list.firstOrNull()
