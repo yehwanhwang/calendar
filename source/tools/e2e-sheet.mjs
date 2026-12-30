@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import puppeteer from 'puppeteer-core';
 const port = 8790;
 const base = `http://localhost:${port}/`;
-const srv = spawn('node', ['scripts/dev-server.mjs', String(port), process.argv[2] || 'dist', ...(process.env.LEGACY ? ['--legacy'] : [])], { cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'inherit'] });
+const srv = spawn('node', ['node_modules/vite-node/vite-node.mjs', '--script', 'scripts/dev-server.mjs', String(port), process.argv[2] || 'dist'], { cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'inherit'] });
 await new Promise((r) => srv.stdout.once('data', r));
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], headless: true, env: { ...process.env, LANG: 'ko_KR.UTF-8' } });
 const check = (name, ok, extra = '') => console.log((ok ? 'PASS ' : 'FAIL ') + name + (extra ? '  ' + extra : ''));
@@ -44,8 +44,8 @@ async function enter(p, role) {
     check('혼자: 만들면 바로 달력, 대화 탭 있음', (await p.$$eval('.tabbar button', (b) => b.map((x) => x.getAttribute('aria-label')))).some((t) => t.startsWith('대화')));
     await p.goto(base + '#/activity', { waitUntil: 'networkidle0' });
     check('혼자: 알림 탭은 AI 브리핑 안내', (await text(p)).includes('오늘 브리핑') && !(await text(p)).includes('초대'), (await text(p)).slice(0, 120));
-    // 여러 커플 서버: 설정 → 함께 쓸 사람 초대하기 화면에서 코드를 읽는다. 예전 서버는 코드 없이 남은 자리로.
-    if (!process.env.LEGACY) {
+    // 여러 커플 서버: 설정 → 함께 쓸 사람 초대하기 화면에서 코드를 읽는다.
+    {
       // 혼자일 때 카테고리는 '일정' 하나(내 이름 카테고리 없음, 할 일은 카테고리로 보이지 않음)
       await p.goto(base + '#/settings', { waitUntil: 'networkidle0' });
       const soloCats = await catNames(p);
@@ -87,7 +87,7 @@ const badge = await w.$eval('.tabbar .badge-num', (e) => e.textContent).catch(()
 check('하늘 알림 배지 (일정·댓글)', badge === '2', badge);
 await w.goto(base + '#/activity', { waitUntil: 'networkidle0' });
 await wait(500);
-check('알림 탭 내용', /예환님이 댓글을 남겼어요[\s\S]*예환님이 일정을 추가했어요/.test(await text(w)));
+check('알림 탭 내용', /예환님이 일정을 추가했어요[\s\S]*예환님이 댓글을 남겼어요/.test(await text(w)));
 // 하늘가 답글 → 지우 폰은 돌아오면(visibility) 받아 온다
 await w.goto(base + '#/?d=2026-12-10', { waitUntil: 'networkidle0' });
 await clickText(w, '.ev-row', '성수동 브런치');
@@ -105,8 +105,18 @@ await wait(1200);
 await h.goto(base + '#/?d=2026-12-11', { waitUntil: 'networkidle0' });
 await poke(h);
 await wait(1200);
-// 예전 서버는 할 일 카테고리 주인이 한 사람(보기만), 새 서버는 함께(둘 다 적기)
-check('지우 폰에 하늘 할 일', (await h.$$eval('.todo-item .txt', (e) => e.map((x) => x.textContent))).includes('우체국 가기'));
+// 할 일은 각자 자기 것만. '상대 할 일도 보기'를 켜면 읽기로만 보인다
+const todosOf = (p) => p.$$eval('.todo-item .txt', (e) => e.map((x) => x.textContent));
+check('지우 폰에는 하늘 할 일이 안 보임', !(await todosOf(h)).includes('우체국 가기') && !(await h.$('[data-date="2026-12-11"] .todo-badge')));
+await h.keyboard.press('Escape');
+await wait();
+await h.click('.cal-actions [aria-label="카테고리"]');
+await wait();
+await clickText(h, '.sheet button.row', '할 일도 보기');
+await clickText(h, '.sheet .tint-btn', '완료');
+await h.goto(base + '#/?d=2026-12-11', { waitUntil: 'networkidle0' });
+await wait(600);
+check("'상대 할 일도 보기'를 켜면 읽기로만", (await todosOf(h)).includes('우체국 가기') && (await h.$$('.todo-item button.circle-check')).length === 0);
 // 다시 열면 기기 사본으로 바로
 await h.reload({ waitUntil: 'domcontentloaded' });
 await h.waitForSelector('.tabbar', { timeout: 3000 });
@@ -153,7 +163,7 @@ if (!(await text(x)).includes('아직 준비하고 있어요')) {
 }
 check('세 번째 사람은 못 들어옴', /아직 준비하고 있어요|이미 두 사람이 있어요|초대 코드를 찾지 못했어요/.test(await text(x)) && !(await x.$('.tabbar')));
 // 한 사람이 들어오면 '일정'이 먼저 쓰던 사람 이름으로 바뀌고 '함께'가 생긴다
-if (!process.env.LEGACY) {
+{
   await h.goto(base + '#/settings', { waitUntil: 'networkidle0' });
   await h.reload({ waitUntil: 'networkidle0' });
   const cats = await catNames(h);

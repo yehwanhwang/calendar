@@ -23,8 +23,8 @@ export const INVITE_LENGTH = 6;
 export const normalizeInvite = (code: string) =>
   [...code.toUpperCase()].filter((c) => INVITE_CHARS.includes(c)).join('').slice(0, INVITE_LENGTH);
 
-/** 초대 링크: 열면 코드가 채워져 있다. 카카오톡 안 화면에서 크롬으로 넘어갈 때도 남도록 # 뒤가 아니라 ? 뒤에 둔다. */
-export const inviteLink = (code: string) => `${WEB_URL}?invite=${code}`;
+/** 초대 링크: 앱이 깔린 폰은 앱이 바로 열고(앱 AndroidManifest), 아니면 웹이 코드를 채워 연다(public/invite/). # 뒤가 아니라 ? 뒤에 둬 카카오톡 안 화면에서 크롬으로 넘어가도 남는다. */
+export const inviteLink = (code: string) => `${WEB_URL}invite/?invite=${code}`;
 
 /** 함께 쓸 사람에게 보낼 초대 문구 */
 export const inviteMessage = (code: string, from: string) =>

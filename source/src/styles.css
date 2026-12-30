@@ -149,7 +149,7 @@ textarea {
 }
 
 :focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--label);
   outline-offset: 2px;
 }
 
@@ -656,8 +656,11 @@ textarea {
 }
 
 .circle-check.on {
-  background: var(--c, var(--blue));
-  border-color: var(--c, var(--blue));
+  background: var(--c, var(--label));
+  border-color: var(--c, var(--label));
+}
+.editor .circle-check.on {
+  color: var(--bg);
 }
 
 .todo-item .txt {
@@ -1570,7 +1573,7 @@ textarea {
 .dialog-actions button {
   height: 44px;
   font-size: 17px;
-  color: var(--blue);
+  color: var(--label);
 }
 
 .dialog-actions button + button {
@@ -3076,7 +3079,7 @@ select:focus-visible {
 }
 
 input.switch:focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--label);
   outline-offset: 2px;
 }
 
@@ -5668,7 +5671,7 @@ button.news-card:disabled {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 0;
+  padding: 12px 16px;
   color: var(--label);
   font-size: 15px;
   text-decoration: none;

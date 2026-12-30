@@ -81,7 +81,8 @@ interface StoreValue {
   addComment(e: CalEvent, body: string, photos?: DiaryPhoto[], file?: PdfFile, video?: VideoFile): Promise<Comment>;
   addTodo(date: string, text: string): Promise<void>;
   /** 할 일 하나를 다른 날로 */
-  moveTodo(itemId: string, to: string): Promise<void>;
+  /** text 를 주면 고친 글로 바꿔 옮긴다 */
+  moveTodo(itemId: string, to: string, text?: string): Promise<void>;
   undoMove(m: TodoMoved): Promise<void>;
   /** 일정 준비물(할 일 목록이면 할 일) 한 줄 더하기 */
   addCheck(eventId: string, text: string): Promise<void>;
@@ -409,8 +410,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const applyMove = useCallback(
-    async (itemId: string, to: string, index?: number) => {
-      const src = events.find((e) => e.categoryId === todoCategory?.id && e.checklist.some((c) => c.id === itemId));
+    async (itemId: string, to: string, index?: number, text?: string) => {
+      const found = events.find((e) => e.categoryId === todoCategory?.id && e.checklist.some((c) => c.id === itemId));
+      const src = found && text ? { ...found, checklist: found.checklist.map((c) => (c.id === itemId ? { ...c, text } : c)) } : found;
       const plan = src && planTodoMove(events, src, itemId, to, newId(), index);
       if (!src || !plan) return null;
       const at = src.checklist.findIndex((c) => c.id === itemId);
@@ -424,8 +426,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [events, saveEvent, deleteEvent, todoCategory],
   );
   const moveTodo = useCallback(
-    async (itemId: string, to: string) => {
-      const m = await applyMove(itemId, to);
+    async (itemId: string, to: string, text?: string) => {
+      const m = await applyMove(itemId, to, undefined, text);
       if (!m) return;
       showToast(movedText(m, todayLocal()));
       setMoved(m);

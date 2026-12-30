@@ -359,7 +359,7 @@ export function SettingsView() {
                 예시 데이터 처음으로
               </button>
             </div>
-            <p className="group-foot">하늘로 보면 할 일 목록을 직접 적고 체크해 볼 수 있어요.</p>
+            <p className="group-foot">하늘로 보면 상대방 화면이 어떻게 보이는지 볼 수 있어요.</p>
           </>
         )}
 

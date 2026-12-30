@@ -42,7 +42,7 @@ export function CopySheet({ event, date, onClose, onEdit }: { event: CalEvent; d
       }
     >
       <div className="copy-sheet">
-        <p className="group-foot">‘{event.title}’ 을(를) 넣을 날을 모두 골라 주세요.</p>
+        <p className="group-foot">‘{event.title}’ 일정을 넣을 날을 모두 골라 주세요.</p>
         <div className="copy-head">
           <IconBtn icon="left" label="이전 달" onClick={() => setYm(addMonths(ym.y, ym.m, -1))} />
           <b>{ym.y === parts(today).y ? `${ym.m}월` : `${ym.y}년 ${ym.m}월`}</b>

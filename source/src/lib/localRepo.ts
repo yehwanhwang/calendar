@@ -7,7 +7,7 @@ import { pdfBody, pdfName } from './pdfFile';
 import { videoText, videoType } from './videoFile';
 import { BOT_NAME, BOT_NAME_MAX, botProfile, worthReading } from './bot';
 
-const KEY = 'couple-calendar-demo-v11';
+const KEY = 'couple-calendar-demo-v12';
 // 예시 두 사람: 지우(만든 사람, 자리 a)·하늘(들어온 사람, 자리 b)
 const PERSON_A = 'demo-a';
 const PERSON_B = 'demo-b';
@@ -113,7 +113,7 @@ export function seed(today = todayLocal()): DemoData {
     { id: CAT.both, name: '함께', color: 'purple', owner: 'both', kind: 'event', notify: true, sort: 0 },
     { id: CAT.a, name: '지우', color: 'blue', owner: 'a', kind: 'event', notify: true, sort: 1 },
     { id: CAT.b, name: '하늘', color: 'pink', owner: 'b', kind: 'event', notify: true, sort: 2 },
-    { id: CAT.todo, name: '할 일', color: 'orange', owner: 'b', kind: 'todo', notify: false, sort: 3 },
+    { id: CAT.todo, name: '할 일', color: 'orange', owner: 'both', kind: 'todo', notify: false, sort: 3 },
     { id: CAT.workout, name: '운동', color: 'green', owner: 'a', kind: 'event', notify: false, sort: 4 },
     { id: CAT.work, name: '출근', color: 'gray', owner: 'b', kind: 'event', notify: false, sort: 5 },
     // 기본 달력(탭으로 따로 쓰는 카테고리): 이 일정은 일정 달력에 섞이지 않고 '근무' 탭에서만 보인다
@@ -814,7 +814,7 @@ export const localRepo: Repo = {
         events: [{ title, startDate: date, endDate: date, startTime: start, endTime: end, location: place, categoryId: null, memo, checklist: [] }],
       } as T;
     }
-    throw new Error('unknown_function');
+    throw new Error('미리보기에서는 볼 수 없어요. 로그인하면 쓸 수 있어요.');
   },
   async uploadPhoto(full, thumb) {
     const n = newId();

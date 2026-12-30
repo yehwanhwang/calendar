@@ -1,5 +1,6 @@
 // 일정 대화에 PDF: 고르기 → 카드로 남기 → 눌러서 열기 → 아닌 파일 거르기 → 지우기
 //   node tools/flow-pdf.mjs [화면 폴더] [캡처 폴더]
+import { readCache } from './common.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -45,14 +46,13 @@ try {
 
   // 일정은 서버에 바로 넣고 다시 연다
   const id = 'event-pdf-0001';
-  const saved = await p.evaluate(async (eid) => {
+  const categoryId = Object.values((await readCache(p)).categories).find((c) => c.kind === 'event').id;
+  const saved = await p.evaluate(async (eid, categoryId) => {
     const { token } = JSON.parse(localStorage.getItem('couple.session'));
-    const cache = JSON.parse(localStorage.getItem('couple.cache.v1'));
-    const categoryId = Object.values(cache.categories).find((c) => c.kind === 'event').id;
     const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
     const event = { id: eid, title: '제주 여행', categoryId, startDate: day, endDate: day, startTime: null, endTime: null, repeat: 'none', repeatDays: [], memo: '', checklist: [] };
     return (await fetch('/api', { method: 'POST', body: JSON.stringify({ fn: 'saveEvent', p: { event }, token }) })).json();
-  }, id);
+  }, id, categoryId);
   check('일정 준비', saved.ok, saved.error ?? '');
   await p.reload({ waitUntil: 'networkidle0' });
   await wait(800);

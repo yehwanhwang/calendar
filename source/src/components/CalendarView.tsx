@@ -940,14 +940,13 @@ function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; pre
     }
   };
 
-  const postpone = async (e: CalEvent, c: ChecklistItem, to: string) => {
+  const postpone = async (c: ChecklistItem, to: string) => {
     if (busy) return;
     setBusy(true);
     setOpenId(null);
     try {
-      // 고치던 글을 먼저 저장하고 옮긴다
-      if (draft.trim() && draft.trim() !== c.text) await saveText(e, c, draft);
-      await moveTodo(c.id, to);
+      // 고치던 글 그대로 옮긴다
+      await moveTodo(c.id, to, draft.trim() || undefined);
     } catch (err) {
       showToast((err as Error).message);
     } finally {
@@ -1068,17 +1067,17 @@ function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; pre
               )}
             </div>
             {open && !c.done && (
-              <div className="todo-move" role="group" aria-label={`${c.text} 미루기`}>
+              <div className="todo-move" role="group" aria-label={`${c.text} 미루기`} onMouseDown={(ev) => (ev.target as HTMLElement).closest('button') && ev.preventDefault()}>
                 <small>미루기</small>
-                <button type="button" className="on" onClick={() => void postpone(e, c, postponeTo(date, today))}>
+                <button type="button" className="on" onClick={() => void postpone(c, postponeTo(date, today))}>
                   {nextLabel(date, today)}
                 </button>
-                <button type="button" onClick={() => void postpone(e, c, nextWeek(date, today))}>
+                <button type="button" onClick={() => void postpone(c, nextWeek(date, today))}>
                   다음 주
                 </button>
                 <label>
                   날짜 고르기
-                  <input type="date" className="ed-native" aria-label="미룰 날짜 고르기" value={postponeTo(date, today)} onClick={openPicker} onChange={(ev) => ev.target.value && void postpone(e, c, ev.target.value)} />
+                  <input type="date" className="ed-native" aria-label="미룰 날짜 고르기" value={postponeTo(date, today)} onClick={openPicker} onChange={(ev) => ev.target.value && void postpone(c, ev.target.value)} />
                 </label>
               </div>
             )}

@@ -51,6 +51,12 @@ export function LoginView() {
         >
           {busy ? '로그인하는 중…' : '카카오로 시작하기'}
         </button>
+        {/* 카카오톡에서 크롬으로 넘어온 초대: 앱이 깔려 있으면 코드를 들고 앱으로 */}
+        {invited && isAndroid() && !isNativeApp() && (
+          <a className="tint-btn wide" href={`intent://calendar.vizney.com/invite/?invite=${pendingInvite()}#Intent;scheme=https;package=com.vizney.calendar;S.browser_fallback_url=${encodeURIComponent(APP_DOWNLOAD_URL)};end`}>
+            앱으로 들어가기
+          </a>
+        )}
         {isAndroid() && !isNativeApp() && (
           <a className="tint-btn wide" href={APP_DOWNLOAD_URL}>
             안드로이드 앱 받기

@@ -1,16 +1,19 @@
 // 탭 달력(직접 만드는 달력) 흐름: 새 달력 템플릿 셋(기본 달력 · 체크 달력 · 생리 주기), 기본 달력은 일정 달력과 똑같이,
 // 체크 달력은 두 번 눌러 찍기, 생리 달력은 날짜 아래 원, 달력 목록(순서·숨기기), 달력이 하나일 때와 많을 때, 스티커.
 // 사용: node tools/flow-tabs.mjs [dist] [캡처 폴더]
-import { open } from './common.mjs';
+import { day as dayFrom, open } from './common.mjs';
+// 예시 일정이 오늘 -20일~+10일에 들어 있어, 이 달 안에 빈 날이 남는 날로 잡는다
+const TODAY = '2026-12-10';
+const day = (n) => dayFrom(n, TODAY);
 const shots = process.argv[3];
-const { page, base, wait, errors, close, clickText, text } = await open({ root: process.argv[2] || 'dist', port: 4321 });
+const { page, base, wait, errors, close, clickText, text } = await open({ root: process.argv[2] || 'dist', port: 4321, today: TODAY });
 let failed = 0;
 const ok = (c, m) => {
   if (!c) failed++;
   console.log(c ? 'PASS' : 'FAIL', m);
 };
 const shot = async (name) => shots && (await page.screenshot({ path: `${shots}/${name}.png` }));
-const day = (n) => new Date(Date.now() + 9 * 3600000 + n * 86400000).toISOString().slice(0, 10);
+
 const bars = () => page.$$eval('.month-grid .bar', (l) => l.map((x) => x.textContent));
 const dots = (kind) => page.$$eval(`.month-grid :is(.pdot, .pcheck).${kind}`, (l) => l.length);
 const tabs = () => page.$$eval('.cal-tabs-scroll button', (l) => l.map((x) => x.textContent).join());
@@ -24,7 +27,7 @@ const twice = async (date) => {
   await page.click(`[data-date="${date}"]`);
   await wait();
 };
-const KEY = 'couple-calendar-demo-v11';
+const KEY = 'couple-calendar-demo-v12';
 /** 미리보기 데이터를 바꿔 다시 연다(달력이 많을 때·하나일 때·없을 때) */
 const withData = async (fn) => {
   await page.evaluate(
@@ -67,8 +70,11 @@ ok(!(await page.$('.todo-badge')) && !!(await page.$('.ticker')), '할 일 숫�
 ok((await grid()) === size, `기본 달력: 달력 칸 크기가 일정 달력과 같음(${size})`);
 await shot('02-기본달력-근무');
 await page.click(`[data-date="${empty}"]`);
+await wait(300);
+ok(!page.url().includes('/new'), '빈 날을 처음 누르면 고르기만');
+await page.click(`[data-date="${empty}"]`);
 await wait(500);
-ok(page.url().includes('/new?date=') && page.url().includes('cat=cat-shift'), '빈 날을 누르면 그 달력의 새 일정');
+ok(page.url().includes('/new?date=') && page.url().includes('cat=cat-shift'), '고른 빈 날을 다시 누르면 그 달력의 새 일정');
 ok(!(await text('.screen')).includes('카테고리'), '탭 달력의 일정은 카테고리를 고르지 않음');
 await page.type('[aria-label="제목"]', '외근');
 await shot('03-기본달력-새일정');
@@ -214,6 +220,11 @@ await shot('12-새달력-기본달력');
 await clickText('.sheet .tint-btn', '추가');
 await wait(900);
 ok((await onTab()) === '아이' && !!(await page.$('.day-sheet')), '기본 달력을 만들면 일정 달력과 같은 화면이 열림');
+await page.click(`[data-date="${day(0)}"]`);
+await wait(300);
+await page.click(`[data-date="${empty}"]`);
+await wait(300);
+ok(!page.url().includes('/new'), '빈 날을 처음 누르면 고르기만');
 await page.click(`[data-date="${empty}"]`);
 await wait(500);
 ok(page.url().includes('/new?date='), '새 기본 달력의 빈 날 → 새 일정');
