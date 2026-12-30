@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.vizney.calendar.domain.Dates
+import com.vizney.calendar.domain.Notify
 
 enum class Tab { Calendar, Diary, Activity, Memo }
 
@@ -44,6 +45,16 @@ sealed interface Screen {
 }
 
 object Nav {
+    /** 앱이 화면에 보이는 동안(MainActivity 가 켜고 끈다). 폰을 끄거나 다른 앱으로 가면 false */
+    @Volatile var visible = false
+
+    /** 지금 보고 있는 대화(일정 방·일기 글)에 온 알림인지: 띄우지 않는다 */
+    fun watching(tag: String?): Boolean {
+        if (!visible) return false
+        val top = stack.lastOrNull()
+        return Notify.watching(tag, (top as? Screen.Event)?.id, (top as? Screen.DiaryPost)?.id)
+    }
+
     var tab by mutableStateOf(Tab.Calendar)
     val stack = mutableStateListOf<Screen>()
     /** 달력에서 고른 날 */

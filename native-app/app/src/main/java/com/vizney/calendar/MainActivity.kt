@@ -44,7 +44,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        Nav.visible = true
+    }
+
     override fun onStop() {
+        Nav.visible = false // 이제부터 온 말은 알림으로
         // 되돌리기를 기다리던 지우기는 앱을 벗어날 때 바로 서버에 보낸다
         Repo.commitAllDeletes()
         super.onStop()

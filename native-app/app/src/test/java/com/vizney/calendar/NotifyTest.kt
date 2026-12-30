@@ -10,6 +10,17 @@ import org.junit.Test
 
 /** 알림 받을 범위: 기본은 할 일 체크만 꺼짐, 고른 값은 서버 prefs.notify 로 */
 class NotifyTest {
+    @Test
+    fun watchingRoom() {
+        assertTrue(Notify.watching("comments-e1", eventId = "e1", diaryId = null))
+        assertTrue(Notify.watching("diary-d1", eventId = null, diaryId = "d1"))
+        // 다른 방의 말, 같은 일정이라도 대화가 아닌 알림, 대화를 안 보고 있을 때는 띄운다
+        assertFalse(Notify.watching("comments-e2", eventId = "e1", diaryId = null))
+        assertFalse(Notify.watching("event-e1", eventId = "e1", diaryId = null))
+        assertFalse(Notify.watching("comments-e1", eventId = null, diaryId = null))
+        assertFalse(Notify.watching(null, eventId = null, diaryId = null))
+    }
+
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test fun defaultsTodoOff() {
