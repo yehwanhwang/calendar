@@ -68,12 +68,17 @@ class WidgetActions : BroadcastReceiver() {
                     // 앱 화면이 없어도 저장 실패를 알 수 있게
                     val errors = Repo.scope.launch { Repo.errors.collect { Toast.makeText(context.applicationContext, it, Toast.LENGTH_LONG).show() } }
                     try {
+                        val mine = ++Widgets.taps
                         if (done) Widgets.justDone += item else Widgets.justDone -= item
                         Repo.setCheck(event, item, done)
                         // 누른 할 일 위젯만 바로. 달력 위젯은 뒤이어 바뀐 것이 있을 때만
                         Widgets.refresh(context, force = true, months = false)
-                        // 체크한 줄은 잠깐 그어진 채 두었다가 뺀다(그사이 다시 누르면 되돌아온다)
-                        if (done) delay(LINGER)
+                        // 체크한 줄은 잠깐 그어진 채 두었다가 뺀다. 잇달아 누르는 동안에는 줄이 밀려 엉뚱한 것을 누르지 않게 마지막으로 누른 뒤에 한꺼번에
+                        if (done) {
+                            var seen = mine
+                            delay(LINGER)
+                            while (seen != Widgets.taps) { seen = Widgets.taps; delay(LINGER) }
+                        }
                         Widgets.justDone -= item
                         Widgets.refresh(context)
                         Repo.settle()
@@ -93,7 +98,7 @@ class WidgetActions : BroadcastReceiver() {
     }
 
     companion object {
-        private const val LINGER = 1_500L
+        private const val LINGER = 600L
         const val CHECK = "com.vizney.calendar.widget.CHECK"
         const val TURN = "com.vizney.calendar.widget.TURN"
         const val REDRAW = "com.vizney.calendar.widget.REDRAW"

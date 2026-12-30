@@ -271,6 +271,9 @@ object Widgets {
     /** 방금 체크한 할 일. 잘못 눌렀으면 다시 눌러 되돌릴 수 있게 잠깐 그 자리에 남긴다(WidgetActions) */
     val justDone: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** 위젯에서 체크를 누른 횟수(화면 스레드에서만 바꾼다). 잇달아 누르고 있는지 본다 */
+    var taps = 0
+
     /** list = null 이면 로그인 전 */
     fun todo(context: Context, list: List<TodoRow>?, today: String): RemoteViews {
         val v = RemoteViews(context.packageName, R.layout.widget_todo)
