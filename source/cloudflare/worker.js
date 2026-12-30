@@ -299,7 +299,8 @@ const CRONS = {
     await sweepSeoul(env);
   },
   // 매주 목요일 저녁 8시(한국): 다음 주 둘 다 쉬는 날 알림(server/features/freetime.js)
-  '0 11 * * 4': (env) => forEachCouple(env, 'weeklyDateSuggest'),
+  // 클라우드플레어 요일은 1=일 … 7=토 라서 목요일은 5(보통 cron 의 4 가 아님)
+  '0 11 * * 5': (env) => forEachCouple(env, 'weeklyDateSuggest'),
   // 매일 아침 9시(한국): 기념일 미리 알림(features/anniversary.js), 아침 브리핑·다가오는 일정 미리 챙기기(features/prep.js)
   '0 0 * * *': async (env) => {
     await sweepSeoul(env);
