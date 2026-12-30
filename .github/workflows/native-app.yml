@@ -33,14 +33,14 @@ jobs:
           key: gradle-${{ runner.os }}-${{ hashFiles('native-app/**/*.gradle.kts', 'native-app/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-${{ runner.os }}-
 
-      # 지금 앱과 같은 서명 키(android-app/android/app/release.keystore)를 쓴다 → 깔린 앱 위에 바로 업데이트된다.
+      # 서명 키(native-app/release.keystore, 암호로 잠겨 있다). 바꾸면 깔린 앱 위에 업데이트가 안 되고 카카오 키 해시도 바뀐다.
       # 암호(비밀 값 ANDROID_KEYSTORE_PASSWORD)가 없으면 시험 빌드만 한다.
       - name: 서명 키 준비
         id: key
         env:
           PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          KS="$GITHUB_WORKSPACE/android-app/android/app/release.keystore"
+          KS="$GITHUB_WORKSPACE/native-app/release.keystore"
           if [ -n "$PW" ] && [ -f "$KS" ]; then
             echo "KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
             echo "KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"

@@ -1,0 +1,64 @@
+name: 웹 검사
+
+# 화면(source/)이나 배포된 파일이 바뀌면 테스트하고, 맨 위에 올려 둔 사이트가 source/ 로 만든 것과 같은지 본다.
+# 배포는 하지 않는다(맨 위 파일이 main 에 올라오면 GitHub Pages 가 보여 준다).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'source/**'
+      - 'assets/**'
+      - 'icons/**'
+      - 'index.html'
+      - 'sw.js'
+      - 'manifest.webmanifest'
+      - 'invite/**'
+      - '.well-known/**'
+      - '.github/workflows/web.yml'
+  pull_request:
+    paths:
+      - 'source/**'
+      - 'assets/**'
+      - 'icons/**'
+      - 'index.html'
+      - 'sw.js'
+      - 'manifest.webmanifest'
+      - 'invite/**'
+      - '.well-known/**'
+      - '.github/workflows/web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: source
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+      - run: npm ci
+      - name: 테스트
+        run: npx vitest run
+      - name: 타입 검사와 빌드
+        run: npm run build
+      - name: 올려 둔 사이트가 source/ 와 같은지
+        run: |
+          bash scripts/deploy-site.sh
+          cd ..
+          if [ -n "$(git status --porcelain)" ]; then
+            git status --short
+            echo "::error::맨 위 사이트 파일이 source/ 와 달라요. source 에서 npm run build 와 bash scripts/deploy-site.sh 를 하고 같이 커밋해 주세요."
+            exit 1
+          fi

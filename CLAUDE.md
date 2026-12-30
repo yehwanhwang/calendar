@@ -1,11 +1,11 @@
 # 캘린더 — 작업 안내 (Claude 용)
 
 혼자 쓰거나 한 사람과 함께 쓰는 캘린더(처음엔 부부 둘만 쓰던 것을 2026-12-12 다른 커플도, 2026-12-18 혼자서도 쓰기 좋게, 함께 쓸 때는 연인·친구·가족 누구든 둘이 쓰게 넓혔다). 두 폰 모두 안드로이드라 **안드로이드 앱**으로 쓰고, 웹(calendar.vizney.com)으로도 열린다.
-1단계(일정·일정 방 대화·할 일·알림·메모)는 끝났다. 앨범 대신 **사진 일기**(일기 탭)가 들어갔다(사진은 구글 드라이브). 일정 방 사진 자동 모음, 3단계 AI(사진 거르기·일정 제안)는 아직이다.
+1단계(일정·일정 방 대화·할 일·알림·메모)는 끝났다. 앨범 대신 **사진 일기**(일기 탭)가 들어갔다(사진은 클라우드플레어 R2). 일정 방 사진 자동 모음은 아직이다.
 
 - 답은 항상 한국어로. 코드·명령·파일 이름은 원문 그대로.
-- 사용자가 할 일(카카오·파이어베이스·Apps Script·GitHub 설정)은 번호를 붙여 짧게, 가장 직관적인 방법 하나로 안내한다.
-- 화면만 고친 것은 웹 배포로 끝나고 앱을 다시 받을 필요가 없다. 안드로이드 쪽(`android-app/`)을 고쳤을 때만 새 APK 를 받아야 한다. 이 차이를 사용자에게 꼭 구분해서 알린다.
+- 사용자가 할 일(카카오·파이어베이스·클라우드플레어·GitHub 설정)은 번호를 붙여 짧게, 가장 직관적인 방법 하나로 안내한다.
+- 화면만 고친 것은 웹 배포로 끝나고 앱을 다시 받을 필요가 없다. 안드로이드 쪽(`native-app/`)을 고쳤을 때만 새 APK 를 받아야 한다. 이 차이를 사용자에게 꼭 구분해서 알린다.
 
 ## 두 사람 누구나 (2026-12-12 커플, 2026-12-18 관계 자유)
 
@@ -19,9 +19,10 @@
   - 서버: 사람이 한 일의 알림은 `queuePush(actor, …)`(상대에게), AI 말·기념일처럼 사람이 한 일이 아닌 알림은 `pushTo(member, …)`(혼자 쓰는 사람에게도 간다). 미리 챙겨요 cron·기념일 cron 은 한 사람만 있어도 돈다. 혼자면 AI 안내문에 한 줄을 덧붙여(`prep.js` 의 `SOLO_TONE`·`SOLO_JUDGE`, `ideasPrompt({ solo })`) '두 분' 대신 한 사람에게 말하고, 혼자 남긴 말은 메모이거나 AI 에게 묻는 말로 본다. 당일 축하 문구도 혼자용(`reminderText(a, plan, solo, mine)`).
 - 2026-12-18 사용자: "앱 이름 캘린더로 바꾸고 커플 아니어도 쓸 수 있게" → 인원은 **두 사람 그대로**(사용자 선택), 관계는 자유. 화면·알림·AI 안내문에 커플·연인·데이트를 전제하지 않는다. 상대를 이름 없이 부를 때는 '짝' 대신 **'상대방'**(받침이 있어 '이·과·은'이 그대로 붙는다), 초대는 '함께 쓸 사람 초대하기', 해제는 '연결 해제'. AI 안내문은 '두 사람(연인·부부·친구·가족 등)', 데이트 대신 '함께 할 일'. 앱 '다가오는 날'의 결혼기념일·사귄 날 버튼은 '기념일 넣기' 하나(종류는 저장할 때 제목으로 짐작). 옛 기념일 종류 값(dating·wedding)과 서버 자리 값은 그대로.
 - 화면에 남편·아내를 쓰지 않는다. 서버의 자리 값 `role`(새 서버 `a`=만든 사람/`b`=들어온 사람, 예전 `husband`/`wife`)은 화면에 안 보이고 이름으로만 보인다. 카테고리 '누구 일정'은 `ownerLabel()`(함께/나/상대 이름), 상대를 부를 때는 `partnerCall()`(이름+님, 아직 없으면 '상대방'). 사람 동그라미는 흑백(나 검정, 상대 테두리).
-- 서비스 이름은 한 곳: 웹 `source/src/lib/brand.ts` 의 `BRAND_NAME`(index.html·manifest·sw.js 의 `%BRAND_NAME%` 은 vite.config.ts 가 빌드 때 채움), 앱 `native-app/app/build.gradle.kts` 의 `brandName`(앱 이름·`Brand.kt`). 지금 이름은 '캘린더'(2026-12-18 사용자, 그전 '커플 캘린더'). 바꿀 때는 둘 다 바꾼다. 옛 앱 `android-app/` 의 '부부 캘린더'는 쓰지 않는 앱이라 그대로 둔다.
-- 처음 화면: 소개 세 줄 + 카카오로 시작 → '어떻게 시작할까요?'(새 캘린더 만들기 / 초대 코드로 들어가기) → 함께 쓸 사람 초대(`/#/invite`, 코드 복사·보내기). 초대 링크는 `calendar.vizney.com/?invite=코드`(카카오톡 안 화면에서 크롬으로 넘어가도 남도록 `#` 뒤가 아니라 `?` 뒤. `pendingInvite()` 가 이 기기에 하루 적어 둔다).
-- 서버 약속은 프로젝트 파일 `multi-couple/api.md`(createCouple·joinCouple·newInviteCode·leaveCouple·restoreCouple·exportData·deleteAccount). 화면은 `me` 답에 `couple`·`ended` 가 있으면 여러 커플 서버로 보고(`coupleInfo().multi`) 초대·연결 해제·계정 삭제를 보인다. 예전 서버(Apps Script)에서는 그 메뉴를 숨기고 `join` 으로 남은 자리에 들어가며, 두 자리가 다 찼으면 '아직 준비하고 있어요'를 보인다.
+- 서비스 이름은 한 곳: 웹 `source/src/lib/brand.ts` 의 `BRAND_NAME`(index.html·manifest·sw.js 의 `%BRAND_NAME%` 은 vite.config.ts 가 빌드 때 채움), 앱 `native-app/app/build.gradle.kts` 의 `brandName`(앱 이름·`Brand.kt`). 지금 이름은 '캘린더'(2026-12-18 사용자, 그전 '커플 캘린더'). 바꿀 때는 둘 다 바꾼다.
+- 처음 화면: 소개 세 줄 + 카카오로 시작 → '어떻게 시작할까요?'(새 캘린더 만들기 / 초대 코드로 들어가기) → 함께 쓸 사람 초대(`/#/invite`, 코드 복사·보내기). 초대 링크는 `calendar.vizney.com/invite/?invite=코드`(카카오톡 안 화면에서 크롬으로 넘어가도 남도록 `#` 뒤가 아니라 `?` 뒤. `pendingInvite()` 가 이 기기에 하루 적어 둔다). 앱이 깔린 폰은 이 주소를 앱이 바로 연다(앱 `AndroidManifest.xml` 의 `/invite` + 사이트의 `/.well-known/assetlinks.json`, 서명 키가 바뀌면 지문도 바꾼다). 앱이 없으면 `/invite/index.html` 이 첫 화면으로 보낸다. 예전 `/?invite=` 주소도 된다.
+- 혼자 쓰던 사람도 초대 코드로 들어간다(2026-12-30 점검 U4): 설정 '받은 초대 코드로 들어가기'나 초대 링크 → 내 일정을 가져갈지 두고 갈지 고른다. 두고 간 캘린더는 지우지 않고 `parked` 로 두었다가 연결을 해제하면 되살린다(`directory.js` 의 `parkedOf`). 화면은 웹 `JoinOtherView.tsx`, 앱 `ui/JoinScreen.kt`
+- 서버 약속은 프로젝트 파일 `multi-couple/api.md`(createCouple·joinCouple·newInviteCode·leaveCouple·restoreCouple·exportData·deleteAccount). 화면은 `me` 답에 `couple`·`ended` 가 있으면 여러 커플 서버로 보고(`coupleInfo().multi`) 초대·연결 해제·계정 삭제를 보인다.
 - 아직 꺼 둔 것(`brand.ts`·`Brand.kt` 의 상수): `LEGAL_PAGES_LIVE`(이용약관·개인정보처리방침 페이지를 사이트에 올리면 true → 동의 문구·링크가 보임), `STORE_LIVE`(플레이 스토어에 공개하면 true → '앱 받기'·초대 문구가 스토어 주소로).
 - 미리보기 예시 두 사람은 지우(a)·하늘(b), 저장 키 `couple-calendar-demo-v12`.
 - 부르는 이름(2026-12-16 사용자 '황예환 출근 말고 예환 출근', '애칭 설정도'): 카카오 이름이 '황예환'처럼 성까지 붙어 오면 서버가 성을 빼고 저장한다(`src/lib/names.ts` 의 `givenName`, 흔한 성 + 두 글자·두 글자 성 + 두 글자만, '곰돌이' 같은 별명은 그대로). 예전 사람은 `me` 때 디렉터리 `shortenNames` 가 한 번 바꾸고 커플 저장소 `rename` 이 사람 줄과 그 이름을 딴 카테고리를 같이 바꾼다(옛 앱도 동기화로 받음). 설정에서 이름을 누르면 애칭으로 바꾼다(`saveName`, 디렉터리 함수). 직접 정한 이름은 `nameSet` 이라 다시 줄이지 않는다.
@@ -30,65 +31,46 @@
 
 | 경로 | 내용 |
 | --- | --- |
-| 맨 위 (`index.html`, `assets/`, `icons/`, `sw.js`, `manifest.webmanifest`) | GitHub Pages 로 배포되는 사이트(빌드 결과). 직접 고치지 않는다 |
+| 맨 위 (`index.html`, `assets/`, `icons/`, `invite/`, `.well-known/`, `sw.js`, `manifest.webmanifest`) | GitHub Pages 로 배포되는 사이트(빌드 결과). 직접 고치지 않는다 |
 | `config.js` | 실제 값(서버 주소, 카카오 REST API 키 — 둘 다 공개 값). 배포 때 덮어쓰지 않는다 |
 | `CNAME`, `.nojekyll` | calendar.vizney.com 연결 |
-| `source/` | 원본. 화면(`src/`, React + TypeScript + Vite), 서버 규칙(`server/`), Apps Script 빌드 결과(`apps-script/Code.gs`), 테스트(`tools/`) |
-| `android-app/` | 안드로이드 앱(Capacitor 9). calendar.vizney.com 을 그대로 연다 |
-| `.github/workflows/android.yml` | 옛 앱. `android-app/**` 가 바뀌어 main 에 올라오면 APK 를 만들어 Releases(`android-N`)에 `calendar.apk` 로 올린다(그러면 Latest 가 옛 앱이 되니 건드리지 않는다) |
-| `ci-logs` 브랜치 | 마지막 앱 빌드 기록(`build.log`). `git fetch origin +refs/heads/ci-logs:refs/remotes/origin/ci-logs` 후 `git show origin/ci-logs:build.log` |
+| `source/` | 원본. 화면(`src/`, React + TypeScript + Vite), 서버 규칙(`server/`), 일꾼(`cloudflare/`), 검사 도구(`tools/`) |
+| `native-app/` | 안드로이드 앱(Kotlin + Compose). 서명 키 `release.keystore` 는 암호로 잠겨 있고 암호는 저장소 비밀 값에만 있다 |
+| `.github/workflows/` | `web.yml` 웹 검사(테스트·빌드·맨 위 파일이 `source/` 와 같은지), `server.yml` 서버 배포(main 만), `native-app.yml` APK |
+| `ci-logs-native`·`ci-logs-server` 브랜치 | 마지막 앱 빌드·서버 배포 기록. `git fetch origin +refs/heads/ci-logs-native:refs/remotes/origin/ci-logs-native` 후 `git show origin/ci-logs-native:build.log` |
+
+- 옛 앱(`android-app/`, Capacitor 로 웹을 감싼 '부부 캘린더')과 옛 서버(구글 시트 + Apps Script, `core.js`·`gas-entry.js`·`apps-script/`)는 2026-12-30 에 지웠다. 필요하면 git 기록(c285032)에서 본다.
 
 ## 개발·테스트·배포
 
 ```bash
 cd source && npm ci            # 처음 한 번
-npm run build                  # tsc + vite → dist/, 그리고 apps-script/Code.gs 다시 만들기
+npm run build                  # tsc + vite → dist/
 npx vitest run                 # 단위·서버 테스트
-npm run serve                  # dist + 가짜 서버(/api, 가짜 카카오 /fake-kakao) 8787 포트
-node tools/flow.mjs            # 예시 데이터 화면 흐름 (puppeteer, /usr/bin/google-chrome). 2026-12-18 기준 옛 화면에 맞춰져 있어 여러 곳이 실패한다(손봐야 함). 아래 셋을 본다
-node tools/e2e-sheet.mjs       # 두 폰(지우·하늘)으로 실제 규칙 확인: 캘린더 만들기 → 초대 코드로 들어가기
-node tools/native-sim.mjs      # 앱 흉내(가짜 window.Capacitor): 카카오톡 로그인, 앱 알림, 알림 눌러 열기
+npm run serve                  # dist + 진짜 서버 규칙(/api, 가짜 카카오 /fake-kakao, 메모리) 8787 포트. vite-node 로 띄운다
 bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 등은 그대로) → 커밋하고 main 에 올리면 배포
 ```
 
+- 크롬으로 화면 흐름 보기(`node tools/이름.mjs dist 캡처폴더`, `/usr/bin/google-chrome`): `flow`(폰 화면 전체), `flow-wide`, `flow-tabs`, `flow-postpone`, `flow-pdf`, `flow-video`, `flow-upload`, `flow-talk-save`, `e2e-sheet`(두 폰·초대), `e2e-share`(겹쳐 고치기·인터넷 끊김·혼자 쓰다 들어오기), `native-sim`. 예시 데이터 검사는 시계를 2026-12-18 로 고정해(`tools/common.mjs` 의 `TODAY`) 월말에도 돈다.
+- `source/src/lib/` 의 규칙 파일은 서버도 가져다 쓴다. 그 파일만 고쳐도 서버가 다시 배포된다(`server.yml` 의 paths).
 - 커밋 author: `yehwanhwang <yehwanhwang@users.noreply.github.com>`.
 - 이 작업 환경에서 GitHub API 중 Actions·Pages·Secrets 는 막혀 있다. 빌드 결과는 `commits/{sha}/check-runs`, Releases API, `ci-logs` 브랜치로 본다.
 - 앱 빌드가 Maven 429 로 실패할 때가 있어 워크플로가 세 번까지 다시 한다. 카카오 저장소(`devrepo.kakao.com`)가 GitHub 에서만 시간 초과로 안 열릴 때도 있어(2026-12-26), 카카오 SDK 버전을 고정하고 받은 부품을 캐시해 둔다.
 
 ## 서버 (클라우드플레어, 여러 커플) — 2026-12-12 옮김
 
-- 2026-12-12 15:24 옛 서버(구글 시트 + Apps Script)에서 옮겼다(일정 8·일기 4·사진 14·세션 4). 웹 `config.js` 의 `apiUrl` 과 앱 `native-app/gradle.properties` 의 `API_URL` 은 `https://calendar-api.yehwan-hwang.workers.dev/`. 새 서버를 쓰는 첫 앱은 `native-34`.
-- 옛 Apps Script 는 읽기 전용(스크립트 속성 `MOVED_TO`)으로 남겨 둔 백업이다. 한동안 문제없으면 아래 '옛 서버' 절과 `core.js`·`gas-entry.js`·`apps-script/` 를 지운다.
+- 웹 `config.js` 의 `apiUrl` 과 앱 `native-app/gradle.properties` 의 `API_URL` 은 `https://calendar-api.yehwan-hwang.workers.dev/`. 2026-12-12 에 옛 서버(구글 시트 + Apps Script)에서 옮겼다.
 - `source/server/directory.js`: 로그인·세션·사용자·커플 목록·초대 코드(디렉터리 Durable Object 하나). `couple.js`: 커플 하나의 규칙(커플마다 Durable Object 하나, SQLite). `service.js`: 요청 나누기. `features/`: 덧붙인 기능(파일 하나 + `features/index.js` 한 줄).
 - `source/cloudflare/`: 일꾼(`worker.js`, 이름 `calendar-api`), 사진은 R2 버킷 `calendar-photos` 의 `c/{커플 id}/{파일 id}`, cron 은 `CRONS`.
 - 요청 형식은 옛 서버와 같다(`POST {fn, p, token}`). 역할은 `a`(만든 사람)/`b`(들어온 사람), 카테고리 owner 는 `both|a|b`.
 - 서버 약속: 프로젝트 파일 `multi-couple/api.md`, 기능 붙이기: `multi-couple/extending.md`.
-- 배포: `.github/workflows/server.yml` 이 main·multi-couple 에서 테스트 후 `wrangler deploy`(비밀 값 `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`). 기록은 `ci-logs-server` 브랜치의 `deploy.log`(배포 주소 포함).
-- 일꾼 비밀 값(대시보드 → Workers → calendar-api → 설정 → 변수 및 비밀): `KAKAO_CLIENT_SECRET`, `KAKAO_ADMIN_KEY`(계정 삭제 때 카카오 연결 끊기), `FCM_SERVICE_ACCOUNT`, `MIGRATE_KEY`(옮기기용). 공개 값은 `wrangler.jsonc` 의 `vars`.
-- 옮기기: 옛 Apps Script 에 스크립트 속성 `NEW_SERVER_URL`, `MIGRATE_KEY` 를 넣고 `migrateToCloudflare` 실행(옛 서버는 읽기 전용이 되고, 데이터·세션·알림 주소·사진을 같은 id 로 옮긴다. 사진이 많으면 여러 번 실행).
-- 옮긴 뒤 옛 앱이 옛 서버에 더 저장한 것: 같은 곳에서 `migrateMissing` 실행(메뉴 '빠진 것 더 옮기기'). 새 서버에 없는 id 만 넣고(있거나 지운 줄은 그대로), 모든 줄 번호를 옛 번호보다 올려 옛 번호를 든 기기도 다 받게 한다. 일꾼 `/admin/import-missing`. 2026-12-12 옮긴 뒤 Apps Script 를 새 버전으로 배포하지 않아 옛 앱 저장이 계속 받아졌다 → 옮길 때는 꼭 배포까지.
-- 확인: `cd source && npx vitest run server`, `cd source/cloudflare && npx wrangler dev --port 8799`(로컬, 카카오 로그인 대신 `/admin/import` 로 세션을 만든다).
-
-## 옛 서버 (구글 시트 + Apps Script, 2026-12-12 부터 읽기 전용)
-
-- `source/server/core.js` 가 규칙의 원본. `npm run build` 가 `source/apps-script/Code.gs` 를 만든다.
-- 서버를 고치면 사용자가 Code.gs 를 Apps Script 에 통째로 붙여 넣고 **배포 → 배포 관리 → 연필 → 버전: 새 버전 → 배포**(URL 그대로).
-- 스크립트 속성: `KAKAO_REST_KEY`, `KAKAO_CLIENT_SECRET`, `SITE_URL`, `FCM_SERVICE_ACCOUNT`(파이어베이스 서비스 계정 JSON), 선택 `KAKAO_APP_ID`(기본 1683142). VAPID 키·REV 는 setup 이 만든다.
-- 시트는 탭 9개(members, sessions, categories, events, comments, memos, activity, pushsubs, diary), 열은 id|rev|지움|요약|data(JSON). 없는 탭은 처음 쓸 때 만든다. **시트는 아무와도 공유하지 않는다.**
-- 이 작업 환경에서는 script.google.com 에 직접 닿지 않는다. 서버 동작은 `server/test` 의 가짜 Apps Script 와 dev-server 로 확인한다.
-
-## 앱 (android-app/)
-
-- 패키지 `com.vizney.calendar`, `server.url` = https://calendar.vizney.com/ (오프라인이면 `www/offline.html`).
-- 네이티브 코드: `KakaoLoginPlugin`(카카오톡 → 안 되면 카카오계정 로그인, 액세스 토큰을 화면에 넘김 → 서버 `loginKakaoToken`), `AppInfoPlugin`(알림 준비 여부·버전). 알림은 `@capacitor/push-notifications` + FCM(채널 `updates`).
-- 카카오 네이티브 앱 키는 `android/gradle.properties`, 키 해시 `rIn/o2okwoRaDHpGhPbmfICYT98=`(카카오 콘솔에 등록됨).
-- 서명 키 `android/app/release.keystore` 는 암호로 잠겨 있고 암호는 저장소 비밀 값 `ANDROID_KEYSTORE_PASSWORD` 에만 있다. 키를 바꾸면 깔린 앱 위에 업데이트가 안 되고 키 해시도 바뀐다.
-- `android/app/google-services.json`(파이어베이스 couple-calendar-d9f2d)은 공개되어도 되는 설정 값이라 저장소에 있다.
-- versionCode = Actions 실행 번호. 받는 주소는 이제 네이티브 앱(아래)이다. 옛 앱 마지막 릴리스는 `android-6`.
+- 배포: `.github/workflows/server.yml` 이 main 에서 테스트 후 `wrangler deploy`(비밀 값 `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`). 기록은 `ci-logs-server` 브랜치의 `deploy.log`(배포 주소 포함).
+- 일꾼 비밀 값(대시보드 → Workers → calendar-api → 설정 → 변수 및 비밀): `KAKAO_CLIENT_SECRET`, `KAKAO_ADMIN_KEY`(계정 삭제 때 카카오 연결 끊기), `FCM_SERVICE_ACCOUNT`, `ANTHROPIC_API_KEY`(공용 AI 키), `SUPABASE_URL`·`SUPABASE_SECRET_KEY`. 옮기기에 쓰던 `MIGRATE_KEY` 와 `/admin/*` 주소는 2026-12-30 에 없앴다. 공개 값은 `wrangler.jsonc` 의 `vars`.
+- 확인: `cd source && npx vitest run server`, `cd source/cloudflare && npx wrangler dev --port 8799`(로컬에서 묶이는지와 요청이 닿는지까지. 로그인한 뒤 화면은 `npm run serve` 로 본다).
 
 ## 비밀 값
 
-카카오 클라이언트 시크릿, 파이어베이스 서비스 계정 JSON, 서명 키 암호는 **저장소·대화·화면 코드에 절대 넣지 않는다.** 사용자가 Apps Script 스크립트 속성이나 GitHub 비밀 값에 직접 넣도록 안내한다.
+카카오 클라이언트 시크릿, 파이어베이스 서비스 계정 JSON, 서명 키 암호는 **저장소·대화·화면 코드에 절대 넣지 않는다.** 사용자가 클라우드플레어 일꾼의 비밀 값이나 GitHub 비밀 값에 직접 넣도록 안내한다.
 
 ## 디자인 규칙
 
@@ -104,18 +86,17 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 ## 참고 문서
 
 - 기능 명세(Claude 문서): https://claude.ai/artifact/Um7A9N7jRH8GTBA79Gdht1
-- 사용자용 배포 순서: `source/README.md`
+- 구성·돌리는 법: `source/README.md`
 
 ## 달력 화면·뒤로 버튼 (2026-12-09, 삼성 캘린더처럼)
 
 - 달력이 화면을 채운다. 위 한 줄: `12월` · 오늘(날짜 숫자 상자) · 카테고리(겹친 층 아이콘) · 검색 · 설정. 달 넘기기는 옆으로 밀기(마우스 있는 컴퓨터에서만 화살표). 그 아래(탭 줄이 있으면 탭 줄 위, 어느 탭에서나) **기념일 띠**(2026-12-13, 시안 A 테두리 띠: 하트·이름·날짜·D-day, 가까운 5개가 4초마다 위로 넘어감, 오늘이 기념일이면 고정, 같은 날 두 생일은 '둘의 생일'). 띠를 누르면 기념일 목록이 먼저 열린다(앱 `ui/AnniversaryBand.kt` → `Screen.Anniversaries`, 웹 `AnniversaryTicker` → `AnniversaryListSheet`).
-- 일정도 할 일도 없는 빈 날을 누르면 바로 그 날짜로 일정 만들기(`/new?date=`), 일정이 있는 날은 고르기·시트 펼치기.
+- 날짜는 처음 누르면 고르기만 하고, 고른 빈 날을 한 번 더 누르면 그 날짜로 일정 만들기(`/new?date=`), 일정이 있는 날이면 시트 펼치기·접기(웹도 앱과 같게, 2026-12-30 점검 U7).
 - 일정 화면 위 `복사` → `/new?copy=id&date=그날`: 내용 그대로 새 id(준비물 체크 풀림), 저장하면 달력의 새 날짜로(`goHome`).
 - 고른 날 일정은 아래 시트(`DaySheet`): 평소엔 날짜·요약 한 줄, 같은 날을 한 번 더 누르거나 위로 끌면 펼쳐지고 달력은 숫자+점으로 줄어든다. `+` 는 시트 오른쪽. 일정 저장·삭제 후 돌아오거나 `/?d=` 로 열면 펼친다.
 - 주 칸 높이에 맞춰 막대 줄 수를 정한다(`ResizeObserver`).
-- 뒤로 버튼: `@capacitor/app`(android-app) + `source/src/lib/backstack.ts`. 열린 시트·확인 창·펼친 목록 → 앞 화면 → 달력 → 두 번 누르면 `minimizeApp`. 시트·창을 새로 만들면 `useBackClose(열림, 닫기)` 를 붙인다. 웹에서는 Esc 로 닫힌다.
-- 느림 대책: 사본이 있으면 서버 `me` 를 기다리지 않고 바로 연다(뒤에서 확인). `backdrop-filter` 는 쓰지 않는다(안드로이드 WebView 에서 무겁다).
-- 앱 안에서는 서비스 워커를 쓰지 않는다(Capacitor 가 화면에 넣는 기능이 빠진다).
+- 뒤로 버튼(웹): `source/src/lib/backstack.ts`. 열린 시트·확인 창·펼친 목록 → 앞 화면 → 달력. 시트·창을 새로 만들면 `useBackClose(열림, 닫기)` 를 붙인다. Esc 로도 닫힌다.
+- 느림 대책: 사본이 있으면 서버 `me` 를 기다리지 않고 바로 연다(뒤에서 확인). `backdrop-filter` 는 쓰지 않는다(폰 브라우저에서 무겁다).
 
 ## 넓은 화면 웹 (2026-12-18)
 
@@ -134,21 +115,20 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - **사진은 서울에서 받는다**(2026-12-26 사용자 "왜 미국으로 가는거야? 한국 서버로 하자." → "다른 무료 한국 서버는 없어?" → 카드에서 'Supabase 서울 (무료)'). `*.workers.dev` 는 한국에서 보내도 미국(LAX)으로 들어가고 유료 요금제로도 보장되지 않는다. 그래서 큰 파일만 Supabase Storage 서울(왕복 약 20ms, 버킷 `calendar-inbox`)에서 먼저 받고 일꾼이 R2 로 옮긴 뒤 비운다. 보관은 지금처럼 R2.
   - 서버 `server/seoul.js`: `POST /photo/seoul?n=`(올리기 주소 여러 개, 파일 id 는 서버가 정함) → 화면이 그 주소로 JPEG 을 `PUT` → `POST /photo/seoul/done { ids }`(답을 먼저 주고 뒤에서 옮김). 옮기기 전에 누가 보면 `withSeoul` 이 그 자리에서 옮겨 보이고, 하루 두 번 cron `sweepSeoul` 이 남은 것을 옮긴다(무료 프로젝트가 1주 안 쓰면 멈추는 것도 이걸로 막는다). 사진인지·9MB 이하인지는 옮길 때 본다.
   - 화면은 고르기 전에 주소를 미리 받아 둔다(`warmUploads`). 규칙은 웹 `src/lib/tickets.ts`, 앱 `domain/Tickets.kt`(테스트 둘 다). 비밀 값이 없거나, 프로젝트가 멈췄거나, 한도(파일 하나 50MB, 저장 1GB, 내보내기 월 5GB)를 넘으면 저절로 `POST /photo` 로 올린다.
-  - 일꾼 비밀 값 `SUPABASE_URL`(대시보드 주소창 주소도 됨)·`SUPABASE_SECRET_KEY`. 맞게 넣었는지는 `https://calendar-api.yehwan-hwang.workers.dev/photo/seoul` 을 열면 보인다. 빨라지는 것은 올릴 때뿐이고 상대가 처음 볼 때는 그대로다. PDF·동영상은 아직 예전 길. 확인: `SEOUL=1 node tools/flow-upload.mjs dist 사진…`(가짜 Supabase `server/fake-supabase.js`).
-- 서버(예전 길, 옛 앱이 쓴다): `uploadPhoto`(base64 두 벌 → 파일 id `{f, t}`) → `saveDiary`. `photos`(id 최대 12개, 일기에 붙은 사진만)로 base64 를 받아 Cache Storage `couple-photos-v1` 에 넣어 둔다. 지우거나 뺀 사진은 드라이브 휴지통으로.
-- 드라이브 접근은 `gas-entry.js` 의 `drivePhotos`(Drive REST v3 + `ScriptApp.getOAuthToken()`, 권한 `drive.file`). 폴더 id 는 스크립트 속성 `PHOTO_FOLDER`(setup 이 만든다). 테스트는 `server/test/fake-gas.js` 의 `fakeDrive`, dev-server 는 메모리.
+  - 일꾼 비밀 값 `SUPABASE_URL`(대시보드 주소창 주소도 됨)·`SUPABASE_SECRET_KEY`. 맞게 넣었는지는 `https://calendar-api.yehwan-hwang.workers.dev/photo/seoul` 을 열면 보인다. PDF·동영상은 아직 예전 길. 확인: `SEOUL=1 node tools/flow-upload.mjs dist 사진…`(가짜 Supabase `server/fake-supabase.js`).
+- 받기(2026-12-30): 새 화면은 `GET /photo/{id}`(`Authorization: Bearer 토큰`, 살아 있는 곳에 붙은 사진만)로 JPEG 을 그대로 받는다. 웹은 Cache Storage `couple-photos-v1`, 앱은 파일로 두고, 로그아웃하면 지운다. 예전 길 `photos`(base64)와 `uploadPhoto` 는 깔려 있는 옛 앱 때문에 서버에 남겨 둔다.
 - 원드라이브는 개인 계정 앱 등록이 막혀(Azure 계정 필요) 쓰지 않기로 했다.
 
 ## 네이티브 앱 (native-app/, 2026-12-11~, PR 6)
 
 - Kotlin + Jetpack Compose 로 새로 만든 앱. 디자인은 '흑백 에디토리얼'(시안 https://claude.ai/artifact/U5szZfeTEnb5ef5mctgBxc). 서버·데이터는 그대로 쓴다.
-- 패키지 `com.vizney.calendar`·서명 키가 기존 앱과 같아 깔린 앱 위에 업데이트된다. 카카오 키 해시도 같다.
+- 패키지 `com.vizney.calendar`, 서명 키 `native-app/release.keystore`. 키를 바꾸면 깔린 앱 위에 업데이트가 안 되고 카카오 키 해시(`rIn/o2okwoRaDHpGhPbmfICYT98=`, 카카오 콘솔에 등록됨)와 초대 링크의 지문도 바뀐다. `app/google-services.json`(파이어베이스 couple-calendar-d9f2d)은 공개되어도 되는 설정 값이다.
 - `.github/workflows/native-app.yml`: `native-app/**` 가 바뀌면 어느 브랜치든 단위 테스트 → APK·AAB → `native-N` 에 `calendar-native.apk`/`.aab`. main 빌드는 정식 릴리스(Latest, 제목 '캘린더 앱 N')로 `calendar.apk` 도 붙여, 웹의 '앱 받기'·옛 앱의 '새 버전 받기'(`releases/latest/download/calendar.apk`)가 이 앱을 받는다(2026-12-18 전까지는 Latest 가 옛 '부부 캘린더' android-6 이었다). 다른 브랜치는 prerelease '캘린더 앱 미리 보기 N'. 빌드 기록은 `ci-logs-native` 브랜치.
 - 이 작업 환경에서는 안드로이드 SDK 를 받을 수 없어(dl.google.com 막힘) 빌드는 CI 로만 확인한다.
 - 공휴일·음력 자료: `cd source && node ../native-app/tools/gen-data.mjs`.
 - 달력: 아래 하루 일정은 접힌 한 줄 시트. 날짜는 처음 누르면 고르기만(시트가 펼쳐져 있고 빈 날이면 시트를 접음), 고른 빈 날을 다시 누르면 일정 만들기, 고른 일정 있는 날을 다시 누르면 시트 펼치기·접기. 위로 끌어도 펼친다. 공휴일 이름은 흔히 쓰는 이름(크리스마스·신정·삼일절)으로 `gen-data.mjs` 에서 바꾼다. 일정은 옅은 카테고리색 바탕 막대. 일정 복사는 달력에서 여러 날 골라 한 번에.
 - 할 일(앱): 카테고리로 보이지 않는다(일정 만들기·설정·카테고리 보기에서 숨김). 날짜 시트를 펼쳐 '할 일 추가'로만 넣는다. 각자 자기 목록(그 날 `createdBy` 가 나인 할 일 일정)에 넣고 체크·지운다(왼쪽으로 밀기). 기본은 내 것만 보이고, 카테고리 보기 시트의 '상대 할 일도 보기'를 켜면 상대 것도 읽기 전용으로 보인다. 이 설정은 서버를 안 바꾸려고 `prefs.hidden` 에 `~partner-todos` 문자열로 둔다. 완료한 할 일은 아래로. 할 일 카테고리가 없으면 앱이 숨은 카테고리를 만든다. '할 일 추가' 칸에서 키보드 완료를 누르면 넣고 칸을 비운 채 키보드를 그대로 둬 다음 할 일을 연달아 쓴다(빈 칸에서 완료 = 키보드 닫기). 그러려면 `LazyColumn` 의 그 칸에 고정 키(`todo-add`)가 있어야 한다(키가 없으면 할 일이 늘 때 칸이 새로 만들어져 키보드가 닫힌다).
-- 프로필 사진: 고르면 자르기 화면(`ui/AvatarCropper.kt`, 검은 바탕·동그라미, 끌어 옮기기·두 손가락 확대 최대 6배·두 번 누르면 처음대로)에서 영역을 정한다. 계산은 `domain/AvatarCrop.kt`(단위 테스트 `AvatarCropTest`). 고른 정사각형을 640px·200px 로 `uploadPhoto` 로 올린 `{f, t}` 를 서버 `saveAvatar` 로 members 에 `avatar` 로 붙인다(바꾸거나 빼면 옛 파일은 휴지통). `photos` 는 일기·일정 대화·프로필에 붙은 사진만 꺼내 준다. 웹은 아직 이름 첫 글자만.
+- 프로필 사진: 고르면 자르기 화면(`ui/AvatarCropper.kt`, 검은 바탕·동그라미, 끌어 옮기기·두 손가락 확대 최대 6배·두 번 누르면 처음대로)에서 영역을 정한다. 계산은 `domain/AvatarCrop.kt`(단위 테스트 `AvatarCropTest`). 고른 정사각형을 640px·200px 로 `uploadPhoto` 로 올린 `{f, t}` 를 서버 `saveAvatar` 로 members 에 `avatar` 로 붙인다(바꾸거나 빼면 옛 파일은 휴지통). `photos` 는 일기·일정 대화·프로필에 붙은 사진만 꺼내 준다. 웹은 설정에서 이름을 누르면 바꾼다(`ProfileSheet.tsx`, 가운데를 정사각형으로).
 
 ## 앱 안에서 업데이트 (2026-12-26)
 
@@ -166,6 +146,22 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 코드 `widget/`: `WidgetData.kt`(그릴 것, 테스트 `WidgetDataTest`), `Widgets.kt`(RemoteViews), `WidgetReceivers.kt`(놓기·30분마다·체크·달 넘기기·자정). 폰의 사본(`Repo.data`)이 바뀌면 바로 다시 그린다. 앱이 꺼져 있을 때 상대가 바꾼 일정은 30분에 한 번 받아 온다(안드로이드가 정한 가장 짧은 간격. 앱이 꺼져 있으면 FCM 알림은 폰이 직접 띄워 우리 코드가 돌지 않는다).
 - 위젯은 홈 화면 앱이 그린다: 앱 글꼴(Pretendard)은 쓸 수 없어 폰 글꼴이고, 쓸 수 있는 View 가 정해져 있으며(`View`·`Space` 안 됨), 너비 비율을 코드로 못 바꿔 막대는 날 수마다 레이아웃이 하나씩(`widget_bar_1`~`7`)이다. 색은 `values`·`values-night` 의 `widget_*`(Theme.kt 와 같은 값, 바꿀 때 같이).
 - 확인: 안드로이드 SDK 없이도 이 환경에서 위젯을 실제로 그려 볼 수 있다. Maven Central 의 `org.robolectric:android-all`(컴파일·리소스 연결은 12.1, 그리기는 `-instrumented` 14·11)과 우분투 `aapt2` + Robolectric 네이티브 그래픽. 틀은 프로젝트 파일 `widget/render/`.
+
+## 겹쳐 고치기 · 인터넷 끊김 · 반복 · 미리 알림 · 장소 (2026-12-30 전체 점검)
+
+- 계기: 2026-12-30 사용자 "버그는 없는지, 사용성이 떨어지는 부분은 없는지, 더 좋은 개선점은 없는지 전체 점검해줘" → 45가지(B1~B16·U1~U11·I1~I18, 문서 https://claude.ai/artifact/Tuzh3enUzn3qF4C24nSWep) → "전부 수정해줘".
+- **겹쳐 고치기**: `saveEvent({ event, base })`·`saveMemo({ memo, base })` 의 `base` = 고치기 시작한 때의 모습. 서버(`src/lib/eventMerge.ts`)가 내가 바꾼 칸만 바꾸고 상대가 그사이 고친 것은 살린다. 체크리스트는 줄마다 합친다. `base: null` = 새로 만들기, `base` 가 있는데 그사이 지워졌으면 `event_gone`, 보내지 않는 옛 앱은 예전처럼 통째로 덮는다. 편집 화면은 연 때의 모습을 `base` 로 보낸다(지금 사본을 보내면 상대가 넣은 것이 지워진다). 일정에 칸을 새로 만들면 `couple.js` 의 `NEW_FIELDS` 에 넣어, 그 칸을 모르는 옛 앱이 저장해도 지워지지 않게 한다.
+- **보낼 것 줄 세우기**: 저장은 바로 화면에 반영하고 기기에 적어 둔 줄(웹 `src/lib/outbox.ts`, 앱 `domain/Outbox.kt`, 같은 규칙·테스트 둘 다)에서 차례로 보낸다. 끊기면 버리지 않고 연결되면 이어서 보내고, 창·앱을 닫아도 남는다. 아직 못 보낸 줄은 서버에서 받은 것이 덮지 않는다. 다시 보내도 같은 결과여야 하므로 새 저장 함수도 id 를 화면에서 정해 보낸다. 못 보낸 것이 있을 때 로그아웃하면 묻는다.
+- **반복**: `repeatEvery`(2 = 격주), `repeatUntil`(끝나는 날), `skipDates`(뺀 날). 반복 일정을 지우거나 고칠 때 '이 날만 / 이후 모두 / 전체'를 고른다. '이 날만 고치기'는 그날을 떼어 따로 된 일정으로 만들고 원래 일정에서 그날을 뺀다. 규칙 웹 `src/lib/repeatEdit.ts`, 앱 `domain/RepeatEdit.kt`.
+- **미리 알림** `remind`(분, 없으면 null): 시각이 있으면 시작 n분 전(시작할 때·10분·30분·1시간·하루 전), 하루 종일이면 오전 9시 기준(당일·하루 전). 기본은 없음. 알림은 **서버가** 커플 저장소의 알람(`env.alarm`, `planReminds`·`fireReminds`)으로 보낸다. 직접 켠 것이라 '알림 받을 범위'를 보지 않는다. 받는 사람은 카테고리 주인(함께면 둘 다). 규칙 `src/lib/remind.ts`, 앱 `domain/Remind.kt`.
+- **장소** `place`: 편집 화면 한 줄, 일정 방 칩을 누르면 지도(링크면 그 링크, 앱은 폰의 지도 앱 → 없으면 네이버 지도 웹). 검색과 AI 도 읽는다. 캡처→일정이 장소를 채운다.
+- **캡처에서 여러 일정**: 찾은 일정이 여럿이면 골라서 한 번에 넣는다.
+- **쓰던 글 지키기(앱)**: 화면 상태는 `rememberSaveable`, 값이 객체면 `ui/Keep.kt` 의 `jsonSaver`. `Screen` 은 모두 `@Serializable` 이고 보던 화면은 `Nav.save()/restore()` 로 돌아온다. 새 `Screen` 도 `@Serializable` 로. 쓰는 화면에는 `LeaveGuard(dirty, 물음)` 를 두고, 나가는 길은 모두 `Nav.leave { }` 로 지난다. 웹은 `useBackClose` 의 확인.
+- **오늘**: 날짜 셈은 폰·브라우저의 시간대를 따른다(`Dates.zone`, 웹 `lib/dates.ts`). 앱은 `Nav.today`, 웹은 `useToday()` 를 쓴다(자정이 지나면 스스로 바뀐다). `LocalDate.now()` 를 화면에서 바로 부르지 않는다. 서버 cron·알림 시각은 한국 시간.
+- **웹 할 일도 내 것만**: 앱과 같게 내 할 일만 보이고 센다. 상대 것은 '상대 할 일도 보기'를 켰을 때 읽기 전용.
+- 웹에도 들어간 것: 쉬는 날 찾기(`FreeTimeView`), 기념일 제안(`AnniversaryView`), 여러 날 복사(`CopySheet`), 프로필 사진(`ProfileSheet`). 검색은 메모·일기·장소까지. 설정 '내 데이터 내려받기'(`exportData`, 웹 `lib/backup.ts`).
+- 서버가 매일 새벽 3시에 치우는 것(`tidy`): 180일 지난 알림 기록, AI 캐시, 올린 지 7일 지나도 어디에도 안 붙은 사진. 로그인은 1년이고 쓰는 동안 저절로 늘어난다. 일정 방 물음을 도울지 가리는 가벼운 판단만 `AI_MODEL_SMALL`(Haiku), 나머지는 `AI_MODEL`(Opus 5.6, 30일 데이터 보관 조건).
+- **R8(앱)**: 릴리스는 안 쓰는 라이브러리 코드를 뺀다. 우리 코드·카카오 SDK 는 그대로 두고 이름도 바꾸지 않는다(`app/proguard-rules.pro`). 리플렉션으로 읽는 라이브러리를 새로 넣으면 여기에 keep 규칙을 더한다.
 
 ## 플레이 스토어 (2026-12-12~, 내부 테스트 트랙)
 
@@ -222,7 +218,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 ## 일정 대화에 사진 (2026-12-13)
 
 - 용도: 일정 준비물 캡처를 대화에 올려 두고 챙기기. 대화 입력줄 왼쪽 `+` → 사진 → 고르면(한 번에 10장까지) 바로 올려 사진 말 하나로 보낸다(글은 따로). 말풍선에는 작은 것(`t`)을 보이고, 누르면 검은 바탕 크게 보기.
-- 서버 `addComment({ id, eventId, body, photos })`: `photos` = `uploadPhoto` 로 먼저 올린 `{f, t, w, h}`(최대 10), 사진만 있으면 `body` 는 빈 글(알림·기록은 '사진 2장'). 말·일정을 지우면 사진 파일도 지운다. 옛 Apps Script(`core.js`)에는 넣지 않았다.
+- 서버 `addComment({ id, eventId, body, photos })`: `photos` = `uploadPhoto` 로 먼저 올린 `{f, t, w, h}`(최대 10), 사진만 있으면 `body` 는 빈 글(알림·기록은 '사진 2장'). 말·일정을 지우면 사진 파일도 지운다. 
 - 크기: 보통 사진은 일기와 같이 2560·1080px, 세로로 긴 캡처(긴 변이 짧은 변의 2배 넘게)는 글씨가 읽히게 짧은 변 1440px·긴 변 6144px(작은 것 720·2400px). 웹 `src/lib/photos.ts` 의 `chatScales`, 앱 `domain/PhotoSize.kt`(같은 값, 테스트 둘 다).
 - 앱: 올리기는 `data/ChatUploads.kt`(화면을 나가도 계속, 올리는 동안 흐린 말풍선 '올리는 중 1/3'). 크게 보기 `ui/PhotoViewer.kt` 는 일기와 같이 쓰고, 두 손가락 확대·두 번 눌러 확대(긴 캡처는 너비에 맞춰 위쪽부터)·확대 중 끌어 옮기기. 사진을 길게 누르면 반응·지우기.
 - 웹: `EventRoom.tsx`(숨은 파일 입력), 크게 보기는 `DiaryView.tsx` 의 `Viewer`(긴 캡처는 너비에 맞춰 위아래로 넘김), 사진을 길게 누르거나 오른쪽 클릭하면 반응·지우기.
@@ -328,4 +324,4 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 ## 타임트리 가져오기 없앰 (2026-12-17)
 
 - 사용자 요청('타임트리에서 가져오기 설정은 이제 없애줘'): 옮기기가 끝나 웹 설정의 '타임트리에서 가져오기'(.ics·.json 고르기)를 없앴다. 화면 쪽 `src/lib/timetree.ts`·`ics.ts`·`tools/timetree-export.js`, 화면 저장소의 `importBundle` 도 지웠다. 앱에는 원래 없었다.
-- 서버 `importBundle`(couple.js·core.js)과 그 테스트는 남겨 두었다(이미 가져온 일정의 `sourceUid`·대화 `authorName` 은 그대로). 다시 필요하면 git 기록(PR 15·16·25)에서 되살린다.
+- 서버 `importBundle`(couple.js)과 그 테스트는 남겨 두었다(이미 가져온 일정의 `sourceUid`·대화 `authorName` 은 그대로). 다시 필요하면 git 기록(PR 15·16·25)에서 되살린다.
