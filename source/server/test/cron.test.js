@@ -13,11 +13,4 @@ describe('cron', () => {
     expect(configured.length).toBeGreaterThan(0);
     expect([...handled].sort()).toEqual([...configured].sort());
   });
-
-  it('쉬는 날 제안은 목요일 20시(한국)다. 클라우드플레어 요일은 1=일 … 7=토', () => {
-    const line = worker.split('\n').find((l) => l.includes("'weeklyDateSuggest'"));
-    const [, hour, , , day] = line.match(/'([^']+)':/)[1].split(' ');
-    expect(['일', '월', '화', '수', '목', '금', '토'][Number(day) - 1]).toBe('목');
-    expect(Number(hour) + 9).toBe(20);
-  });
 });

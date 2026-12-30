@@ -14,12 +14,10 @@ import {
   effectivePatterns,
   plainProfile,
   cleanProfile,
-  profileIdea,
   profilePrompt,
   holidaysBetween,
   isOffDay,
   plainAnswer,
-  weeklyNudge,
   withMarks,
 } from '../freetime.js';
 
@@ -186,10 +184,6 @@ describe('쉬는 날 계산', () => {
       { what: '등산', count: 3, last: '2026-12-07', where: '도봉산역' },
       { what: '달리기', count: 2, last: '2026-11-10', where: null },
     ]);
-    expect(profileIdea(prof)).toBe('도봉산역 등산');
-    expect(profileIdea({ ideas: ['설악산 단풍 코스', '한강 야간 러닝'] }, 1)).toBe('한강 야간 러닝');
-    expect(profileIdea({ likes: [] })).toBeNull();
-
     const req = profilePrompt({ events: evs, categories: cats, today: '2026-12-12', names: { a: '예빵', b: '지수' } });
     const text = req.content[0].text;
     expect(text).toContain('2026-12-07 월 종일 [함께] 도봉산 등산 @도봉산역');
@@ -205,20 +199,6 @@ describe('쉬는 날 계산', () => {
       summary: '둘 다 월요일에 쉬어요',
       source: 'ai',
     });
-  });
-
-  it('주간 알림 문구: 다음 주 월~일만, 이미 함께 잡은 날 빼기', () => {
-    const r = commonOffDays({ a: MON, b: MON }, '2026-12-10', '2026-12-31', { events: [], categories: cats });
-    // 12/10(목) 기준 다음 주 = 12/14~20
-    expect(weeklyNudge(r, '2026-12-10')).toEqual({
-      title: '다음 주 둘 다 쉬는 날',
-      body: '12/14(월)에 둘 다 쉬어요. 함께 할 계획 세워 볼까요?',
-      date: '2026-12-14',
-      url: '/free?d=2026-12-14',
-    });
-    expect(weeklyNudge(r, '2026-12-10', '도봉산 등산').body).toBe('12/14(월)에 둘 다 쉬어요. 도봉산 등산 어때요?');
-    const none = commonOffDays({ a: MON, b: { ...MON, weekdays: [2] } }, '2026-12-10', '2026-12-31', { events: [], categories: cats });
-    expect(weeklyNudge(none, '2026-12-10')).toBeNull();
   });
 
   it('질문 범위·AI 답 검사', () => {
@@ -323,13 +303,13 @@ describe('둘의 쉬는 날 서버 함수', () => {
 
     // 한 사람만 동의: 아직 AI 로 프로필을 만들지 않는다
     await s.call('setAiConsent', a, { on: true });
-    const app = s.coupleApp((await s.call('me', a)).data.couple.id);
-    expect(await app.internal.weeklyDateSuggest()).toEqual({ sent: 2 });
+    s.tick(8 * 86400000);
+    await s.call('freeDays', a, { from: '2026-12-20', to: '2026-12-31' });
     expect(calls).toHaveLength(0);
-    // 둘 다 동의: 다음 주 알림 때 AI 프로필, 알림에 둘에게 맞춘 제안
+    // 둘 다 동의: 7일이 지나 화면을 다시 열면 AI 프로필
     await s.call('setAiConsent', b, { on: true });
-    s.tick(7 * 86400000);
-    expect(await app.internal.weeklyDateSuggest()).toEqual({ sent: 2 });
+    s.tick(8 * 86400000);
+    await s.call('freeDays', a, { from: '2026-12-20', to: '2026-12-31' });
     expect(calls).toHaveLength(1);
     expect(calls[0].messages[0].content[0].text).toContain('[함께] 북한산 등산');
     const r2 = (await s.call('freeDays', b, { from: '2026-12-20', to: '2026-12-31' })).data;
@@ -374,17 +354,6 @@ describe('둘의 쉬는 날 서버 함수', () => {
     expect(text).toContain('질문: 이번 달 데이트 언제 할까?');
     expect(text).toContain('둘이 해 온 것: (모름)');
     expect(seen[0].system).toContain('쇼핑·카페 같은 흔한 제안이나 선물 제안은 하지 마');
-  });
-
-  it('주간 알림: 다음 주 둘 다 쉬는 날이 있으면 두 사람에게, 같은 주는 한 번만, 끈 사람은 빼기', async () => {
-    const s = setup();
-    const { a, b, coupleId } = await couple(s);
-    const app = s.coupleApp(coupleId);
-    expect(await app.internal.weeklyDateSuggest()).toEqual({ sent: 0 }); // 패턴 없음
-    await s.call('setOffPattern', a, { pattern: { weekdays: [1] } });
-    await s.call('setOffPattern', b, { pattern: { weekdays: [1] }, weekly: false });
-    expect(await app.internal.weeklyDateSuggest()).toEqual({ sent: 1 });
-    expect(await app.internal.weeklyDateSuggest()).toEqual({ sent: 0 });
   });
 });
 

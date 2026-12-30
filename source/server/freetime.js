@@ -410,7 +410,7 @@ export function plainProfile(events, categories, today) {
 }
 
 /** 프로필을 만들 AI 요청: 지난 6개월 일정(날짜·요일·시각·누구·제목·장소만, 메모 본문은 보내지 않음) */
-export function profilePrompt({ events, categories, today, names, upcoming = [] }) {
+export function profilePrompt({ events, categories, today, names }) {
   const items = activityItems(events, categories, addDays(today, -183), today);
   const offWork = dayIndex(events, categories, addDays(today, -112), today);
   const who = (o) => (o === 'both' ? '함께' : names[o]);
@@ -436,7 +436,6 @@ export function profilePrompt({ events, categories, today, names, upcoming = [] 
         text: [
           `오늘: ${today} (${WEEKDAYS[weekday(today)]})`,
           `두 사람: a=${names.a}, b=${names.b}`,
-          upcoming.length ? `다가오는 둘 다 쉬는 날: ${upcoming.join(', ')}` : '',
           '',
           '쉼/일함 표시 일정(지난 16주):',
           ...(marks.length ? marks.slice(-200) : ['(없음)']),
@@ -507,14 +506,6 @@ export function cleanProfile(raw) {
   };
 }
 
-/** 프로필로 만든 제안 한 마디(알림용) */
-export function profileIdea(profile, n = 0) {
-  if (profile?.ideas?.length) return profile.ideas[n % profile.ideas.length];
-  const top = profile?.likes?.[0];
-  if (!top) return null;
-  return top.where ? `${top.where} ${top.what}` : `요즘 자주 한 ${top.what}`;
-}
-
 /**
  * 지난 일정에서 고정 휴무 요일을 알아챈다(패턴을 아직 안 정한 사람에게 "월요일마다 쉬시나 봐요" 묻기용).
  * today 기준 지난 weeks 주 동안 '휴무·연차…' 일정이 같은 요일에 3번 이상, 그리고 그 기간 주의 절반 이상이면 그 요일.
@@ -542,24 +533,6 @@ export function guessWeekdays(events, categories, who, today, weeks = 12) {
 }
 
 const fmt = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}(${WEEKDAYS[weekday(d)]})`;
-
-/** 다음 주(월~일) 둘 다 쉬는 날 알림 문구. 보낼 게 없으면 null. today 는 KST 날짜. */
-export function weeklyNudge(result, today, idea = null) {
-  const wd = weekday(today);
-  const nextMon = addDays(today, ((8 - wd) % 7) || 7);
-  const nextSun = addDays(nextMon, 6);
-  const days = result.days.filter((x) => x.date >= nextMon && x.date <= nextSun && x.free !== 'planned');
-  if (!days.length) return null;
-  const list = days.map((x) => fmt(x.date)).join(', ');
-  return {
-    title: '다음 주 둘 다 쉬는 날',
-    body: idea
-      ? `${list}${days.length === 1 ? '에' : ''} 둘 다 쉬어요. ${idea} 어때요?`
-      : days.length === 1 ? `${list}에 둘 다 쉬어요. 함께 할 계획 세워 볼까요?` : `${list} 둘 다 쉬어요. 어디 갈지 정해 볼까요?`,
-    date: days[0].date,
-    url: `/free?d=${days[0].date}`,
-  };
-}
 
 /** AI 없이 하는 답(키가 없거나 한도를 넘었을 때). */
 export function plainAnswer(result, names = { a: '나', b: '상대방' }) {
