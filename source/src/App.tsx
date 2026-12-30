@@ -11,11 +11,12 @@ import { InviteView } from './components/InviteView';
 import { SettingsView } from './components/SettingsView';
 import { JoinView, LoginView } from './components/AuthViews';
 import { Avatar, Icon, TabIcon, type IconName } from './components/ui';
-import { parts, todayKST } from './lib/dates';
-import { enablePush, registerServiceWorker } from './lib/push';
+import { parts, todayLocal } from './lib/dates';
+import { enablePush, pushState, registerServiceWorker } from './lib/push';
 import { APK_URL, isNativeApp, minimizeApp, needsAppUpdate, onBackButton, onNotificationTap } from './lib/native';
 import { closeTop, useBackClose } from './lib/backstack';
 import { isDemo } from './lib/config';
+import { useToday } from './lib/useToday';
 import { useWide } from './lib/wide';
 import { BRAND_NAME } from './lib/brand';
 import { isAndroid, leaveInApp, openWays, stayInApp, waysOut } from './lib/device';
@@ -67,10 +68,19 @@ function Shell() {
   })()));
   const route = useRoute();
   const [cursor, setCursor] = useState<CalCursor>(() => {
-    const t = todayKST();
+    const t = todayLocal();
     const p = parts(t);
     return { y: p.y, m: p.m, selected: t };
   });
+
+  // 자정이 지나면 달력도 새 오늘로(다른 날을 보고 있으면 그대로)
+  const today = useToday();
+  const lastToday = useRef(today);
+  useEffect(() => {
+    const was = lastToday.current;
+    lastToday.current = today;
+    if (was !== today) setCursor((c) => (c.selected === was ? { ...c, ...{ y: parts(today).y, m: parts(today).m }, selected: today } : c));
+  }, [today]);
 
   useEffect(() => {
     void registerServiceWorker();
@@ -107,7 +117,7 @@ function Shell() {
   useEffect(() => {
     if (!signedIn || !needsAppUpdate()) return;
     const key = 'app-update-asked';
-    const today = todayKST();
+    const today = todayLocal();
     try {
       if (localStorage.getItem(key) === today) return;
       localStorage.setItem(key, today);
@@ -126,7 +136,8 @@ function Shell() {
   const { repo } = useStore();
   const ready = phase !== 'loading' && phase !== 'signed-out' && phase !== 'joining';
   useEffect(() => {
-    if (ready && isNativeApp()) void enablePush(repo).catch(() => undefined);
+    // 웹: 전에 허용한 브라우저면 다시 로그인했을 때 알림 주소를 새로 넣는다(로그아웃할 때 끊었다)
+    if (ready && (isNativeApp() || pushState() === 'on')) void enablePush(repo).catch(() => undefined);
   }, [ready, repo]);
 
   const wide = useWide();
@@ -145,13 +156,18 @@ function Shell() {
         <div className="dialog-backdrop" onClick={() => ask.resolve(false)}>
           <div className="dialog" role="alertdialog" aria-modal="true" aria-label={ask.message} onClick={(e) => e.stopPropagation()}>
             <p>{ask.message}</p>
-            <div className="dialog-actions">
+            <div className={`dialog-actions ${ask.choices ? 'stack' : ''}`}>
+              {ask.choices?.map((c, i) => (
+                <button key={c.id} type="button" className={c.danger ? 'destructive' : ''} autoFocus={i === 0} onClick={() => ask.resolve(c.id)}>
+                  {c.label}
+                </button>
+              ))}
               <button type="button" onClick={() => ask.resolve(false)}>
                 취소
               </button>
-              <button type="button" className={ask.danger ? 'destructive' : 'strong'} autoFocus onClick={() => ask.resolve(true)}>
+              {!ask.choices && <button type="button" className={ask.danger ? 'destructive' : 'strong'} autoFocus onClick={() => ask.resolve(true)}>
                 {ask.ok}
-              </button>
+              </button>}
             </div>
           </div>
         </div>

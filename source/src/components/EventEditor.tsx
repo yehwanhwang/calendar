@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { back, goHome, returnToCalendar, useStore } from '../store';
+import { back, dropGuard, goHome, returnToCalendar, useLeaveGuard, useStore } from '../store';
 import type { CalEvent, Category, ChecklistItem, Repeat } from '../lib/types';
 import { REPEAT_LABEL, isEventCat } from '../lib/types';
-import { WEEKDAYS, addDays, diffDays, formatDay, newId, nowTimeKST, pad, todayKST, weekday } from '../lib/dates';
+import { WEEKDAYS, addDays, diffDays, formatDay, newId, nowTimeLocal, pad, todayLocal, weekday } from '../lib/dates';
 import { lunarToSolar, solarToLunar, withLunar } from '../lib/lunar';
 import { Dot, Icon, Switch, openPicker } from './ui';
 import { useBackClose } from '../lib/backstack';
 import { CaptureSheet } from './CaptureSheet';
+import { useRemoveEvent } from './useRemoveEvent';
+import { REMIND_ALL_DAY, REMIND_TIMED, fitRemind, remindLabel } from '../lib/remind';
+import { detach } from '../lib/repeatEdit';
+import { withoutDate } from '../lib/recurrence';
 import type { EventDraft } from '../lib/ai';
 import { applyHeart, isHearted } from '../lib/anniversary';
 
@@ -38,7 +42,7 @@ function plusHour(t: string): string {
 }
 
 function blankEvent(date: string, title: string, memo: string, categoryId: string | null): CalEvent {
-  const start = date === todayKST() ? `${pad(Math.min(22, Number(nowTimeKST().slice(0, 2)) + 1))}:00` : '10:00';
+  const start = date === todayLocal() ? `${pad(Math.min(22, Number(nowTimeLocal().slice(0, 2)) + 1))}:00` : '10:00';
   const now = new Date().toISOString();
   return {
     id: newId(),
@@ -85,18 +89,25 @@ function copyEvent(src: CalEvent, date: string): CalEvent {
   });
 }
 
+const REPEAT_PICKS: Array<[string, string]> = (Object.keys(REPEAT_LABEL) as Repeat[]).flatMap((r) => (r === 'weekly' ? [[r, REPEAT_LABEL[r]], ['biweekly', '격주']] : [[r, REPEAT_LABEL[r]]]) as Array<[string, string]>);
+
 export function EventEditor({ id, query }: { id?: string; query: URLSearchParams }) {
-  const { events, saveEvent, deleteEvent, showToast, confirm, catOf, defaultCategoryId, categories } = useStore();
-  const existing = id ? events.find((e) => e.id === id) : undefined;
-  const isNew = !existing;
+  const { events, saveEvent, deleteEvent, showToast, confirm, catOf, defaultCategoryId, categories, canWriteTodo, user } = useStore();
+  const removeEvent = useRemoveEvent();
+  // 고치기 시작한 때의 모습. 저장할 때 같이 보내 그사이 상대가 바꾼 칸을 살린다
+  const [base] = useState<CalEvent | undefined>(() => (id ? events.find((e) => e.id === id) : undefined));
+  const existing = base && (events.find((e) => e.id === base.id) ?? base);
+  const isNew = !base;
+  // 반복 일정에서 '이 날만 고치기'로 들어왔으면 그날(저장하면 따로 된 일정이 된다)
+  const oneDay = base && base.repeat !== 'none' ? query.get('one') : null;
   const copyId = isNew ? query.get('copy') : null;
   const [copied] = useState(() => (copyId ? events.find((e) => e.id === copyId) : undefined));
   const [draft, setDraft] = useState<CalEvent>(() => {
-    if (existing) return existing;
+    if (base) return oneDay ? detach(base, oneDay) : base;
     if (copied) return copyEvent(copied, query.get('date') ?? copied.startDate);
     const wanted = query.get('cat');
     const cat = wanted && categories.some((c) => c.id === wanted) ? wanted : defaultCategoryId();
-    return blankEvent(query.get('date') ?? todayKST(), query.get('title') ?? '', query.get('memo') ?? '', cat);
+    return blankEvent(query.get('date') ?? todayLocal(), query.get('title') ?? '', query.get('memo') ?? '', cat);
   });
   const [lastTimes, setLastTimes] = useState({ start: draft.startTime ?? '10:00', end: draft.endTime ?? '11:00' });
   const [busy, setBusy] = useState(false);
@@ -119,11 +130,25 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
         endTime: d.startTime ? d.endTime ?? plusHour(d.startTime) : null,
         categoryId: d.categoryId && categories.some((c) => c.id === d.categoryId) ? d.categoryId : old.categoryId,
         memo: d.memo,
+        place: d.location,
         checklist: d.checklist.map((text) => ({ id: newId(), text, done: false, doneBy: null })),
       }),
     );
     if (d.startTime) setLastTimes({ start: d.startTime, end: d.endTime ?? plusHour(d.startTime) });
     setAiNote(note ? `자동으로 채웠어요. ${note}` : '자동으로 채웠어요. 확인하고 저장해 주세요.');
+  };
+  /** 자동 입력에서 여러 개를 골랐을 때: 확인 화면 없이 한꺼번에 넣고 첫 날짜로 돌아간다 */
+  const addAll = async (list: EventDraft[]) => {
+    for (const d of list) {
+      const e = blankEvent(d.startDate, d.title, d.memo, d.categoryId && categories.some((c) => c.id === d.categoryId) ? d.categoryId : draft.categoryId);
+      await saveEvent(
+        { ...e, endDate: d.endDate, startTime: d.startTime, endTime: d.startTime ? (d.endTime ?? plusHour(d.startTime)) : null, place: d.location, checklist: d.checklist.map((text) => ({ id: newId(), text, done: false, doneBy: null })) },
+        true,
+      );
+    }
+    dropGuard();
+    showToast(`일정 ${list.length}개를 넣었어요.`);
+    finishNew([...list].sort((a, b) => (a.startDate < b.startDate ? -1 : 1))[0].startDate);
   };
   const memoRef = useAutoGrow(draft.memo);
   // 고른 카테고리가 옆으로 가려져 있으면 보이게 밀어 둔다
@@ -190,10 +215,15 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
   };
 
   const allDay = !draft.startTime;
+  const remindChoices = (() => {
+    const list = allDay ? REMIND_ALL_DAY : REMIND_TIMED;
+    // 말로 넣은 '2시간 전'처럼 목록에 없는 값도 보이게
+    return draft.remind != null && !list.some(([v]) => v === draft.remind) ? [...list, [draft.remind, remindLabel(draft)] as [number, string]] : list;
+  })();
   const setAllDay = (v: boolean) => {
     if (v) {
       setLastTimes({ start: draft.startTime ?? lastTimes.start, end: draft.endTime ?? lastTimes.end });
-      set({ startTime: null, endTime: null });
+      set({ startTime: null, endTime: null, remind: fitRemind(draft.remind, true) });
     } else {
       set({ startTime: lastTimes.start, endTime: lastTimes.end });
     }
@@ -213,6 +243,13 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
     const end = draft.endDate === draft.startDate ? fromMin(Math.min(23 * 60 + 59, toMin(v) + len)) : draft.endTime;
     set({ startTime: v, endTime: end });
   };
+
+  /** 격주는 '매주'에 2주마다를 더한 것이라 고르는 값만 따로 둔다 */
+  const pickRepeat = (v: string) => {
+    setRepeat(v === 'biweekly' ? 'weekly' : (v as Repeat));
+    set({ repeatEvery: v === 'biweekly' ? 2 : 1, ...(v === 'none' ? { repeatUntil: null, skipDates: [] } : {}) });
+  };
+  const repeatPick = draft.repeat === 'weekly' && draft.repeatEvery === 2 ? 'biweekly' : draft.repeat;
 
   const setRepeat = (r: Repeat) => {
     const next = withLunar({ ...draft, repeat: r, lunarMonth: null, lunarDay: null, lunarLeap: false });
@@ -272,15 +309,17 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
       setBusy(true);
       try {
         // 그날 목록이 이미 있으면 거기에 이어 붙인다
-        const other = events.find((e) => e.id !== draft.id && e.categoryId === draft.categoryId && e.startDate === draft.startDate);
+        const other = events.find((e) => e.id !== draft.id && e.categoryId === draft.categoryId && e.startDate === draft.startDate && (!e.createdBy || e.createdBy === (existing?.createdBy ?? user?.id)));
         if (other) {
-          await saveEvent({ ...other, checklist: [...other.checklist, ...items] }, false);
+          await saveEvent({ ...other, checklist: [...other.checklist, ...items] }, false, other);
+          dropGuard();
           if (existing) await deleteEvent(existing);
           if (existing) returnToCalendar(other.startDate);
           else finishNew(other.startDate);
           return;
         }
-        const saved = await saveEvent({ ...draft, title: cat.name, endDate: draft.startDate, checklist: items }, isNew);
+        const saved = await saveEvent({ ...draft, title: cat.name, endDate: draft.startDate, checklist: items }, isNew, base);
+        dropGuard();
         if (isNew) finishNew(saved.startDate);
         else back(`/event/${saved.id}`);
       } catch (e) {
@@ -303,6 +342,13 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
       setError('끝나는 시간이 시작보다 빨라요.');
       return;
     }
+    if (draft.repeat !== 'none' && draft.repeatUntil && draft.repeatUntil < draft.startDate) {
+      setError('반복이 끝나는 날이 시작보다 빨라요.');
+      return;
+    }
+    // 고치는 사이 상대가 지웠으면 새 일정으로 남길지 묻는다
+    const gone = !!base && !events.some((e) => e.id === base.id);
+    if (gone && !(await confirm('고치는 사이 상대방이 지운 일정이에요. 새 일정으로 저장할까요?', '저장', false))) return;
     setBusy(true);
     try {
       // 하트는 저장할 때 한 번 더 맞춘다(하트를 켠 뒤 반복·제목을 바꿨을 수 있다)
@@ -311,6 +357,8 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
           {
             ...draft,
             title,
+            ...(gone ? { id: newId() } : {}),
+            place: draft.place?.trim() ?? '',
             checklist: items,
             repeatDays: draft.repeat === 'weekly' ? draft.repeatDays : [],
             lunarMonth: draft.repeat === 'lunar_yearly' ? draft.lunarMonth : null,
@@ -319,8 +367,12 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
           hearted,
         ),
       );
-      const saved = await saveEvent(clean, isNew);
-      if (isNew) finishNew(saved.startDate);
+      const saved = await saveEvent(clean, isNew || gone || !!oneDay, gone || oneDay ? undefined : base);
+      // 이 날만 고쳤으면 원래 반복에서 그날을 뺀다
+      if (oneDay && existing && !gone) await saveEvent(withoutDate(existing, oneDay), false, existing);
+      dropGuard();
+      if (gone || oneDay) goHome(saved.startDate);
+      else if (isNew) finishNew(saved.startDate);
       else back(`/event/${saved.id}`);
     } catch (e) {
       showToast((e as Error).message);
@@ -330,21 +382,24 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
 
   // 취소·뒤로 버튼: 고친 게 있으면 버릴지 한 번 묻고, 이 화면만 닫는다 (앱은 그대로)
   const dirty = JSON.stringify(draft) !== initial;
+  const askDrop = () => confirm(isNew ? '작성 중인 일정을 버릴까요?' : '고친 내용을 버릴까요?', '버리기');
   const cancel = async () => {
     if (busy) return;
-    if (dirty && !(await confirm(isNew ? '작성 중인 일정을 버릴까요?' : '고친 내용을 버릴까요?', '버리기'))) return;
+    if (dirty && !(await askDrop())) return;
+    dropGuard();
     back(existing ? `/event/${existing.id}` : '/');
   };
   useBackClose(true, () => void cancel());
+  // 브라우저의 뒤로 가기·다른 메뉴로 나갈 때도 묻는다
+  useLeaveGuard(dirty && !busy, askDrop);
 
   const remove = async () => {
     if (!existing) return;
-    const msg = isTodo ? '이 날의 할 일 목록을 지울까요?' : existing.repeat === 'none' ? '이 일정을 지울까요?' : '반복되는 일정 전체가 지워져요. 지울까요?';
-    if (!(await confirm(msg))) return;
-    setBusy(true);
     try {
-      await deleteEvent(existing);
-      goHome(existing.startDate);
+      const date = oneDay ?? query.get('d');
+      if (!(await removeEvent(existing, date))) return;
+      dropGuard();
+      goHome(date ?? existing.startDate);
     } catch (e) {
       showToast((e as Error).message);
       setBusy(false);
@@ -369,6 +424,7 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
       <h1 className="sr-only">{isTodo ? cat.name : copied ? '일정 복사' : isNew ? '새 일정' : '일정 편집'}</h1>
 
       <div className="ed-body">
+        {oneDay && <p className="ed-copy-note">{formatDay(oneDay)} 하루만 고쳐요. 나머지 반복은 그대로예요.</p>}
         {copied && <p className="ed-copy-note">복사한 일정이에요. 날짜를 바꾸고 저장해 주세요.</p>}
         {/* 제목: 크게, 맨 위 */}
         {isTodo ? (
@@ -473,16 +529,25 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
               </div>
             </div>
 
-            {/* 반복 */}
+            {/* 장소 */}
             <label className="ed-row ed-line">
               <span className="ed-ic" aria-hidden="true">
-                <Icon name="repeat" size={22} />
+                <Icon name="pin" size={22} />
               </span>
-              <span className="ed-k">반복</span>
-              <select className="repeat-select ed-v" aria-label="반복" value={draft.repeat} onChange={(e) => setRepeat(e.target.value as Repeat)}>
-                {(Object.keys(REPEAT_LABEL) as Repeat[]).map((r) => (
-                  <option key={r} value={r}>
-                    {REPEAT_LABEL[r]}
+              <input className="ed-text" placeholder="장소" aria-label="장소" maxLength={200} enterKeyHint="done" value={draft.place ?? ''} onChange={(e) => set({ place: e.target.value })} />
+            </label>
+
+            {/* 미리 알림: 직접 켠 일정만 알린다 */}
+            <label className="ed-row ed-line">
+              <span className="ed-ic" aria-hidden="true">
+                <Icon name="bell" size={22} />
+              </span>
+              <span className="ed-k">미리 알림</span>
+              <select className="repeat-select ed-v" aria-label="미리 알림" value={draft.remind ?? ''} onChange={(e) => set({ remind: e.target.value === '' ? null : Number(e.target.value) })}>
+                <option value="">안 함</option>
+                {remindChoices.map(([v, label]) => (
+                  <option key={v} value={v}>
+                    {label}
                   </option>
                 ))}
               </select>
@@ -490,6 +555,44 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
                 <Icon name="right" size={16} />
               </span>
             </label>
+
+            {/* 반복 */}
+            {!oneDay && (
+            <label className="ed-row ed-line">
+              <span className="ed-ic" aria-hidden="true">
+                <Icon name="repeat" size={22} />
+              </span>
+              <span className="ed-k">반복</span>
+              <select className="repeat-select ed-v" aria-label="반복" value={repeatPick} onChange={(e) => pickRepeat(e.target.value)}>
+                {REPEAT_PICKS.map(([r, label]) => (
+                  <option key={r} value={r}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <span className="ed-chev" aria-hidden="true">
+                <Icon name="right" size={16} />
+              </span>
+            </label>
+            )}
+            {draft.repeat !== 'none' && (
+              <div className="ed-row">
+                <span className="ed-ic" aria-hidden="true" />
+                <span className="ed-k">반복 끝</span>
+                {draft.repeatUntil ? (
+                  <>
+                    {dateField('반복이 끝나는 날', draft.repeatUntil, (v) => v && set({ repeatUntil: v }), draft.startDate)}
+                    <button type="button" className="icon-btn plain small" aria-label="끝나는 날 없애기" onClick={() => set({ repeatUntil: null })}>
+                      <Icon name="close" size={16} />
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="tint-btn" onClick={() => set({ repeatUntil: addDays(draft.startDate, draft.repeat === 'yearly' || draft.repeat === 'lunar_yearly' ? 365 * 3 : 90) })}>
+                    계속
+                  </button>
+                )}
+              </div>
+            )}
             {draft.repeat === 'weekly' && (
               <div className="ed-sub">
                 <div className="days-pick" role="group" aria-label="반복할 요일">
@@ -597,7 +700,7 @@ export function EventEditor({ id, query }: { id?: string; query: URLSearchParams
         )}
       </div>
 
-      {capOpen && <CaptureSheet onPick={fillFromDraft} onClose={() => setCapOpen(false)} />}
+      {capOpen && <CaptureSheet onPick={fillFromDraft} onAddAll={addAll} onClose={() => setCapOpen(false)} />}
 
       {/* 아래 막대: 엄지가 닿는 곳에 취소·저장 (삼성 캘린더처럼) */}
       <div className="ed-bar">

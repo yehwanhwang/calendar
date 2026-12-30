@@ -1,7 +1,7 @@
 // 미리보기용 저장소: 예시 데이터로 시작하고, 이 기기의 브라우저에만 저장한다.
 import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, Memo, Role, TrashItem } from './types';
 import type { AuthUser, Repo, Table } from './repo';
-import { addDays, newId, todayKST, weekday } from './dates';
+import { addDays, newId, todayLocal, weekday } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
 import { pdfBody, pdfName } from './pdfFile';
 import { videoText, videoType } from './videoFile';
@@ -106,7 +106,7 @@ function todoList(date: string, items: Array<[string, boolean]>): CalEvent {
 }
 
 /** 오늘을 기준으로 한 예시 데이터 — 언제 열어도 이번 달에 볼거리가 있게 */
-export function seed(today = todayKST()): DemoData {
+export function seed(today = todayLocal()): DemoData {
   const d = (n: number) => addDays(today, n);
   // 서버가 처음 만드는 카테고리와 같은 모양: 함께 · 두 사람 이름 · 할 일
   const categories: Category[] = [
@@ -784,7 +784,7 @@ export const localRepo: Repo = {
       const brand = /\[([^\]]+)\]/.exec(text)?.[1];
       const title = brand ? `${brand} ${/예약/.test(text) ? '예약' : ''}`.trim() : lines[0]?.slice(0, 20) || '캡처에서 찾은 일정';
       const md = /(\d{1,2})월\s*(\d{1,2})일/.exec(text);
-      const today = todayKST();
+      const today = todayLocal();
       let date = addDays(today, 7);
       if (md) {
         const y = Number(today.slice(0, 4));

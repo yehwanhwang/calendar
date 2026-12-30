@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { go, useStore, withNim } from '../store';
 import type { DiaryPhoto, DiaryPost } from '../lib/types';
-import { formatDay, newId, parts, todayKST } from '../lib/dates';
+import { formatDay, newId, parts, todayLocal } from '../lib/dates';
 import { preparePhoto, type PreparedPhoto } from '../lib/photos';
 import { failedText } from '../lib/uploads';
 import { savePhotos } from '../lib/savePhoto';
@@ -17,8 +17,8 @@ function ago(iso: string): string {
   if (mins < 60) return `${mins}분 전`;
   if (mins < 24 * 60) return `${Math.floor(mins / 60)}시간 전`;
   if (mins < 7 * 24 * 60) return `${Math.floor(mins / 1440)}일 전`;
-  const d = todayKST(Date.parse(iso));
-  return formatDay(d, parts(d).y !== parts(todayKST()).y).replace(/ \(.\)$/, '');
+  const d = todayLocal(Date.parse(iso));
+  return formatDay(d, parts(d).y !== parts(todayLocal()).y).replace(/ \(.\)$/, '');
 }
 const MAX_PHOTOS = 20;
 
@@ -159,7 +159,7 @@ function PostCard({ post, highlight, onEdit, onOpen }: { post: DiaryPost; highli
   const liked = !!me && post.likes.includes(me.userId);
   const first = post.photos[0];
   const ratio = first ? Math.min(1.91, Math.max(0.8, first.w / first.h)) : 1;
-  const thisYear = parts(todayKST()).y;
+  const thisYear = parts(todayLocal()).y;
   const label = formatDay(post.date, parts(post.date).y !== thisYear);
   useBackClose(menu, () => setMenu(false));
 
@@ -320,7 +320,7 @@ export function DiaryView({ openId }: { openId: string | null }) {
   const shown = diary.slice(0, limit);
   const months = useMemo(() => {
     const out: Array<{ key: string; label: string; list: DiaryPost[] }> = [];
-    const y = parts(todayKST()).y;
+    const y = parts(todayLocal()).y;
     for (const d of shown) {
       const p = parts(d.date);
       const key = `${p.y}-${p.m}`;
@@ -380,7 +380,7 @@ function SavedThumb({ photo }: { photo: DiaryPhoto }) {
 function DiaryEditor({ post, onClose }: { post: DiaryPost | null; onClose: () => void }) {
   const { repo, showToast } = useStore();
   const [slots, setSlots] = useState<Slot[]>(() => (post?.photos ?? []).map((p) => ({ key: p.f, kind: 'saved' as const, photo: p })));
-  const [date, setDate] = useState(post?.date ?? todayKST());
+  const [date, setDate] = useState(post?.date ?? todayLocal());
   const [dateTouched, setDateTouched] = useState(!!post);
   const [body, setBody] = useState(post?.body ?? '');
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -568,7 +568,7 @@ function DiaryEditor({ post, onClose }: { post: DiaryPost | null; onClose: () =>
                 }
               }}
               value={date}
-              max={todayKST()}
+              max={todayLocal()}
               onChange={(e) => {
                 if (e.target.value) {
                   setDate(e.target.value);

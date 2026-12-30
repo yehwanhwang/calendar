@@ -3,7 +3,8 @@ import { go, useStore, withNim } from '../store';
 import type { Activity } from '../lib/types';
 import { ACTIVITY_LABEL } from '../lib/types';
 import { botProfile } from '../lib/bot';
-import { formatDay, newId, nowTimeKST, todayKST } from '../lib/dates';
+import { formatDay, newId, nowTimeLocal, todayLocal } from '../lib/dates';
+import { useToday } from '../lib/useToday';
 import { isDemo } from '../lib/config';
 import { enablePush, pushState, type PushResult } from '../lib/push';
 import type { AiStatus } from '../lib/ai';
@@ -22,11 +23,11 @@ const PUSH_TEXT: Partial<Record<PushResult, string>> = {
 function when(iso: string, today: string): string {
   const t = Date.parse(iso);
   const mins = Math.floor((Date.now() - t) / 60_000);
-  if (todayKST(t) === today) {
+  if (todayLocal(t) === today) {
     if (mins < 1) return '방금';
     if (mins < 60) return `${mins}분 전`;
   }
-  return nowTimeKST(t);
+  return nowTimeLocal(t);
 }
 
 /**
@@ -44,7 +45,7 @@ export function ActivityView() {
   const aiOn = !!me?.prefs?.aiConsent;
   const [push, setPush] = useState(() => (isDemo ? 'on' : pushState()));
   const [pushNote, setPushNote] = useState('');
-  const today = todayKST();
+  const today = useToday();
   // 이번에 열었을 때 기준으로 '새 알림' 줄을 둔다
   const seenBefore = useRef(me?.prefs.seenAt ?? '');
   const [chat, setChat] = useState<AiChatMsg[]>([]);

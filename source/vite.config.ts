@@ -28,5 +28,5 @@ export default defineConfig({
   base: './',
   plugins: [react(), brand()],
   build: { target: 'es2020', outDir: 'dist', emptyOutDir: true },
-  test: { environment: 'node', include: ['src/**/*.test.ts', 'server/**/*.test.js'] },
+  test: { environment: 'node', env: { TZ: 'Asia/Seoul' }, include: ['src/**/*.test.ts', 'server/**/*.test.js'] },
 });

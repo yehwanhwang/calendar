@@ -2,14 +2,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { back, go, useStore } from '../store';
 import type { Comment } from '../lib/types';
 import { nextOccurrence } from '../lib/recurrence';
-import { formatDay, todayKST } from '../lib/dates';
+import { formatDay, todayLocal } from '../lib/dates';
+import { useToday } from '../lib/useToday';
 import { Dot, Icon, TintButton } from './ui';
 
 export function SearchView() {
   const { events, repo, showToast, catOf } = useStore();
   const [q, setQ] = useState('');
   const [comments, setComments] = useState<Comment[]>([]);
-  const today = todayKST();
+  const today = useToday();
   const query = q.trim().toLowerCase();
 
   const eventHits = useMemo(() => {

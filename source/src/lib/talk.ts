@@ -6,7 +6,7 @@
 //   그 알림들을 대신하고, 원래 카드는 '하나씩 보기'로 펼친다.
 // 앱은 같은 규칙을 native-app 의 domain/Talk.kt 에 둔다.
 import type { Activity, ActivityKind } from './types';
-import { addDays, formatDay, todayKST } from './dates';
+import { addDays, formatDay, todayLocal } from './dates';
 
 /** 대화 탭(예전 이름 비서·알림)에서 AI 와 나눈 말(서버 aiChat). 둘이 쓰면 상대가 나눈 말도 온다 */
 export interface AiChatMsg {
@@ -125,7 +125,7 @@ export function targetsOf(list: Activity[]): Activity[] {
   return out.reverse();
 }
 
-const dayOf = (iso: string) => todayKST(Date.parse(iso));
+const dayOf = (iso: string) => todayLocal(Date.parse(iso));
 
 export function dayLabel(d: string, today: string): string {
   if (d === today) return '오늘';
@@ -152,7 +152,7 @@ export function groupNews(list: Activity[]): Activity[][] {
  * @param seenAt   이 화면을 열기 전에 본 시각('새 알림' 줄을 그 뒤 첫 알림·상대 말 앞에 둔다)
  * @param news     AI 가 정리한 상대 소식(정리한 알림은 줄기에서 빼고 그 정리 안에 접어 둔다)
  */
-export function buildTalk(activity: Activity[], chat: AiChatMsg[], meId: string | null | undefined, seenAt: string, today = todayKST(), news: AiNews[] = []): TalkItem[] {
+export function buildTalk(activity: Activity[], chat: AiChatMsg[], meId: string | null | undefined, seenAt: string, today = todayLocal(), news: AiNews[] = []): TalkItem[] {
   type Raw = { at: string; a?: Activity; m?: AiChatMsg; n?: AiNews };
   const shown = activity.filter((a) => !(a.actorId && a.actorId === meId));
   const byId = new Map(shown.map((a) => [a.id, a]));

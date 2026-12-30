@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { back, go, useStore } from '../store';
 import { isDemo } from '../lib/config';
 import { enablePush, isIOS, isStandalone, pushState, type PushResult } from '../lib/push';
-import { todayKST } from '../lib/dates';
+import { todayLocal } from '../lib/dates';
 import type { Category } from '../lib/types';
 import { resetDemo, switchDemoUser } from '../lib/localRepo';
 import { APK_URL, appInfo, isNativeApp } from '../lib/native';
@@ -431,7 +431,7 @@ function BotSheet({ status, onSaved, onClose }: { status: AiStatus | null; onSav
     try {
       const prep = await preparePhoto(file);
       URL.revokeObjectURL(prep.preview);
-      setAvatar(await repo.uploadPhoto(prep.full, prep.thumb, todayKST()));
+      setAvatar(await repo.uploadPhoto(prep.full, prep.thumb, todayLocal()));
     } catch (e) {
       showToast((e as Error).message || '사진을 올리지 못했어요.');
     } finally {

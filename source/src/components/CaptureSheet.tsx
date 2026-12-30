@@ -12,7 +12,7 @@ function when(d: EventDraft) {
   return d.startTime ? `${day} ${d.startTime}${d.endTime ? `~${d.endTime}` : ''}` : `${day} 하루 종일`;
 }
 
-export function CaptureSheet({ onPick, onClose, initialText = '' }: { onPick: (d: EventDraft, note: string) => void; onClose: () => void; initialText?: string }) {
+export function CaptureSheet({ onPick, onAddAll, onClose, initialText = '' }: { onPick: (d: EventDraft, note: string) => void; onAddAll: (list: EventDraft[]) => Promise<void>; onClose: () => void; initialText?: string }) {
   const { repo } = useStore();
   const [text, setText] = useState(initialText);
   const [files, setFiles] = useState<{ file: Blob; url: string }[]>([]);
@@ -20,6 +20,8 @@ export function CaptureSheet({ onPick, onClose, initialText = '' }: { onPick: (d
   const [error, setError] = useState('');
   const [needConsent, setNeedConsent] = useState(false);
   const [result, setResult] = useState<EventDraftResult | null>(null);
+  /** 여러 개를 찾았을 때 빼기로 한 것 */
+  const [off, setOff] = useState<Set<number>>(new Set());
   const fileRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
 
@@ -61,12 +63,13 @@ export function CaptureSheet({ onPick, onClose, initialText = '' }: { onPick: (d
         setNeedConsent(false);
       }
       const images = await Promise.all(files.map((f) => aiImage(f.file)));
-      const r = await repo.ai<EventDraftResult>('parseEventDraft', { text: text.trim(), images });
+      const r = await repo.ai<EventDraftResult>('parseEventDraft', { text: text.trim(), images, place: true });
       if (r.events.length === 1) {
         onPick(r.events[0], r.note);
         return;
       }
       setResult(r);
+      setOff(new Set());
       if (!r.events.length) setError(r.note || '일정으로 바꿀 내용을 찾지 못했어요.');
     } catch (e) {
       const code = (e as { code?: string }).code;
@@ -78,6 +81,18 @@ export function CaptureSheet({ onPick, onClose, initialText = '' }: { onPick: (d
   };
 
   const many = result && result.events.length > 1 ? result : null;
+  const chosen = many ? many.events.filter((_, i) => !off.has(i)) : [];
+  const addChosen = async () => {
+    if (!many) return;
+    if (chosen.length === 1) return onPick(chosen[0], many.note);
+    setBusy(true);
+    try {
+      await onAddAll(chosen);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
 
   return (
     <Sheet title="자동 입력" onClose={onClose}>
@@ -141,9 +156,23 @@ export function CaptureSheet({ onPick, onClose, initialText = '' }: { onPick: (d
 
         {many && (
           <div className="auto-list">
-            <p className="auto-hint">일정 {many.events.length}개를 찾았어요. 넣을 것을 골라 주세요.</p>
+            <p className="auto-hint">일정 {many.events.length}개를 찾았어요. 넣지 않을 것은 눌러서 빼 주세요.</p>
             {many.events.map((d, i) => (
-              <button key={i} type="button" className="auto-row" onClick={() => onPick(d, many.note)}>
+              <button
+                key={i}
+                type="button"
+                role="checkbox"
+                aria-checked={!off.has(i)}
+                className="auto-row pick"
+                onClick={() =>
+                  setOff((old) => {
+                    const next = new Set(old);
+                    if (!next.delete(i)) next.add(i);
+                    return next;
+                  })
+                }
+              >
+                <span className={`circle-check ${off.has(i) ? '' : 'on'}`}>{!off.has(i) && <Icon name="check" size={13} weight={2.6} />}</span>
                 <b>{d.title}</b>
                 <span>{when(d)}</span>
                 {d.location && <span>{d.location}</span>}
@@ -156,12 +185,17 @@ export function CaptureSheet({ onPick, onClose, initialText = '' }: { onPick: (d
         {needConsent && <p className="auto-consent">{AI_CONSENT_TEXT}</p>}
         {error && <p className="auto-error">{error}</p>}
 
+        {many && (
+          <button type="button" className="auto-go" disabled={busy || !chosen.length} onClick={() => void addChosen()}>
+            {chosen.length === 1 ? '확인하고 저장하기' : `${chosen.length}개 모두 넣기`}
+          </button>
+        )}
         {!many && (
           <button type="button" className="auto-go" disabled={busy || empty} onClick={() => void read()}>
             {busy ? '읽고 있어요…' : needConsent ? '동의하고 일정으로 바꾸기' : '일정으로 바꾸기'}
           </button>
         )}
-        <p className="auto-foot">바로 저장되지 않아요. 채워진 내용을 확인하고 저장해요.</p>
+        <p className="auto-foot">{many && chosen.length > 1 ? '확인 화면 없이 바로 달력에 들어가요.' : '바로 저장되지 않아요. 채워진 내용을 확인하고 저장해요.'}</p>
       </div>
     </Sheet>
   );

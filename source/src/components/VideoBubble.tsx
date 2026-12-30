@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useBackClose } from '../lib/backstack';
-import { todayKST } from '../lib/dates';
+import { todayLocal } from '../lib/dates';
 import { pdfSize } from '../lib/pdfFile';
 import type { Repo } from '../lib/repo';
 import type { CalEvent, Comment } from '../lib/types';
@@ -81,7 +81,7 @@ export function useVideos(event: CalEvent | undefined, onSent: (c: Comment) => v
         if (!poster) throw new Error('이 브라우저가 열 수 없는 동영상이에요. 앱에서 올려 주세요.');
         preview = poster.preview;
         patch({ preview, ratio: poster.w / poster.h });
-        const photo = await repo.uploadPhoto(poster.full, poster.thumb, todayKST());
+        const photo = await repo.uploadPhoto(poster.full, poster.thumb, todayLocal());
         made.push(photo.f, photo.t);
         const up = await repo.uploadVideo(file, (done) => patch({ done }));
         made.push(up.id);

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '../store';
-import { formatDay, formatTime, todayKST, diffDays } from '../lib/dates';
+import { formatDay, formatTime, todayLocal, diffDays } from '../lib/dates';
 import type { TrashItem } from '../lib/types';
 import { Sheet } from './ui';
 
@@ -10,7 +10,7 @@ const RESTORED: Record<TrashItem['kind'], string> = { event: '일정을 되살�
 
 /** 지운 지: 오늘·어제·3일 전 */
 function ago(iso: string): string {
-  const n = diffDays(todayKST(), todayKST(Date.parse(iso)));
+  const n = diffDays(todayLocal(), todayLocal(Date.parse(iso)));
   return n <= 0 ? '오늘' : n === 1 ? '어제' : `${n}일 전`;
 }
 

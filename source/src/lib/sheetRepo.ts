@@ -1,14 +1,18 @@
-// 구글 시트 + Apps Script 서버와 이야기하는 쪽.
+// 서버(클라우드플레어)와 이야기하는 쪽.
 //
-// 서버는 한 번 다녀오는 데 1~3초가 걸린다. 그래서 기다리게 하지 않는다.
+// 서버를 기다리게 하지 않는다.
 //   읽기  모든 데이터를 이 기기에 사본으로 두고 바로 그린다. 뒤에서 '바뀐 것만' 받아 와 맞춘다(동기화).
 //         앱을 보고 있는 동안 20초마다, 앱으로 돌아올 때마다 동기화한다.
-//   쓰기  사본과 화면을 먼저 바꾸고, 서버에는 뒤에서 차례대로 보낸다. 실패하면 서버 내용으로 되돌리고 알린다.
+//   쓰기  사본과 화면을 먼저 바꾸고, 서버에는 뒤에서 차례대로 보낸다(outbox.ts). 인터넷이 끊기면 버리지 않고
+//         이 기기에 적어 두었다가 연결되면 보낸다. 서버가 받지 않는 것만 서버 내용으로 되돌리고 알린다.
 // 로그인은 카카오: 카카오 화면에 갔다가 돌아온 code 를 서버가 로그인 토큰으로 바꿔 준다.
 // 로그인 토큰은 이 기기에만 둔다(서버에는 해시만 있다).
 import { AI_ERRORS } from './ai';
 import type { Activity, CalEvent, Category, Comment, CoupleEnded, CoupleInfo, DiaryPost, Member, MemberPrefs, Memo, Role, TrashItem } from './types';
-import { blobToBase64, photoLoader, rememberPhoto } from './photos';
+import { base64ToBlob, blobToBase64, forgetPhotos, photoLoader, rememberPhoto } from './photos';
+import { disk } from './disk';
+import { mergeEvent } from './eventMerge';
+import { Outbox, jobId, localJobs, type Job } from './outbox';
 import { isNativeApp, kakaoLogin, kakaoLogout } from './native';
 import type { AuthUser, Repo, Table } from './repo';
 import { config } from './config';
@@ -38,6 +42,10 @@ export class ApiError extends Error {
 // 사용자에게 보여 줄 문장 (앱 native-app/.../data/Api.kt 와 같게)
 const TEXT: Record<string, string> = {
   network: '인터넷에 연결되지 않았어요. 연결을 확인하고 다시 해 주세요.',
+  timeout: '답이 늦어지고 있어요. 잠시 뒤에 다시 해 주세요.',
+  event_gone: '고치는 사이 상대방이 지운 일정이에요.',
+  solo_exists: '이미 쓰던 캘린더가 있어요. 가져갈지 골라 주세요.',
+  invite_own: '내 캘린더의 초대 코드예요. 함께 쓸 사람에게 보내 주세요.',
   not_authenticated: '로그인이 풀렸어요. 다시 로그인해 주세요.',
   not_member: '아직 연결된 캘린더가 없어요. 새로 만들거나 초대 코드로 들어와 주세요.',
   login_failed: '카카오 로그인을 마치지 못했어요. 다시 해 주세요.',
@@ -138,25 +146,20 @@ function readSession(): Session | null {
   }
 }
 
-function readCache(userId: string): Cache | null {
-  try {
-    const c = JSON.parse(local.get(CACHE_KEY) || 'null');
-    if (!(c?.v === 1 && c.userId === userId)) return null;
-    if (!c.diary) {
-      // 사진 일기 전에 만든 사본: 처음부터 다시 받아 일기도 채운다
-      c.diary = {};
-      c.rev = 0;
-    }
-    return c;
-  } catch {
-    return null;
-  }
+async function readCache(userId: string): Promise<Cache | null> {
+  const c = await disk.get<Cache>(CACHE_KEY);
+  return c?.v === 1 && c.userId === userId && c.diary ? c : null;
+}
+function forgetCache() {
+  window.clearTimeout(saveTimer);
+  cache = null;
+  void disk.del(CACHE_KEY);
 }
 
 let saveTimer: number | undefined;
 function saveCache() {
   window.clearTimeout(saveTimer);
-  saveTimer = window.setTimeout(() => cache && local.set(CACHE_KEY, JSON.stringify(cache)), 200);
+  saveTimer = window.setTimeout(() => cache && void disk.set(CACHE_KEY, cache), 200);
 }
 
 const emit = (t: Table) => tableListeners.forEach((fn) => fn(t));
@@ -172,8 +175,8 @@ function noteMe(info: MeInfo) {
   // 여러 커플 서버(me 에 couple·ended 가 있다): 초대·짝 해제 메뉴를 보인다. 사본으로 먼저 열 때도 알게 적어 둔다.
   if (info.couple !== undefined || info.ended !== undefined) local.set(MULTI_KEY, '1');
   if (!info.member) {
-    cache = null;
-    local.del(CACHE_KEY);
+    forgetCache();
+    box.clear();
   }
 }
 
@@ -181,34 +184,44 @@ function dropSession() {
   const had = !!session;
   session = null;
   tickets.clear();
-  cache = null;
+  forgetCache();
+  forgetPhotos();
+  box.forget(); // 못 보낸 저장은 이 기기에 남겨 두고, 같은 사람이 다시 로그인하면 이어서 보낸다
   meInfo = null;
   invite = { inviteCode: null, inviteExpiresAt: null };
   local.del(SESSION_KEY);
-  local.del(CACHE_KEY);
   if (had) authListeners.forEach((fn) => fn());
 }
 
+/** 답을 기다리는 시간. 넘으면 끊고 다시 하게 한다(예전에는 끊긴 연결을 끝없이 기다려 동기화가 멈췄다) */
+const WAIT_MS = 25_000;
+const LONG_MS = 200_000;
+/** AI 답·내려받기·사진까지 옮기는 것처럼 오래 걸리는 함수 */
+const LONG = new Set(['uploadPhoto', 'exportData', 'joinCouple', 'leaveCouple', 'restoreCouple', 'deleteAccount']);
+
 /** 서버에 한 번 다녀온다 */
-async function post<T>(body: Record<string, unknown>): Promise<T> {
+async function post<T>(body: Record<string, unknown>, wait = WAIT_MS): Promise<T> {
   let res: Response;
+  let json: { ok?: boolean; data?: T; error?: string } | null = null;
+  const stop = new AbortController();
+  const timer = window.setTimeout(() => stop.abort(), wait);
   try {
     res = await fetch(config.apiUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // 사전 요청(preflight) 없이 닿게
       body: JSON.stringify(body),
-      redirect: 'follow', // Apps Script 는 답을 다른 주소로 넘겨서 준다
       credentials: 'omit',
       cache: 'no-store',
+      signal: stop.signal,
+    });
+    json = await res.json().catch((e) => {
+      if (stop.signal.aborted) throw e;
+      return null; // 오류 화면처럼 JSON 이 아닌 답
     });
   } catch {
-    throw new ApiError('network');
-  }
-  let json: { ok?: boolean; data?: T; error?: string } | null = null;
-  try {
-    json = await res.json();
-  } catch {
-    /* 할당량 초과 등으로 JSON 이 아닌 화면이 왔다 */
+    throw new ApiError(stop.signal.aborted ? 'timeout' : 'network');
+  } finally {
+    window.clearTimeout(timer);
   }
   if (!res.ok || !json || typeof json.ok !== 'boolean') throw new ApiError(res.status === 429 ? 'too_many_requests' : 'server_error');
   if (!json.ok) {
@@ -279,12 +292,14 @@ async function sendNear(b: Blob, moved: string[]): Promise<string> {
 
 /** 이번 방문에 올리거나 연 PDF(다시 열 때 받지 않게) */
 const pdfs = new Map<string, Blob>();
-async function fetchPdf(id: string): Promise<Blob> {
+const fetchPdf = (id: string) => fetchFile(`/file/${id}`, 'application/pdf');
+/** 사진 한 장·PDF 하나를 그대로 받는다(서버 photo-upload.js) */
+async function fetchFile(path: string, type: string): Promise<Blob> {
   if (!session) throw new ApiError('not_authenticated');
   let res: Response;
   try {
-    res = await fetch(config.apiUrl.replace(/\/?$/, `/file/${id}`), { headers: { Authorization: `Bearer ${session.token}` }, credentials: 'omit', cache: 'no-store' });
-    if (res.ok && res.headers.get('Content-Type')?.startsWith('application/pdf')) return await res.blob();
+    res = await fetch(config.apiUrl.replace(/\/?$/, path), { headers: { Authorization: `Bearer ${session.token}` }, credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout?.(90_000) });
+    if (res.ok && res.headers.get('Content-Type')?.startsWith(type)) return await res.blob();
   } catch {
     throw new ApiError('network');
   }
@@ -328,9 +343,9 @@ async function legacyJoin(name: string) {
   noteMe({ ...(meInfo ?? { vapidPublicKey: null }), member: m });
 }
 
-const rpc = <T>(fn: string, p: Record<string, unknown> = {}) => {
+const rpc = <T>(fn: string, p: Record<string, unknown> = {}, wait = LONG.has(fn) ? LONG_MS : WAIT_MS) => {
   if (!session) throw new ApiError('not_authenticated');
-  return post<T>({ fn, p, token: session.token });
+  return post<T>({ fn, p, token: session.token }, wait);
 };
 
 // ---- 카카오 로그인 ----
@@ -369,19 +384,19 @@ function merge(res: { rev: number; changes: Record<Synced, Row[]>; deleted: Reco
       // 처음부터 다시 받았다: 서버에 없는 줄은 버린다(보내는 중인 내 고침만 남긴다)
       const old = cache[t] as Record<string, Row>;
       const kept: Record<string, Row> = {};
-      for (const [k, v] of Object.entries(old)) if (pending.has(`${t}:${k}`)) kept[k] = v;
+      for (const [k, v] of Object.entries(old)) if (box.has(`${t}:${k}`)) kept[k] = v;
       (cache as unknown as Record<string, Record<string, Row>>)[t] = kept;
       touched.add(t);
     }
     const bucket = cache[t] as Record<string, Row>;
     for (const r of res.changes[t] ?? []) {
       const k = keyOf(t, r);
-      if (pending.has(`${t}:${k}`)) continue; // 아직 보내는 중인 내 고침이 이긴다
+      if (box.has(`${t}:${k}`)) continue; // 아직 보내는 중인 내 고침이 이긴다
       bucket[k] = r;
       touched.add(t);
     }
     for (const id of res.deleted[t] ?? []) {
-      if (pending.has(`${t}:${id}`)) continue;
+      if (box.has(`${t}:${id}`)) continue;
       if (bucket[id]) {
         delete bucket[id];
         touched.add(t);
@@ -417,7 +432,7 @@ function pull(): Promise<void> {
 async function ensureCache(): Promise<Cache> {
   if (!session) throw new ApiError('not_authenticated');
   if (cache && cache.userId === session.user.id) return cache;
-  cache = readCache(session.user.id);
+  cache = await readCache(session.user.id);
   if (cache) {
     void pull().catch(() => {});
     return cache;
@@ -434,36 +449,64 @@ const pullSoon = (ms = 400) => {
 };
 
 // ---- 뒤에서 보내기 ----
-const pending = new Map<string, number>();
-let outbox: Promise<unknown> = Promise.resolve();
+/** 서버 답(다듬어진 줄)을 사본에 넣을 표. 창을 닫았다 열어 이어서 보낼 때도 같게 하려고 함수 이름으로 정한다 */
+const ANSWER: Record<string, Synced> = {
+  saveCategory: 'categories',
+  saveEvent: 'events',
+  addComment: 'comments',
+  toggleReaction: 'comments',
+  saveMemo: 'memos',
+  saveDiary: 'diary',
+  likeDiary: 'diary',
+  commentDiary: 'diary',
+  deleteDiaryComment: 'diary',
+};
+const box = new Outbox({
+  store: localJobs(() => (typeof localStorage === 'undefined' ? null : localStorage)),
+  run: (j) => rpc(j.fn, j.p),
+  codeOf: (e) => (e instanceof ApiError ? e.code : 'server_error'),
+  done(j, data, last) {
+    // 그사이 같은 것을 또 바꿨으면(준비물을 연달아 넣기) 늦게 온 옛 답으로 되돌리지 않는다(앱 Repo.send 와 같음)
+    const t = ANSWER[j.fn];
+    if (t && last && data) put(t, data as Row);
+    pullSoon();
+  },
+  failed(_j, code) {
+    if (!session) return;
+    say(`${errorText(code)} 방금 바꾼 내용은 저장되지 않았어요.`);
+    if (cache) cache.rev = 0; // 다음 동기화에서 전부 다시 받아 서버 내용으로 맞춘다
+    pullSoon();
+  },
+  waiting(on) {
+    say(on ? '인터넷이 끊겼어요. 바꾼 내용은 연결되면 저절로 저장돼요.' : '밀려 있던 내용을 모두 저장했어요.');
+    if (!on) pullSoon();
+  },
+  lock: (fn) => (typeof navigator !== 'undefined' && navigator.locks ? (navigator.locks.request('couple.outbox', fn) as ReturnType<typeof fn>) : fn()),
+});
+const say = (msg: string) => errorListeners.forEach((cb) => cb(msg));
 
-/** 사본은 이미 고쳤다. 서버에 차례대로 보내고, 실패하면 서버 내용으로 되돌린다. */
-function send(keys: string[], fn: string, p: Record<string, unknown>, after?: (data: unknown) => void): Promise<void> {
-  keys.forEach((k) => pending.set(k, (pending.get(k) ?? 0) + 1));
-  const job = outbox.then(async () => {
-    try {
-      const data = await rpc(fn, p);
-      // 그사이 같은 것을 또 바꿨으면(준비물을 연달아 넣기) 늦게 온 옛 답으로 되돌리지 않는다(앱 Repo.send 와 같음)
-      if (keys.every((k) => (pending.get(k) ?? 0) <= 1)) after?.(data);
-    } catch (e) {
-      const msg = e instanceof ApiError ? e.message : errorText('server_error');
-      errorListeners.forEach((cb) => cb(`${msg} 방금 바꾼 내용은 저장되지 않았어요.`));
-      if (cache) cache.rev = 0; // 다음 동기화에서 전부 다시 받아 서버 내용으로 맞춘다
-    } finally {
-      keys.forEach((k) => {
-        const n = (pending.get(k) ?? 1) - 1;
-        if (n <= 0) pending.delete(k);
-        else pending.set(k, n);
-      });
-      pullSoon();
-    }
-  });
-  outbox = job;
-  return job;
+/** 사본은 이미 고쳤다. 서버에 차례대로 보낸다 */
+function send(keys: string[], fn: string, p: Record<string, unknown>) {
+  if (!session) return;
+  const j: Job = { id: jobId(), userId: session.user.id, fn, p, keys };
+  box.add(j);
 }
 
+/** 새 칸을 늘 적어 보낸다: 서버는 보내지 않은 칸을 '이 칸을 모르는 옛 앱'으로 보고 원래 값을 남긴다 */
+const wire = (e: CalEvent) => ({ ...e, starred: e.starred === true, place: e.place ?? '', remind: e.remind ?? null, repeatEvery: e.repeatEvery ?? 1, repeatUntil: e.repeatUntil ?? null, skipDates: e.skipDates ?? [] });
+
 const nowIso = () => new Date().toISOString();
-const loadPhoto = photoLoader((ids) => rpc<Record<string, string>>('photos', { ids }));
+/** 사진 한 장. 서버에 새 길이 없으면 예전 길(base64)로 */
+const loadPhoto = photoLoader((id) =>
+  withRetry(() =>
+    fetchFile(`/photo/${id}`, 'image/').catch(async (e: ApiError) => {
+      if (e.code !== 'bad_request') throw e;
+      const got = await rpc<Record<string, string>>('photos', { ids: [id] });
+      if (!got[id]) throw new ApiError('not_found');
+      return base64ToBlob(got[id]);
+    }),
+  ),
+);
 const me = () => session?.user.id ?? null;
 const values = <T>(o: Record<string, T> | undefined) => Object.values(o ?? {});
 
@@ -494,6 +537,19 @@ async function checkMeLater() {
   }
 }
 
+/** 로그아웃하면 이 브라우저로는 알림이 오지 않게 한다. 다시 로그인하면 App 이 다시 켠다 */
+async function dropPush() {
+  try {
+    if (!session || isNativeApp() || !('serviceWorker' in navigator)) return;
+    const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager?.getSubscription();
+    if (!sub) return;
+    await rpc('removePush', { endpoint: sub.endpoint }, 8_000).catch(() => {});
+    await sub.unsubscribe();
+  } catch {
+    /* 서버에 닿지 않아도 로그아웃은 한다 */
+  }
+}
+
 // ---- 폴링 ----
 let pollTimer: number | undefined;
 function startPolling() {
@@ -504,7 +560,14 @@ function startPolling() {
 }
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && session && cache) void pull().catch(() => {});
+    if (document.hidden || !session || !cache) return;
+    box.kick();
+    void pull().catch(() => {});
+  });
+  window.addEventListener('online', () => {
+    if (!session) return;
+    box.kick();
+    if (cache) void pull().catch(() => {});
   });
 }
 
@@ -525,7 +588,9 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     }
     if (!session) return null;
     // 이 기기에 사본이 있으면 서버(1~3초)를 기다리지 않고 바로 연다. 확인은 뒤에서 한다.
-    const saved = readCache(session.user.id);
+    const saved = await readCache(session.user.id);
+    if (!session) return null;
+    box.resume(session.user.id);
     const savedMember = saved?.members[session.user.id];
     if (saved && savedMember && !meInfo) {
       meInfo = { member: savedMember, taken: values(saved.members).map((m) => m.role), vapidPublicKey: local.get(VAPID_KEY) };
@@ -535,9 +600,9 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     try {
       noteMe(await rpc<MeInfo>('me'));
     } catch (e) {
-      if (!(e instanceof ApiError) || e.code !== 'network' || !readCache(session.user.id)) throw e;
       // 인터넷이 없어도 마지막으로 본 사본으로 연다
-      const c = readCache(session.user.id)!;
+      const c = e instanceof ApiError && (e.code === 'network' || e.code === 'timeout') && session ? await readCache(session.user.id) : null;
+      if (!c || !session) throw e;
       meInfo = { member: c.members[session.user.id] ?? null, taken: values(c.members).map((m) => m.role), vapidPublicKey: null };
     }
     return session ? { id: session.user.id, email: null, name: session.user.name || null } : null;
@@ -577,6 +642,8 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
   },
 
   async signOut() {
+    await dropPush();
+    box.clear(); // 못 보낸 것이 있으면 설정 화면이 먼저 물어봤다
     try {
       if (session) await rpc('logout');
     } catch {
@@ -620,10 +687,15 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
       await legacyJoin(name);
     }
   },
-  async joinCouple(code, name) {
+  unsent: () => box.size,
+  async joinCouple(code, name, solo) {
     tickets.clear(); // 주소는 캘린더마다 다르다
+    await box.idle(); // 쓰던 캘린더에 못 보낸 것이 있으면 먼저
     try {
-      const d = await rpc<{ member: Member; couple: MeInfo['couple'] }>('joinCouple', { code: normalizeInvite(code), name });
+      const d = await rpc<{ member: Member; couple: MeInfo['couple'] }>('joinCouple', { code: normalizeInvite(code), name, ...(solo ? { solo } : {}) });
+      // 혼자 쓰던 캘린더의 사본이 섞이지 않게 처음부터 다시 받는다
+      box.clear();
+      forgetCache();
       noteMe({ ...(meInfo ?? { vapidPublicKey: null }), member: d.member, couple: d.couple ?? null, ended: null });
     } catch (e) {
       if (!(e instanceof ApiError) || e.code !== 'unknown_function') throw e;
@@ -644,8 +716,7 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     tickets.clear(); // 주소는 캘린더마다 다르다
     // 먼저 부른 사람은 옛 캘린더로 돌아가 초대 코드를 받고(joined=false), 짝이 먼저 되돌렸으면 바로 다시 함께(joined=true)
     const d = await rpc<{ member: Member; couple: MeInfo['couple']; joined: boolean }>('restoreCouple');
-    cache = null;
-    local.del(CACHE_KEY);
+    forgetCache();
     noteMe({ ...(meInfo ?? { vapidPublicKey: null }), member: d.member, couple: d.couple ?? null, ended: null });
     return d.joined;
   },
@@ -666,12 +737,12 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     const id = me();
     const m = id && cache?.members[id];
     if (m) put('members', { ...m, prefs } as unknown as Row);
-    void send(id ? [`members:${id}`] : [], 'savePrefs', { prefs });
+    send(id ? [`members:${id}`] : [], 'savePrefs', { prefs });
   },
 
   async editMembers(fn, p, changed) {
     for (const m of changed) put('members', m as unknown as Row);
-    void send(changed.map((m) => `members:${m.userId}`), fn, p);
+    send(changed.map((m) => `members:${m.userId}`), fn, p);
   },
 
   async listCategories() {
@@ -679,7 +750,7 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
   },
   async saveCategory(c: Category) {
     put('categories', c);
-    void send([`categories:${c.id}`], 'saveCategory', { category: c }, (d) => put('categories', d as Category));
+    send([`categories:${c.id}`], 'saveCategory', { category: c });
     return c;
   },
   async deleteCategory(id, moveTo) {
@@ -687,24 +758,27 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     const moved = values(cache?.events).filter((e) => e.categoryId === id);
     for (const e of moved) put('events', { ...e, categoryId: moveTo });
     remove('categories', id);
-    void send([`categories:${id}`, ...moved.map((e) => `events:${e.id}`)], 'deleteCategory', { id, moveTo });
+    send([`categories:${id}`, ...moved.map((e) => `events:${e.id}`)], 'deleteCategory', { id, moveTo });
   },
 
   async listEvents() {
     return values((await ensureCache()).events);
   },
-  async saveEvent(e: CalEvent) {
+  async saveEvent(e: CalEvent, base?: CalEvent | null) {
     const prev = cache?.events[e.id];
-    const local: CalEvent = { ...e, createdBy: prev?.createdBy ?? me(), createdAt: prev?.createdAt ?? nowIso(), updatedBy: me(), updatedAt: nowIso() };
+    // base = 고치기 시작한 때의 모습. 그사이 상대가 바꾼 칸은 남고 내가 바꾼 칸만 바뀐다(eventMerge.ts, 서버도 같게)
+    const from = base === undefined ? (prev ?? null) : base;
+    const mine = prev && from ? mergeEvent(wire(prev) as CalEvent, wire(from), wire(e) as CalEvent) : e;
+    const local: CalEvent = { ...mine, createdBy: prev?.createdBy ?? me(), createdAt: prev?.createdAt ?? nowIso(), updatedBy: me(), updatedAt: nowIso() };
     put('events', local);
-    void send([`events:${e.id}`], 'saveEvent', { event: local }, (d) => put('events', d as CalEvent));
+    send([`events:${e.id}`], 'saveEvent', { event: wire(e), base: from && wire(from) });
     return local;
   },
   async deleteEvent(id) {
     const comments = values(cache?.comments).filter((c) => c.eventId === id);
     comments.forEach((c) => remove('comments', c.id));
     remove('events', id);
-    void send([`events:${id}`, ...comments.map((c) => `comments:${c.id}`)], 'deleteEvent', { id });
+    send([`events:${id}`, ...comments.map((c) => `comments:${c.id}`)], 'deleteEvent', { id });
   },
   async listComments(eventId) {
     return values((await ensureCache()).comments)
@@ -715,22 +789,24 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     const extra = { ...(photos.length ? { photos } : {}), ...(file ? { file } : {}), ...(video ? { video } : {}) };
     const c: Comment = { id: newId(), eventId, authorId: me(), authorName: null, body: file ? pdfBody(file) : body, createdAt: nowIso(), reactions: [], ...extra };
     put('comments', c);
-    void send([`comments:${c.id}`], 'addComment', { id: c.id, eventId, body, ...extra }, (d) => put('comments', d as Comment));
+    send([`comments:${c.id}`], 'addComment', { id: c.id, eventId, body, ...extra });
     return c;
   },
   async deleteComment(id) {
     remove('comments', id);
-    void send([`comments:${id}`], 'deleteComment', { id });
+    send([`comments:${id}`], 'deleteComment', { id });
   },
   async toggleReaction(commentId, emoji) {
     const c = cache?.comments[commentId];
     const uid = me();
+    // 켤지 끌지를 같이 보내 다시 보내도 뒤집히지 않게 한다
+    const on = !c?.reactions.some((r) => r.userId === uid && r.emoji === emoji);
     if (c && uid) {
       const has = c.reactions.some((r) => r.userId === uid && r.emoji === emoji);
       put('comments', { ...c, reactions: has ? c.reactions.filter((r) => !(r.userId === uid && r.emoji === emoji)) : [...c.reactions, { userId: uid, emoji }] });
       emit('reactions');
     }
-    void send([`comments:${commentId}`], 'toggleReaction', { commentId, emoji }, (d) => put('comments', d as Comment));
+    send([`comments:${commentId}`], 'toggleReaction', { commentId, emoji, on });
   },
   async searchComments(q) {
     const s = q.toLowerCase();
@@ -743,16 +819,16 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
   async listMemos() {
     return values((await ensureCache()).memos).sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
   },
-  async saveMemo(m: Memo) {
+  async saveMemo(m: Memo, base?: Memo | null) {
     const prev = cache?.memos[m.id];
     const local: Memo = { ...m, createdBy: prev?.createdBy ?? me(), createdAt: prev?.createdAt ?? nowIso(), updatedAt: nowIso() };
     put('memos', local);
-    void send([`memos:${m.id}`], 'saveMemo', { memo: local }, (d) => put('memos', d as Memo));
+    send([`memos:${m.id}`], 'saveMemo', { memo: local, base: (base === undefined ? prev : base) ?? null });
     return local;
   },
   async deleteMemo(id) {
     remove('memos', id);
-    void send([`memos:${id}`], 'deleteMemo', { id });
+    send([`memos:${id}`], 'deleteMemo', { id });
   },
 
   async listDiary() {
@@ -760,7 +836,7 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
   },
   async listTrash() {
     // 방금 지운 것이 서버에 먼저 닿게 기다린다
-    await outbox.catch(() => {});
+    await box.idle();
     return (await rpc<{ items: TrashItem[] }>('listTrash')).items;
   },
   async restoreTrash(id) {
@@ -771,7 +847,7 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     await rpc('purgeTrash', { id });
   },
   async ai(fn, p) {
-    const out = await rpc(fn, p);
+    const out = await rpc(fn, p, LONG_MS);
     // 준비물에 넣기는 일정·대화를 바꾸므로 바로 받아 온다
     if (fn === 'addPrepItems') await pull().catch(() => {});
     return out as never;
@@ -853,29 +929,30 @@ export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (m
     const prev = cache?.diary[d.id];
     const local: DiaryPost = { ...d, likes: prev?.likes ?? [], comments: prev?.comments ?? [], createdBy: prev?.createdBy ?? me(), createdAt: prev?.createdAt ?? nowIso(), updatedAt: nowIso() };
     put('diary', local);
-    void send([`diary:${d.id}`], 'saveDiary', { post: local }, (x) => put('diary', x as DiaryPost));
+    send([`diary:${d.id}`], 'saveDiary', { post: local });
     return local;
   },
   async deleteDiary(id) {
     remove('diary', id);
-    void send([`diary:${id}`], 'deleteDiary', { id });
+    send([`diary:${id}`], 'deleteDiary', { id });
   },
   async likeDiary(id) {
     const d = cache?.diary[id];
     const uid = me();
+    const on = !d?.likes.includes(uid ?? '');
     if (d && uid) put('diary', { ...d, likes: d.likes.includes(uid) ? d.likes.filter((x) => x !== uid) : [...d.likes, uid] });
-    void send([`diary:${id}`], 'likeDiary', { id }, (x) => put('diary', x as DiaryPost));
+    send([`diary:${id}`], 'likeDiary', { id, on });
   },
   async commentDiary(id, body) {
     const d = cache?.diary[id];
     const commentId = newId();
     if (d) put('diary', { ...d, comments: [...d.comments, { id: commentId, authorId: me(), body, createdAt: nowIso() }] });
-    void send([`diary:${id}`], 'commentDiary', { id, commentId, body }, (x) => put('diary', x as DiaryPost));
+    send([`diary:${id}`], 'commentDiary', { id, commentId, body });
   },
   async deleteDiaryComment(id, commentId) {
     const d = cache?.diary[id];
     if (d) put('diary', { ...d, comments: d.comments.filter((c) => c.id !== commentId) });
-    void send([`diary:${id}`], 'deleteDiaryComment', { id, commentId }, (x) => put('diary', x as DiaryPost));
+    send([`diary:${id}`], 'deleteDiaryComment', { id, commentId });
   },
 
   async listActivity() {

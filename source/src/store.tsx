@@ -9,7 +9,7 @@ import { isDemo } from './lib/config';
 import { localRepo } from './lib/localRepo';
 import { sheetRepo } from './lib/sheetRepo';
 import { loadHolidaysForYears } from './lib/holidays';
-import { newId, todayKST } from './lib/dates';
+import { newId, todayLocal } from './lib/dates';
 import { movedText, planTodoMove, type TodoMoved } from './lib/todoMove';
 import { calTabsOf, cleanTab, deleteTab, editSticker, editTabDays, orderTabs, saveTab, type TabDraft } from './lib/calTabs';
 
@@ -18,6 +18,12 @@ export const repo: Repo = isDemo ? localRepo : sheetRepo;
 type Phase = 'loading' | 'signed-out' | 'joining' | 'ready';
 
 const FALLBACK: Category = { id: '', name: '카테고리 없음', color: 'gray', owner: 'both', kind: 'event', notify: true, sort: 99 };
+
+export interface Choice {
+  id: string;
+  label: string;
+  danger?: boolean;
+}
 
 interface StoreValue {
   repo: Repo;
@@ -43,8 +49,10 @@ interface StoreValue {
   showToast(msg: string): void;
   /** 방금 미룬 할 일. 있으면 안내에 '되돌리기'가 붙는다 */
   moved: TodoMoved | null;
-  ask: { message: string; ok: string; danger: boolean; resolve: (v: boolean) => void } | null;
+  ask: { message: string; ok: string; danger: boolean; choices?: Choice[]; resolve: (v: boolean | string) => void } | null;
   confirm(message: string, ok?: string, danger?: boolean): Promise<boolean>;
+  /** 여러 가지 중 하나 고르기. 고른 id, 닫으면 null */
+  choose(message: string, choices: Choice[]): Promise<string | null>;
   refreshAuth(): Promise<void>;
   reload(t?: Table): Promise<void>;
   ensureHolidays(years: number[]): void;
@@ -67,7 +75,8 @@ interface StoreValue {
   todoCategory: Category | null;
   canWriteTodo: boolean;
   oneCategory: boolean;
-  saveEvent(e: CalEvent, isNew: boolean): Promise<CalEvent>;
+  /** base = 고치기 시작한 때의 모습. 그사이 상대가 바꾼 칸은 남는다. 안 주면 지금 모습 */
+  saveEvent(e: CalEvent, isNew: boolean, base?: CalEvent): Promise<CalEvent>;
   deleteEvent(e: CalEvent): Promise<void>;
   addComment(e: CalEvent, body: string, photos?: DiaryPhoto[], file?: PdfFile, video?: VideoFile): Promise<Comment>;
   addTodo(date: string, text: string): Promise<void>;
@@ -119,9 +128,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           message,
           ok,
           danger,
-          resolve: (v: boolean) => {
+          resolve: (v) => {
             setAsk(null);
-            resolve(v);
+            resolve(v === true);
+          },
+        });
+      }),
+    [],
+  );
+  const choose = useCallback(
+    (message: string, choices: Choice[]) =>
+      new Promise<string | null>((resolve) => {
+        setAsk({
+          message,
+          ok: '',
+          danger: false,
+          choices,
+          resolve: (v) => {
+            setAsk(null);
+            resolve(typeof v === 'string' ? v : null);
           },
         });
       }),
@@ -274,7 +299,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
   const setCalDays = useCallback(
     (p: { id: string; item?: string | null; add?: string[]; remove?: string[] }) => {
-      if (me) editMembers('setCalDays', p, editTabDays(members, me.userId, p, todayKST()));
+      if (me) editMembers('setCalDays', p, editTabDays(members, me.userId, p, todayLocal()));
     },
     [members, me, editMembers],
   );
@@ -306,8 +331,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   );
 
   const saveEvent = useCallback(
-    async (e: CalEvent, _isNew: boolean) => {
-      const saved = await repo.saveEvent(e);
+    async (e: CalEvent, isNew: boolean, base?: CalEvent) => {
+      const saved = await repo.saveEvent(e, isNew ? null : base);
       setEvents((list) => {
         const i = list.findIndex((x) => x.id === saved.id);
         if (i < 0) return [...list, saved];
@@ -350,7 +375,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       // 앱처럼 각자 자기 목록에(상대 목록에 넣으면 앱에서는 상대 할 일로 보인다)
       const existing = events.find((e) => e.categoryId === cat.id && e.startDate === date && (!e.createdBy || e.createdBy === user?.id));
       if (existing) {
-        await saveEvent({ ...existing, checklist: [...existing.checklist, item] }, false);
+        await saveEvent({ ...existing, checklist: [...existing.checklist, item] }, false, existing);
         return;
       }
       const now = new Date().toISOString();
@@ -389,7 +414,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const plan = src && planTodoMove(events, src, itemId, to, newId(), index);
       if (!src || !plan) return null;
       const at = src.checklist.findIndex((c) => c.id === itemId);
-      for (const e of plan.saves) await saveEvent(e, false);
+      for (const e of plan.saves) {
+        const was = events.find((x) => x.id === e.id);
+        await saveEvent(e, !was, was);
+      }
       if (plan.remove) await deleteEvent(plan.remove);
       return { itemId, from: src.startDate, to, index: at };
     },
@@ -399,7 +427,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     async (itemId: string, to: string) => {
       const m = await applyMove(itemId, to);
       if (!m) return;
-      showToast(movedText(m, todayKST()));
+      showToast(movedText(m, todayLocal()));
       setMoved(m);
       // 누를 것이 있는 안내는 조금 더 오래 둔다
       window.clearTimeout(toastTimer.current);
@@ -426,7 +454,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const e = events.find((x) => x.id === eventId);
       const t = text.trim().slice(0, 200);
       if (!e || !t) return;
-      await saveEvent({ ...e, checklist: [...e.checklist, { id: newId(), text: t, done: false, doneBy: null }] }, false);
+      await saveEvent({ ...e, checklist: [...e.checklist, { id: newId(), text: t, done: false, doneBy: null }] }, false, e);
     },
     [events, saveEvent],
   );
@@ -453,6 +481,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     moved,
     ask,
     confirm,
+    choose,
     refreshAuth,
     reload,
     ensureHolidays,
@@ -504,7 +533,7 @@ function readRoute(): Route {
 export function useRoute(): Route {
   const [route, setRoute] = useState(readRoute);
   useEffect(() => {
-    const on = () => setRoute(readRoute());
+    const on = () => !held && setRoute(readRoute());
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
@@ -527,11 +556,64 @@ if (typeof window !== 'undefined') {
     /* 기록을 못 쓰는 창이면 세지 않고 간다 */
   }
   window.addEventListener('popstate', (e) => {
-    idx = readIdx(e.state);
+    const to = readIdx(e.state);
+    if (held) {
+      // 붙잡아 되돌려 놓은 것: 이제부터 화면은 다시 주소를 따른다(같은 화면이라 그대로)
+      idx = to;
+      window.setTimeout(() => (held = false), 0);
+      return;
+    }
+    const step = to - idx;
+    if (guard && step !== 0) {
+      // 브라우저의 뒤로 가기로 쓰던 것을 두고 나가려 한다: 먼저 되돌려 놓고 묻는다
+      held = true;
+      window.history.go(-step);
+      const g = guard;
+      void g().then((ok) => {
+        if (!ok) return;
+        if (guard === g) guard = null;
+        window.history.go(step);
+      });
+      return;
+    }
+    idx = to;
+  });
+  window.addEventListener('beforeunload', (e) => {
+    if (guard) e.preventDefault();
   });
 }
 
+/** 쓰던 것이 있으면 나가기 전에 묻는 함수(화면 하나만) */
+let guard: (() => Promise<boolean>) | null = null;
+/** 뒤로 가기를 되돌리는 동안 화면을 바꾸지 않는다 */
+let held = false;
+
+/** 고친 것이 있는 동안(dirty) 브라우저의 뒤로 가기·다른 탭 누르기·새로 고침이 말없이 버리지 않게 한다 */
+export function useLeaveGuard(dirty: boolean, ask: () => Promise<boolean>) {
+  const ref = useRef(ask);
+  ref.current = ask;
+  useEffect(() => {
+    if (!dirty) return;
+    const g = () => ref.current();
+    guard = g;
+    return () => {
+      if (guard === g) guard = null;
+    };
+  }, [dirty]);
+}
+/** 저장했거나 버리기로 했다: 더 묻지 않고 나간다 */
+export const dropGuard = () => (guard = null);
+
 export function go(path: string, replace = false) {
+  if (guard) {
+    const g = guard;
+    void g().then((ok) => {
+      if (!ok) return;
+      if (guard === g) guard = null;
+      go(path, replace);
+    });
+    return;
+  }
   const url = `${window.location.pathname}${window.location.search}#${path}`;
   try {
     if (replace) {

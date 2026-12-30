@@ -2,7 +2,8 @@
 // 달력 종류는 셋: 기본 달력(일정 달력과 똑같이 쓴다 = tab 표시가 붙은 카테고리) · 체크 달력 · 생리 주기. 달력 칸은 CalendarView 가 그린다.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ITEM_MAX, ITEM_NAME_MAX, PERIOD_TAB, TAB_MAX, TAB_NAME_MAX, allTabDays, cleanTab, dayGap, itemKey, newItemId, shownTabs, tabRecord, tabSlots, tabSummary } from '../lib/calTabs';
-import { addDays, daysInMonth, diffDays, formatDay, newId, parts, todayKST } from '../lib/dates';
+import { addDays, daysInMonth, diffDays, formatDay, newId, parts, todayLocal } from '../lib/dates';
+import { useToday } from '../lib/useToday';
 import { expandAll } from '../lib/recurrence';
 import { STICKER_MAX, dayStickers, stickersOf } from '../lib/marks';
 import { periodDay, periodDayText, periodSummary } from '../lib/period';
@@ -41,7 +42,7 @@ export function CalTabBar({ tabs, value, onChange, onList }: { tabs: CalTab[]; v
 export function CalListSheet({ value, ym, onPick, onEdit, onClose }: { value: string; ym: string; onPick: (id: string) => void; onEdit: (tab: CalTab | null) => void; onClose: () => void }) {
   const { calTabs, members, me, events, saveCalTab, orderCalTabs } = useStore();
   const [manage, setManage] = useState(false);
-  const today = todayKST();
+  const today = useToday();
   /** 이 달 한 줄: 기본 달력은 이 달 일정 수, 나머지는 lib/calTabs 의 요약 */
   const summary = (t: CalTab) => {
     if (t.kind !== 'events') return tabSummary(t, members, me?.userId ?? null, ym, today);
@@ -141,7 +142,7 @@ export function MarkPanel({ tab, date, ym, onPick }: { tab: CalTab; date: string
   const items = tabSlots(tab).flatMap((s) => (s.item ? [s.item] : []));
   const mine = tabRecord(tab, members, me?.userId ?? null).get(date);
   return (
-    <TabPanel date={date} sub={tabSummary(tab, members, me?.userId ?? null, ym, todayKST()) || '날짜를 두 번 누르면 체크돼요'} label={tab.name}>
+    <TabPanel date={date} sub={tabSummary(tab, members, me?.userId ?? null, ym, todayLocal()) || '날짜를 두 번 누르면 체크돼요'} label={tab.name}>
       {items.map((it) => {
         const on = mine?.item?.id === it.id;
         return (
@@ -169,7 +170,7 @@ export function MarkPanel({ tab, date, ym, onPick }: { tab: CalTab; date: string
  * 삼성 헬스처럼 단추를 누른 동안에만 날짜를 눌러 넣고 뺀다(넣고 빼기는 CalendarView, 누를 때마다 바로 저장).
  */
 export function PeriodPanel({ days, date, editing, onEdit }: { days: string[]; date: string; editing: boolean; onEdit: (on: boolean) => void }) {
-  const today = todayKST();
+  const today = useToday();
   const sum = periodSummary(days, today);
   const next = !sum ? '아직 기록이 없어요' : sum.late ? `예정일 ${sum.late}일 지남` : `다음 생리 ${md(sum.next)} · ${dayGap(sum.next, today)}`;
   return (

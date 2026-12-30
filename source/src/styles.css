@@ -5636,3 +5636,61 @@ button.news-card:disabled {
   font-size: 15px;
   font-weight: 700;
 }
+
+/* ---- 2026-12-30 점검: 고르는 창(세로), 일정의 장소 ---- */
+.dialog-actions.stack {
+  grid-template-columns: 1fr;
+}
+.dialog-actions.stack button {
+  height: 48px;
+}
+.dialog-actions.stack button + button {
+  box-shadow: inset 0 0.5px 0 var(--sep);
+}
+.dialog-actions.stack button:last-child {
+  color: var(--label2);
+}
+.ed-text {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--label);
+  font: inherit;
+  font-size: 17px;
+  padding: 0;
+  outline: none;
+}
+.ed-text::placeholder {
+  color: var(--label3);
+}
+.d-place {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  color: var(--label);
+  font-size: 15px;
+  text-decoration: none;
+}
+.d-place .t {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.d-place .go {
+  color: var(--label2);
+  font-size: 13px;
+  flex: none;
+}
+.auto-row.pick {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  column-gap: 10px;
+}
+.auto-row.pick > .circle-check {
+  grid-row: 1 / span 3;
+  align-self: start;
+}
+.auto-row.pick > :not(.circle-check) {
+  grid-column: 2;
+}

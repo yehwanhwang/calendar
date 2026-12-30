@@ -4,7 +4,8 @@ import { go, useStore } from '../store';
 import { expandAll, onDay } from '../lib/recurrence';
 import { layoutWeek } from '../lib/layout';
 import { BAND_DAYS, ddayLabel, isHearted, upcomingDays, yearsAt, type AnniversaryInfo } from '../lib/anniversary';
-import { WEEKDAYS, addDays, addMonths, daysInMonth, formatDay, formatTime, parts, todayKST, weekday, ymd } from '../lib/dates';
+import { WEEKDAYS, addDays, addMonths, daysInMonth, formatDay, formatTime, parts, todayLocal, weekday, ymd } from '../lib/dates';
+import { useToday } from '../lib/useToday';
 import type { CalEvent, CalTab, ChecklistItem, Occurrence } from '../lib/types';
 import { REPEAT_LABEL } from '../lib/types';
 import { formatLunar } from '../lib/lunar';
@@ -106,7 +107,7 @@ export function CalendarView({
     openListeners.add(setOpenState);
     return () => void openListeners.delete(setOpenState);
   }, []);
-  const today = todayKST();
+  const today = useToday();
 
   // 일정 달력 칸에는 스티커(이모지)만 보인다. 탭 달력에 넣은 것은 탭에서 보고, 여기서는 고른 날 한 줄에 말로만 알린다
   const myMarks = me?.prefs.marks;
@@ -899,7 +900,7 @@ function EventRow({ o, day }: { o: Occurrence; day: string }) {
 /** 그날 할 일: 미리 알림 앱처럼 동그라미를 눌러 체크하고, 바로 아래 줄에 이어서 적는다. 그날 일정의 준비물도 일정 이름을 달고 같이 보인다 */
 function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; preps: PrepTodo[] }) {
   const { todoCategory, canWriteTodo, saveEvent, addTodo, moveTodo, showToast, user, partner } = useStore();
-  const today = todayKST();
+  const today = useToday();
   /** 눌러서 미루기 단추를 펼친 할 일 */
   const [openId, setOpenId] = useState<string | null>(null);
   const [text, setText] = useState('');
