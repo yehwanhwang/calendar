@@ -90,9 +90,9 @@ def home():
 step(home)
 def keep():
     open_('./#/new?d='+day(2)); wait('제목'); tap('제목'); typ('Meeting'); shot('editor')
-    sh('settings','put','system','user_rotation','1'); time.sleep(2.5); shot('editor-land')
+    sh('cmd','window','user-rotation','lock','1'); time.sleep(3); say('회전: '+sh('dumpsys','window','displays').split('cur=')[1][:12]); shot('editor-land')
     ok('눕혀도 쓰던 글이 남음',bool(find('Meeting')),texts()[:300])
-    sh('settings','put','system','user_rotation','0'); time.sleep(2)
+    sh('cmd','window','user-rotation','lock','0'); time.sleep(2)
     sh('cmd','uimode','night','yes'); time.sleep(2.5); ok('다크로 바뀌어도 남음',bool(find('Meeting')),texts()[:300]); shot('editor-dark')
     sh('cmd','uimode','night','no'); time.sleep(2)
     sh('input','keyevent','3'); time.sleep(2); p0=sh('pidof',PKG).strip(); sh('am','kill',PKG); time.sleep(1.5); p1=sh('pidof',PKG).strip()
@@ -133,7 +133,7 @@ def offline():
     launch(); time.sleep(8); ok('연결되면 이어서 보냄','Offline' in evs(),str(list(evs()))); shot('online')
 step(offline)
 def tabs():
-    for u,name,w in [('./#/diary','diary','일기'),('./#/memo','memo','메모'),('./#/activity','talk','대화'),('./#/anniversary','anniversary',''),('./#/day?d='+day(1),'day','Trip'),('./#/todo','todo','할 일')]:
+    for u,name,w in [('./#/diary','diary','일기'),('./#/memo','memo','메모'),('./#/activity','talk','대화'),('./#/anniversary','anniversary',''),('./#/day?d='+day(1),'day','Trip'),('./#/late','late','지난 할 일'),('./#/todo','todo','할 일')]:
         open_(u); time.sleep(1.5); shot(name); ok('화면 '+name,not w or bool(wait(w)),texts()[:300])
     back(); back(); open_('./#/')
     tap('검색'); typ('seoul'); time.sleep(1.5); shot('search'); ok('장소로 찾기',bool(find('Yoga')),texts()[:300]); back(); back()
