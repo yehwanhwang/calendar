@@ -856,15 +856,22 @@ private fun PostponeBar(nextLabel: String, onNext: () -> Unit, onWeek: () -> Uni
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth().background(p.bg)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(p.line))
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("미루기", style = T.sans(13.sp), color = p.muted, maxLines = 1, softWrap = false, modifier = Modifier.padding(end = 4.dp))
-            Pill(nextLabel, filled = true, onClick = onNext)
-            Pill("다음 주", onClick = onWeek)
-            Pill("날짜 고르기", onClick = onPick)
-        }
+        PostponeRow(nextLabel, Modifier.padding(horizontal = 16.dp, vertical = 10.dp), onNext, onWeek, onPick)
+    }
+}
+
+/** 미루기 단추들. 지난 할 일 화면(LateTodosScreen)도 같이 쓴다 */
+@Composable
+internal fun PostponeRow(nextLabel: String, modifier: Modifier, onNext: () -> Unit, onWeek: () -> Unit, onPick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).then(modifier),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("미루기", style = T.sans(13.sp), color = p.muted, maxLines = 1, softWrap = false, modifier = Modifier.padding(end = 4.dp))
+        Pill(nextLabel, filled = true, onClick = onNext)
+        Pill("다음 주", onClick = onWeek)
+        Pill("날짜 고르기", onClick = onPick)
     }
 }
 
@@ -896,7 +903,7 @@ private fun PrepRow(e: CalEvent, item: ChecklistItem, date: String, modifier: Mo
  * 세로로 먼저 움직이면 손을 떼 목록 스크롤에 맡긴다.
  */
 @Composable
-private fun SwipeToDelete(modifier: Modifier = Modifier, onDelete: () -> Unit, content: @Composable () -> Unit) {
+internal fun SwipeToDelete(modifier: Modifier = Modifier, onDelete: () -> Unit, content: @Composable () -> Unit) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }

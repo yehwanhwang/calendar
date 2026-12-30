@@ -41,6 +41,8 @@ sealed interface Screen {
     data object Notify : Screen
     /** 설정 → 휴지통 */
     data object Trash : Screen
+    /** 어제보다 오래된 할 일(할 일 위젯의 '지난 할 일 n개') */
+    data object LateTodos : Screen
 }
 
 object Nav {
@@ -151,6 +153,8 @@ object Nav {
                 if (parts[0] == "new") { sheetOpen = false; push(Screen.Editor(date = d)) }
                 addTodo = parts[0] == "todo"
             }
+            // 할 일 위젯의 '지난 할 일 n개'
+            "late" -> { endCopy(); stack.clear(); tab = Tab.Calendar; push(Screen.LateTodos) }
             "diary", "album" -> { stack.clear(); tab = Tab.Diary }
             "memo" -> { stack.clear(); tab = Tab.Memo }
             "activity" -> { stack.clear(); tab = Tab.Activity }
