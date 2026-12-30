@@ -54,6 +54,8 @@ object Nav {
     var jumpTo by mutableStateOf<String?>(null)
     /** 아래 하루 일정 시트를 펼쳤는지 (평소엔 한 줄로 접혀 달력이 화면을 채운다) */
     var sheetOpen by mutableStateOf(false)
+    /** 위젯의 할 일 '+': 시트의 '할 일 추가' 칸에 커서를 두고 키보드를 띄운다 */
+    var addTodo by mutableStateOf(false)
     /** 메모 탭에서 거르는 카테고리 (null = 전체). 새 메모의 기본 카테고리도 이것 */
     var memoFilter by mutableStateOf<String?>(null)
     /** 일정 복사 중: 이 일정을 달력에서 고른 날들(copyPicks)로 */
@@ -140,6 +142,14 @@ object Nav {
                 stack.clear()
                 tab = Tab.Calendar
                 if (e != null && d != null) push(Screen.AnniversaryDetail(e, d)) else push(Screen.Anniversaries)
+            }
+            // 홈 화면 위젯(widget/Widgets.kt): 날짜 칸, 달력의 '+', 할 일의 '+'
+            "day", "new", "todo" -> {
+                val d = q.split('&').firstOrNull { it.startsWith("d=") }?.substringAfter("d=") ?: Dates.today()
+                endCopy()
+                goHome(d)
+                if (parts[0] == "new") { sheetOpen = false; push(Screen.Editor(date = d)) }
+                addTodo = parts[0] == "todo"
             }
             "diary", "album" -> { stack.clear(); tab = Tab.Diary }
             "memo" -> { stack.clear(); tab = Tab.Memo }

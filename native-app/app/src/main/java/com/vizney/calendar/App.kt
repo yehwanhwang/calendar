@@ -5,6 +5,7 @@ import com.kakao.sdk.common.KakaoSdk
 import com.vizney.calendar.data.Push
 import com.vizney.calendar.data.Repo
 import com.vizney.calendar.data.Updates
+import com.vizney.calendar.widget.Widgets
 
 class App : Application() {
     override fun onCreate() {
@@ -13,5 +14,6 @@ class App : Application() {
         Push.createChannel(this)
         Repo.init(this)
         Updates.init(this)
+        Widgets.init(this)
     }
 }
