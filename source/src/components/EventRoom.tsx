@@ -15,6 +15,7 @@ import { savePhotos } from '../lib/savePhoto';
 import { botProfile, worthReading } from '../lib/bot';
 import { sameRun } from '../lib/chatRun';
 import { BotAvatar, Face } from './BotAvatar';
+import { CopySheet } from './CopySheet';
 import { useRemoveEvent } from './useRemoveEvent';
 import { repeatText as repeatWords } from '../lib/repeatEdit';
 import { remindLabel } from '../lib/remind';
@@ -121,19 +122,30 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   // 하트를 누른 직후 값(서버 답 전). 훅은 아래 '찾을 수 없는 일정' 돌려주기보다 앞에 둔다:
   // 알림을 눌러 열면 일정을 받아 오기 전에 한 번 그려져, 뒤에 두면 훅 수가 달라져 화면이 하얗게 죽는다
   const [heartNow, setHeartNow] = useState<boolean | null>(null);
+  const [copying, setCopying] = useState(false);
+  // 알림을 눌러 막 생긴 일정을 열면 받아 오는 동안 잠깐 없다. '찾을 수 없어요'는 조금 기다렸다가 말한다
+  const [waited, setWaited] = useState(false);
+  const missing = !event || !occ;
+  useEffect(() => {
+    if (!missing) return;
+    void repo.refresh?.();
+    const t = window.setTimeout(() => setWaited(true), 3000);
+    return () => window.clearTimeout(t);
+  }, [missing, repo]);
 
   if (!event || !occ) {
     return (
       <div className="screen">
         <Nav left={<BackButton onClick={() => back('/')} />} />
-        <p className="empty">지워졌거나 찾을 수 없는 일정이에요.</p>
+        <p className="empty">{waited ? '지워졌거나 찾을 수 없는 일정이에요.' : '불러오는 중…'}</p>
       </div>
     );
   }
 
   const cat = catOf(event);
   const isTodo = cat.kind === 'todo';
-  const canCheck = !isTodo || canWriteTodo;
+  // 할 일은 각자 자기 것만 고친다(상대 목록은 읽기만)
+  const canCheck = !isTodo || (canWriteTodo && (!event?.createdBy || event.createdBy === me?.userId));
   // 혼자 쓸 때 이 칸은 대화가 아니라 메모와 AI 에게 묻는 자리다
   const aiOn = !!me?.prefs?.aiConsent;
   const emptyHint = !alone
@@ -338,9 +350,9 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
         line
         left={<BackButton onClick={() => back('/')} />}
         right={
-          isTodo && !canWriteTodo ? undefined : (
+          isTodo && !canCheck ? undefined : (
             <>
-              <TintButton label="일정 복사" onClick={() => go(`/new?copy=${event.id}&date=${occ.date}`)}>
+              <TintButton label="일정 복사" onClick={() => setCopying(true)}>
                 복사
               </TintButton>
               <TintButton onClick={() => void edit()}>편집</TintButton>
@@ -673,6 +685,17 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
             </div>
           </div>
         </Sheet>
+      )}
+      {copying && (
+        <CopySheet
+          event={event}
+          date={occ.date}
+          onClose={() => setCopying(false)}
+          onEdit={() => {
+            setCopying(false);
+            go(`/new?copy=${event.id}&date=${occ.date}`);
+          }}
+        />
       )}
       {playing && <VideoViewer video={playing} onClose={() => setPlaying(null)} />}
       {viewer && <Viewer photos={viewer.photos} start={viewer.start} onClose={() => setViewer(null)} />}

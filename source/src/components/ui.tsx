@@ -1,3 +1,4 @@
+import { PhotoImg } from './DiaryView';
 import { useId, type ReactNode } from 'react';
 import { go } from '../store';
 import { useBackClose } from '../lib/backstack';
@@ -267,10 +268,10 @@ export function Dot({ color, small = false }: { color: ColorName; small?: boolea
 }
 
 /** 사람 동그라미: 나는 검정 원, 상대는 테두리 (흑백) */
-export function Avatar({ mine, name }: { mine: boolean; name: string }) {
+export function Avatar({ mine, name, photo }: { mine: boolean; name: string; photo?: { f: string; t: string } | null }) {
   return (
     <span className={`avatar ${mine ? 'mine' : ''}`} aria-hidden="true">
-      {name.slice(0, 1) || '?'}
+      {photo ? <PhotoImg photo={{ ...photo, w: 1, h: 1 }} eager alt="" /> : name.slice(0, 1) || '?'}
     </span>
   );
 }

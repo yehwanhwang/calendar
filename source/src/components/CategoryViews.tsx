@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { go, useStore } from '../store';
 import type { Category, ColorName, Member, Who } from '../lib/types';
 import { COLORS, ROLE_PAIR, isEventCat, ownerLabel } from '../lib/types';
+import { PARTNER_TODOS } from '../lib/prepTodos';
 import { partnerCall } from '../lib/brand';
 import { newId } from '../lib/dates';
 import { Dot, Icon, Segmented, Sheet, Switch, TintButton } from './ui';
@@ -49,6 +50,16 @@ export function CategoryFilterSheet({ onClose }: { onClose: () => void }) {
             );
           })}
         </div>
+        {!alone && (
+          <div className="group">
+            <button type="button" className="row" role="checkbox" aria-checked={hidden.has(PARTNER_TODOS)} onClick={() => void toggleHidden(PARTNER_TODOS)}>
+              <span className={`cat-check ${hidden.has(PARTNER_TODOS) ? 'on' : ''}`} aria-hidden="true">
+                {hidden.has(PARTNER_TODOS) && <Icon name="check" size={13} weight={2.8} />}
+              </span>
+              <span className="k">{partnerCall(partner?.name)} 할 일도 보기</span>
+            </button>
+          </div>
+        )}
         <p className="group-foot">{alone ? '끈 카테고리는 달력에서 가려져요. 다시 켜면 보여요.' : `끈 카테고리는 내 달력에서만 가려져요. ${partnerCall(partner?.name)} 달력에는 그대로 보여요.`}</p>
         <div className="group">
           <button

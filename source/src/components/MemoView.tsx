@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { go, useStore } from '../store';
+import { dropGuard, go, useLeaveGuard, useStore } from '../store';
 import type { Category, Memo } from '../lib/types';
 import { isEventCat } from '../lib/types';
 import { formatStamp, newId } from '../lib/dates';
@@ -8,6 +8,7 @@ import { Dot, IconBtn, Nav, SettingsButton, Sheet, TintButton } from './ui';
 export function MemoView({ openId }: { openId: string | null }) {
   const { memos, repo, reload, showToast, nameOf, confirm, categories, alone } = useStore();
   const [editing, setEditing] = useState<Memo | null>(null);
+  const isNewMemo = !!editing && !editing.createdBy && !memos.some((m) => m.id === editing.id);
   // 카테고리로 거르기: null = 전체
   const [filter, setFilter] = useState<string | null>(null);
   const memoCats = categories.filter(isEventCat);
@@ -42,7 +43,8 @@ export function MemoView({ openId }: { openId: string | null }) {
       return;
     }
     try {
-      await repo.saveMemo({ ...m, title });
+      // 고치기 시작한 때의 모습도 보내 그사이 상대가 고친 칸을 살린다
+      await repo.saveMemo({ ...m, title }, before && editing && !isNewMemo ? editing : null);
       await reload('memos');
       setEditing(null);
     } catch (e) {
@@ -119,7 +121,7 @@ export function MemoView({ openId }: { openId: string | null }) {
         <MemoSheet
           memo={editing}
           categories={memoCats}
-          isNew={!memos.some((m) => m.id === editing.id)}
+          isNew={isNewMemo}
           onClose={() => setEditing(null)}
           onSave={save}
           onDelete={remove}
@@ -147,7 +149,11 @@ function MemoSheet({
   onDelete: (m: Memo) => void;
   onToEvent: (m: Memo) => void;
 }) {
+  const { confirm } = useStore();
   const [m, setM] = useState(memo);
+  const dirty = m.title !== memo.title || m.body !== memo.body || (m.categoryId ?? null) !== (memo.categoryId ?? null);
+  const askDrop = () => confirm(isNew ? '쓰던 메모를 버릴까요?' : '고친 내용을 버릴까요?', '버리기');
+  useLeaveGuard(dirty, askDrop);
   // 고른 카테고리 칩이 보이게 처음에 한 번 옆으로 밀어 둔다
   const chipsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -159,7 +165,7 @@ function MemoSheet({
     <Sheet
       title={isNew ? '새 메모' : '메모'}
       onClose={() => onSave(m)}
-      left={<TintButton onClick={onClose}>취소</TintButton>}
+      left={<TintButton onClick={async () => (!dirty || (await askDrop())) && onClose()}>취소</TintButton>}
       right={
         <TintButton bold onClick={() => onSave(m)}>
           완료
@@ -188,7 +194,7 @@ function MemoSheet({
           </div>
         </div>
         <div className="group">
-          <button type="button" className="row blue" onClick={() => onToEvent(m)}>
+          <button type="button" className="row blue" onClick={() => (dropGuard(), onToEvent(m))}>
             이 메모로 일정 만들기
           </button>
           {!isNew && (

@@ -669,6 +669,13 @@ export const localRepo: Repo = {
   /** 미리보기: AI 대신 그럴듯한 초안을 만든다 */
   async ai<T>(fn: string, p: Record<string, unknown> = {}): Promise<T> {
     await new Promise((r) => setTimeout(r, 400));
+    if (fn === 'saveAvatar') {
+      const data = load();
+      const m = data.members.find((x) => x.userId === data.me);
+      if (m) m.avatar = (p.avatar as { f: string; t: string } | null) ?? null;
+      changed('members');
+      return {} as T;
+    }
     if (fn === 'setAiConsent') {
       const data = load();
       const m = data.members.find((x) => x.userId === data.me);

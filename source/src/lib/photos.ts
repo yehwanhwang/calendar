@@ -80,6 +80,23 @@ export async function preparePhoto(file: File, opts: { chat?: boolean } = {}): P
   return { full: full.blob, thumb: thumb.blob, w: full.w, h: full.h, takenOn, preview: URL.createObjectURL(thumb.blob) };
 }
 
+/** 프로필 사진: 가운데 정사각형으로 잘라 640·200px(앱의 자르기 화면과 같은 크기) */
+export async function squarePhoto(file: File): Promise<{ full: Blob; thumb: Blob; preview: string }> {
+  const img = await decode(file);
+  const w = 'naturalWidth' in img ? img.naturalWidth : img.width;
+  const h = 'naturalHeight' in img ? img.naturalHeight : img.height;
+  const side = Math.min(w, h);
+  const cut = (size: number) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    c.getContext('2d')!.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, size, size);
+    return new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('사진을 바꾸지 못했어요.'))), 'image/jpeg', 0.9));
+  };
+  const [full, thumb] = await Promise.all([cut(640), cut(200)]);
+  if ('close' in img) img.close();
+  return { full, thumb, preview: URL.createObjectURL(thumb) };
+}
+
 /** JPEG 의 EXIF 에서 찍은 날(DateTimeOriginal)을 읽는다 */
 export async function exifDate(file: Blob): Promise<string | null> {
   const buf = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());

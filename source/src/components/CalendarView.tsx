@@ -4,7 +4,7 @@ import { go, useStore } from '../store';
 import { expandAll, onDay } from '../lib/recurrence';
 import { layoutWeek } from '../lib/layout';
 import { BAND_DAYS, ddayLabel, isHearted, upcomingDays, yearsAt, type AnniversaryInfo } from '../lib/anniversary';
-import { WEEKDAYS, addDays, addMonths, daysInMonth, formatDay, formatTime, parts, todayLocal, weekday, ymd } from '../lib/dates';
+import { WEEKDAYS, addDays, addMonths, daysInMonth, formatDay, formatTime, parts, weekday, ymd } from '../lib/dates';
 import { useToday } from '../lib/useToday';
 import type { CalEvent, CalTab, ChecklistItem, Occurrence } from '../lib/types';
 import { REPEAT_LABEL } from '../lib/types';
@@ -147,7 +147,12 @@ export function CalendarView({
   const evTabId = evTab?.id;
   const visible = useMemo(() => (evTabId ? events.filter((e) => e.categoryId === evTabId) : shown.filter((e) => !(e.categoryId && tabCats.has(e.categoryId)))), [events, shown, tabCats, evTabId]);
   const calEvents = useMemo(() => (todoId ? visible.filter((e) => e.categoryId !== todoId) : visible), [visible, todoId]);
-  const todoLists = useMemo(() => (todoId ? visible.filter((e) => e.categoryId === todoId) : []), [visible, todoId]);
+  // 할 일은 각자 자기 목록만(앱·위젯과 같게). 상대 것은 카테고리 창의 '상대 할 일도 보기'를 켰을 때만 읽기로 보인다
+  const showPartnerTodos = hidden.has(PARTNER_TODOS);
+  const todoLists = useMemo(
+    () => (todoId ? visible.filter((e) => e.categoryId === todoId && (!e.createdBy || e.createdBy === me?.userId || showPartnerTodos)) : []),
+    [visible, todoId, me?.userId, showPartnerTodos],
+  );
 
   const eventOccs = useMemo(() => expandAll(calEvents, first, last), [calEvents, first, last]);
   // 체크 달력·생리 달력은 막대 없이 날짜 아래 원만 그린다
@@ -167,7 +172,7 @@ export function CalendarView({
     return m;
   }, [todoLists]);
   // 일정 준비물도 그날 할 일로 같이 센다(2026-12-22 사용자 '준비물도 할 일에 포함돼서 밖에서 같이 보여야')
-  const prepByDate = useMemo(() => prepTodos(calEvents, catOf, me?.role ?? null, hidden.has(PARTNER_TODOS), today), [calEvents, catOf, me?.role, hidden, today]);
+  const prepByDate = useMemo(() => prepTodos(calEvents, catOf, me?.role ?? null, showPartnerTodos, today), [calEvents, catOf, me?.role, showPartnerTodos, today]);
   // 날짜마다 그날 일정 (칸마다 다시 세지 않게 한 번에)
   const byDate = useMemo(() => {
     const m = new Map<string, Occurrence[]>();
@@ -233,15 +238,15 @@ export function CalendarView({
       if (!onCalendarRoute()) go('/');
       return;
     }
-    // 일정도 할 일도 없는 빈 날은 바로 그 날짜로 일정 만들기 (돌아오면 그 날이 골라져 있게)
-    const empty = !byDate.has(date) && (todoByDate.get(date) ?? []).every((e) => e.checklist.length === 0);
-    if (empty) {
-      if (date !== cursor.selected) setCursor({ y: cursor.y, m: cursor.m, selected: date });
-      go(newUrl(date));
+    // 앱과 같게: 처음 누르면 고르기만 하고, 고른 빈 날을 한 번 더 누르면 그 날짜로 일정 만들기, 일정이 있는 날이면 시트 펼치기·접기
+    const empty = !byDate.has(date) && !(prepByDate.get(date) ?? []).length && (todoByDate.get(date) ?? []).every((e) => e.checklist.length === 0);
+    if (date !== cursor.selected) {
+      setCursor({ y: cursor.y, m: cursor.m, selected: date });
+      if (empty && open) setOpen(false);
       return;
     }
-    if (date === cursor.selected) setOpen(!open);
-    else setCursor({ y: cursor.y, m: cursor.m, selected: date });
+    if (empty && !open) go(newUrl(date));
+    else setOpen(!open);
   };
   const move = (delta: number) => {
     const n = addMonths(cursor.y, cursor.m, delta);
@@ -827,7 +832,8 @@ function AnniversaryListSheet({ events, today, onClose }: { events: CalEvent[]; 
               className="row ann-row"
               onClick={() => {
                 onClose();
-                go(`/event/${a.event.id}?d=${a.date}`);
+                // 매년 돌아오는 기념일은 제안 화면, 그 밖은 그 일정으로(앱과 같게)
+                go(a.event.isAnniversary ? `/anniversary?e=${a.event.id}&d=${a.date}` : `/event/${a.event.id}?d=${a.date}`);
               }}
             >
               <DayIcon />
@@ -899,30 +905,49 @@ function EventRow({ o, day }: { o: Occurrence; day: string }) {
 
 /** 그날 할 일: 미리 알림 앱처럼 동그라미를 눌러 체크하고, 바로 아래 줄에 이어서 적는다. 그날 일정의 준비물도 일정 이름을 달고 같이 보인다 */
 function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; preps: PrepTodo[] }) {
-  const { todoCategory, canWriteTodo, saveEvent, addTodo, moveTodo, showToast, user, partner } = useStore();
+  const { todoCategory, canWriteTodo, saveEvent, deleteEvent, addTodo, moveTodo, showToast, user, nameOf } = useStore();
   const today = useToday();
   /** 눌러서 미루기 단추를 펼친 할 일 */
   const [openId, setOpenId] = useState<string | null>(null);
+  /** 고치는 중인 글 */
+  const [draft, setDraft] = useState('');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const items: Array<{ e: CalEvent; c: ChecklistItem; occ?: Occurrence }> = [...lists.flatMap((e) => e.checklist.map((c) => ({ e, c }))), ...preps];
   const done = items.filter((x) => x.c.done).length;
+  const mine = (e: CalEvent) => canWriteTodo && (!e.createdBy || e.createdBy === user?.id);
+  const myList = lists.find(mine);
 
   const toggle = async (e: CalEvent, id: string) => {
     const list = e.checklist.map((c) => (c.id === id ? { ...c, done: !c.done, doneBy: !c.done ? (user?.id ?? null) : null } : c));
     try {
-      await saveEvent({ ...e, checklist: list }, false);
+      await saveEvent({ ...e, checklist: list }, false, e);
     } catch (err) {
       showToast((err as Error).message);
     }
   };
 
-  const postpone = async (id: string, to: string) => {
+  /** 고친 글 저장. 비우면 그 할 일을 지운다(목록이 비면 목록째) */
+  const saveText = async (e: CalEvent, c: ChecklistItem, value: string) => {
+    const t = value.trim();
+    if (t === c.text) return;
+    const list = t ? e.checklist.map((x) => (x.id === c.id ? { ...x, text: t } : x)) : e.checklist.filter((x) => x.id !== c.id);
+    try {
+      if (list.length) await saveEvent({ ...e, checklist: list }, false, e);
+      else await deleteEvent(e);
+    } catch (err) {
+      showToast((err as Error).message);
+    }
+  };
+
+  const postpone = async (e: CalEvent, c: ChecklistItem, to: string) => {
     if (busy) return;
     setBusy(true);
     setOpenId(null);
     try {
-      await moveTodo(id, to);
+      // 고치던 글을 먼저 저장하고 옮긴다
+      if (draft.trim() && draft.trim() !== c.text) await saveText(e, c, draft);
+      await moveTodo(c.id, to);
     } catch (err) {
       showToast((err as Error).message);
     } finally {
@@ -955,27 +980,36 @@ function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; pre
 
   return (
     <div className={`todo-card c-${todoCategory?.color ?? 'gray'}`}>
-      <button type="button" className="todo-head" disabled={!lists[0]} onClick={() => lists[0] && go(`/event/${lists[0].id}?d=${date}`)}>
+      <button type="button" className="todo-head" disabled={!myList} onClick={() => myList && go(`/event/${myList.id}?d=${date}`)}>
         <span>
           <Icon name="checklist" size={16} weight={2.2} />
           {todoCategory?.name ?? '할 일'}
-          {!canWriteTodo && partner && <small className="owner">· {partner.name}</small>}
         </span>
         {items.length > 0 && (
           <span className="count">
             {done}/{items.length}
-            {lists[0] && <Icon name="right" size={14} />}
+            {myList && <Icon name="right" size={14} />}
           </span>
         )}
       </button>
       {items.map(({ e, c, occ }) => {
-        // 내 할 일이고 아직 안 했으면 글을 눌러 미룬다
-        const movable = !occ && !c.done && canWriteTodo && (!e.createdBy || e.createdBy === user?.id);
-        const open = movable && openId === c.id;
+        // 내 할 일은 글을 눌러 고치고(비우거나 X 면 지움), 아직 안 했으면 아래에서 미룬다
+        const editable = !occ && mine(e);
+        const open = editable && openId === c.id;
+        const close = () => setOpenId((x) => (x === c.id ? null : x));
         return (
-          <div key={c.id} className="todo-row">
+          <div
+            key={c.id}
+            className="todo-row"
+            onBlur={(ev) => {
+              // 미루기 단추로 옮겨 간 것이 아니면 저장하고 접는다
+              if (!open || ev.currentTarget.contains(ev.relatedTarget as Node | null)) return;
+              close();
+              void saveText(e, c, draft);
+            }}
+          >
             <div className={`todo-item ${c.done ? 'done' : ''}`}>
-              {canWriteTodo || occ ? (
+              {editable || occ ? (
                 <button type="button" className={`circle-check ${c.done ? 'on' : ''}`} role="checkbox" aria-checked={c.done} aria-label={c.text} onClick={() => toggle(e, c.id)}>
                   {c.done && <Icon name="check" size={13} weight={2.6} />}
                 </button>
@@ -984,31 +1018,67 @@ function TodoCard({ date, lists, preps }: { date: string; lists: CalEvent[]; pre
                   {c.done && <Icon name="check" size={13} weight={2.6} />}
                 </span>
               )}
-              {movable ? (
-                <button type="button" className="txt" aria-expanded={open} title="미루기" onClick={() => setOpenId(open ? null : c.id)}>
+              {open ? (
+                <>
+                  <input
+                    className="txt"
+                    autoFocus
+                    value={draft}
+                    maxLength={200}
+                    enterKeyHint="done"
+                    aria-label={`${c.text} 고치기`}
+                    onChange={(ev) => setDraft(ev.target.value)}
+                    onKeyDown={(ev) => {
+                      if (ev.key === 'Enter' && !ev.nativeEvent.isComposing && ev.keyCode !== 229) ev.currentTarget.blur();
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="txt-x"
+                    aria-label={`${c.text} 지우기`}
+                    onMouseDown={(ev) => ev.preventDefault()}
+                    onClick={() => {
+                      close();
+                      void saveText(e, c, '');
+                    }}
+                  >
+                    <Icon name="close" size={16} />
+                  </button>
+                </>
+              ) : editable ? (
+                <button
+                  type="button"
+                  className="txt"
+                  aria-label={`${c.text} 고치기`}
+                  onClick={() => {
+                    setDraft(c.text);
+                    setOpenId(c.id);
+                  }}
+                >
                   {c.text}
                 </button>
               ) : (
                 <span className="txt">{c.text}</span>
               )}
+              {!occ && !editable && <span className="by">{nameOf(e.createdBy)}</span>}
               {occ && (
                 <button type="button" className="todo-from" aria-label={`${e.title} 일정 열기`} onClick={() => go(`/event/${e.id}?d=${occ.date}`)}>
                   {e.title}
                 </button>
               )}
             </div>
-            {open && (
+            {open && !c.done && (
               <div className="todo-move" role="group" aria-label={`${c.text} 미루기`}>
                 <small>미루기</small>
-                <button type="button" className="on" onClick={() => void postpone(c.id, postponeTo(date, today))}>
+                <button type="button" className="on" onClick={() => void postpone(e, c, postponeTo(date, today))}>
                   {nextLabel(date, today)}
                 </button>
-                <button type="button" onClick={() => void postpone(c.id, nextWeek(date, today))}>
+                <button type="button" onClick={() => void postpone(e, c, nextWeek(date, today))}>
                   다음 주
                 </button>
                 <label>
                   날짜 고르기
-                  <input type="date" className="ed-native" aria-label="미룰 날짜 고르기" value={postponeTo(date, today)} onClick={openPicker} onChange={(ev) => ev.target.value && void postpone(c.id, ev.target.value)} />
+                  <input type="date" className="ed-native" aria-label="미룰 날짜 고르기" value={postponeTo(date, today)} onClick={openPicker} onChange={(ev) => ev.target.value && void postpone(e, c, ev.target.value)} />
                 </label>
               </div>
             )}

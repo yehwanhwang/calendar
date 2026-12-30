@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { go, useStore, withNim } from '../store';
+import { go, useLeaveGuard, useStore, withNim } from '../store';
 import type { DiaryPhoto, DiaryPost } from '../lib/types';
 import { formatDay, newId, parts, todayLocal } from '../lib/dates';
 import { preparePhoto, type PreparedPhoto } from '../lib/photos';
@@ -189,7 +189,7 @@ function PostCard({ post, highlight, onEdit, onOpen }: { post: DiaryPost; highli
   return (
     <article ref={ref} className={`post ${highlight ? 'highlight' : ''}`} aria-label={`${label} 일기`}>
       <header className="post-head">
-        <Avatar mine={!!author && author.userId === me?.userId} name={author?.name ?? '?'} />
+        <Avatar mine={!!author && author.userId === me?.userId} name={author?.name ?? '?'} photo={author?.avatar} />
         <span className="who">
           <b>{authorName}</b>
           <small>{label}</small>
@@ -220,7 +220,7 @@ function PostCard({ post, highlight, onEdit, onOpen }: { post: DiaryPost; highli
         <ul className="post-comments">
           {shown.map((c) => (
             <li key={c.id}>
-              <Avatar mine={c.authorId === me?.userId} name={nameFor(c.authorId)} />
+              <Avatar mine={c.authorId === me?.userId} name={nameFor(c.authorId)} photo={members.find((m) => m.userId === c.authorId)?.avatar} />
               <span className="c-text">
                 <b>{nameFor(c.authorId)}</b> {c.body}
               </span>
@@ -234,7 +234,7 @@ function PostCard({ post, highlight, onEdit, onOpen }: { post: DiaryPost; highli
             const who = members.find((m) => m.userId === c.authorId);
             return (
               <li key={c.id}>
-                <Avatar mine={!!who && who.userId === me?.userId} name={who?.name ?? '?'} />
+                <Avatar mine={!!who && who.userId === me?.userId} name={who?.name ?? '?'} photo={who?.avatar} />
                 <div className="c-main">
                   <p>
                     <b>{nameFor(c.authorId)}</b> {c.body}
@@ -255,9 +255,9 @@ function PostCard({ post, highlight, onEdit, onOpen }: { post: DiaryPost; highli
       )}
       <p className="post-time">{ago(post.createdAt)}</p>
       <div className="post-reply">
-        <Avatar mine name={me?.name ?? '?'} />
+        <Avatar mine name={me?.name ?? '?'} photo={me?.avatar} />
         <input
-          placeholder={`${authorName}님에게 댓글 달기…`}
+          placeholder={post.createdBy === me?.userId ? '댓글 달기…' : `${authorName}님에게 댓글 달기…`}
           aria-label="댓글"
           value={text}
           enterKeyHint="send"
@@ -378,7 +378,7 @@ function SavedThumb({ photo }: { photo: DiaryPhoto }) {
 
 /** 새 일기 쓰기·고치기 */
 function DiaryEditor({ post, onClose }: { post: DiaryPost | null; onClose: () => void }) {
-  const { repo, showToast } = useStore();
+  const { repo, showToast, confirm } = useStore();
   const [slots, setSlots] = useState<Slot[]>(() => (post?.photos ?? []).map((p) => ({ key: p.f, kind: 'saved' as const, photo: p })));
   const [date, setDate] = useState(post?.date ?? todayLocal());
   const [dateTouched, setDateTouched] = useState(!!post);
@@ -505,15 +505,19 @@ function DiaryEditor({ post, onClose }: { post: DiaryPost | null; onClose: () =>
     }
   };
 
-  const close = () => {
-    if (!progress) onClose();
+  const dirty = body.trim() !== (post?.body ?? '').trim() || slots.map((s) => s.key).join() !== (post?.photos ?? []).map((p) => p.f).join() || (!!post && date !== post.date);
+  const askDrop = () => confirm(post ? '고친 내용을 버릴까요?' : '쓰던 일기를 버릴까요? 고른 사진도 같이 버려요.', '버리기');
+  useLeaveGuard(dirty, askDrop);
+  const close = async () => {
+    if (progress || (dirty && !(await askDrop()))) return;
+    onClose();
   };
 
   return (
     <Sheet
       title={post ? '일기 고치기' : '새 일기'}
-      onClose={close}
-      left={<TintButton onClick={close}>취소</TintButton>}
+      onClose={() => void close()}
+      left={<TintButton onClick={() => void close()}>취소</TintButton>}
       right={
         <TintButton bold disabled={busy || !!progress} onClick={() => void save()}>
           {post ? '완료' : '올리기'}
@@ -587,7 +591,7 @@ function DiaryEditor({ post, onClose }: { post: DiaryPost | null; onClose: () =>
             {progress.total ? `사진 올리는 중 ${progress.done}/${progress.total}…` : '저장하는 중…'} 화면을 닫지 말아 주세요.
           </p>
         ) : (
-          <p className="group-foot">사진은 긴 변 2560px 고화질로 구글 드라이브에 저장돼요. 첫 사진이 대표 사진이에요.</p>
+          <p className="group-foot">사진은 긴 변 2560px 고화질로 저장돼요. 첫 사진이 대표 사진이에요.</p>
         )}
       </div>
     </Sheet>

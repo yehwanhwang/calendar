@@ -13,7 +13,7 @@ import { BotAvatar, Face } from './BotAvatar';
 import { Icon, Nav, SettingsButton } from './ui';
 
 const PUSH_TEXT: Partial<Record<PushResult, string>> = {
-  'no-key': '서버에 알림 키가 아직 없어요. 시트의 Apps Script 에서 setup 을 한 번 실행해 주세요.',
+  'no-key': '알림을 준비하고 있어요. 잠시 뒤에 다시 해 주세요.',
   'ios-home': '아이폰은 공유 버튼 > 홈 화면에 추가 후, 홈 화면의 앱에서 켜 주세요.',
   unsupported: '이 브라우저는 폰 알림을 지원하지 않아요.',
   denied: '알림이 막혀 있어요. 폰 설정에서 이 앱의 알림을 허용해 주세요.',

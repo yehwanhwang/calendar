@@ -18,6 +18,8 @@ import { BotAvatar } from './BotAvatar';
 import { isEventCat, ownerLabel } from '../lib/types';
 import { APP_DOWNLOAD_URL, BRAND_NAME, LEGAL_PAGES_LIVE, PRIVACY_URL, TERMS_URL, partnerCall } from '../lib/brand';
 import { CategoryEditorSheet, blankCategory } from './CategoryViews';
+import { ProfileSheet } from './ProfileSheet';
+import { downloadBackup } from '../lib/backup';
 import { TrashSheet } from './TrashSheet';
 
 const PUSH_TEXT: Record<PushResult, string> = {
@@ -37,6 +39,7 @@ export function SettingsView() {
   const [naming, setNaming] = useState(false);
   const [botEditing, setBotEditing] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
   // 내 AI 키(Claude/ChatGPT): 설정을 열 때 한 번 받아 온다
   const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [keyOpen, setKeyOpen] = useState(false);
@@ -128,17 +131,17 @@ export function SettingsView() {
       <div className="group-wrap">
         <p className="group-label">{alone ? '나' : '우리'}</p>
         <div className="group">
-          <button type="button" className="row" disabled={!me} onClick={() => setNaming(true)} aria-label="부르는 이름 바꾸기">
-            <Avatar mine name={me?.name ?? user?.name ?? '나'} />
+          <button type="button" className="row" disabled={!me} onClick={() => setNaming(true)} aria-label="내 프로필 바꾸기">
+            <Avatar mine name={me?.name ?? user?.name ?? '나'} photo={me?.avatar} />
             <span className="k">{me?.name ?? user?.name ?? '나'}</span>
-            <span className="v">{alone ? '이름 바꾸기' : '나 · 이름 바꾸기'}</span>
+            <span className="v">{alone ? '이름·사진' : '나 · 이름·사진'}</span>
             <span className="chev">
               <Icon name="right" size={16} />
             </span>
           </button>
           {partner && (
             <div className="row">
-              <Avatar mine={false} name={partner.name} />
+              <Avatar mine={false} name={partner.name} photo={partner.avatar} />
               <span className="k">{partner.name}</span>
               <span className="v">{together ? '함께 쓰는 사람' : '아직 돌아오지 않았어요'}</span>
             </div>
@@ -154,7 +157,29 @@ export function SettingsView() {
               </div>
             ))}
         </div>
-        {!together && multi && <p className="group-foot">혼자 써도 돼요. 같이 쓰고 싶을 때 한 사람을 초대하면 같은 캘린더를 함께 봐요.</p>}
+        {!together && multi && (
+          <>
+            <div className="group">
+              <button type="button" className="row blue" onClick={() => go('/join')}>
+                받은 초대 코드로 들어가기
+              </button>
+            </div>
+            <p className="group-foot">혼자 써도 돼요. 한 사람을 초대하거나, 받은 코드로 들어가면 같은 캘린더를 함께 봐요.</p>
+          </>
+        )}
+        {together && !isDemo && (
+          <div className="group">
+            <button type="button" className="row" onClick={() => go('/free')}>
+              <span className="k two-line">
+                둘 다 쉬는 날
+                <span className="sub">일정을 보고 둘 다 쉬는 날을 찾아 함께 할 일을 제안해요</span>
+              </span>
+              <span className="chev">
+                <Icon name="right" size={16} />
+              </span>
+            </button>
+          </div>
+        )}
 
         <p className="group-label">카테고리</p>
         <div className="group">
@@ -252,6 +277,27 @@ export function SettingsView() {
               <Icon name="right" size={16} />
             </span>
           </button>
+          <button
+            type="button"
+            className="row"
+            disabled={saving}
+            onClick={async () => {
+              setSaving(true);
+              try {
+                await downloadBackup(repo);
+              } catch (e) {
+                showToast((e as Error).message);
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            <span className="k two-line">
+              내 데이터 내려받기
+              <span className="sub">{saving ? '모으는 중…' : '일정·메모·일기 글을 파일 하나로 받아요(사진은 빼고)'}</span>
+            </span>
+            <Icon name="download" size={18} />
+          </button>
         </div>
 
         {native ? (
@@ -325,7 +371,11 @@ export function SettingsView() {
                 type="button"
                 className="row"
                 onClick={async () => {
-                  if (!(await confirm('로그아웃할까요? 다시 카카오로 로그인하면 이어서 쓸 수 있어요.', '로그아웃', false))) return;
+                  const left = repo.unsent?.() ?? 0;
+                  const ok = left
+                    ? await confirm(`아직 서버에 보내지 못한 것이 ${left}개 있어요. 지금 로그아웃하면 그것은 사라져요. 인터넷에 연결된 뒤 로그아웃하는 게 좋아요.`, '그래도 로그아웃')
+                    : await confirm('로그아웃할까요? 다시 카카오로 로그인하면 이어서 쓸 수 있어요.', '로그아웃', false);
+                  if (!ok) return;
                   await repo.signOut();
                   await refreshAuth();
                 }}
@@ -358,56 +408,13 @@ export function SettingsView() {
         </p>
       </div>
       {editing && <CategoryEditorSheet category={editing} onClose={() => setEditing(null)} />}
-      {naming && me && <NameSheet current={me.name} onClose={() => setNaming(false)} />}
+      {naming && me && <ProfileSheet onClose={() => setNaming(false)} />}
       {botEditing && <BotSheet status={aiStatus} onSaved={setAiStatus} onClose={() => setBotEditing(false)} />}
       {trashOpen && <TrashSheet onClose={() => setTrashOpen(false)} />}
       {keyOpen && <AiKeySheet status={aiStatus} onClose={() => setKeyOpen(false)} onSaved={setAiStatus} />}
     </div>
   );
 }
-
-/** 부르는 이름(애칭). 짝 화면·알림·내 이름을 딴 카테고리에 이 이름으로 보인다. */
-function NameSheet({ current, onClose }: { current: string; onClose: () => void }) {
-  const { repo, reload, showToast, partner } = useStore();
-  const [name, setName] = useState(current);
-  const [busy, setBusy] = useState(false);
-  const save = async () => {
-    const n = name.trim();
-    if (!n || n === current.trim()) return onClose();
-    setBusy(true);
-    try {
-      await repo.saveName(n);
-      await reload('members');
-      await reload('categories');
-      onClose();
-    } catch (e) {
-      showToast((e as Error).message);
-      setBusy(false);
-    }
-  };
-  return (
-    <Sheet
-      title="부르는 이름"
-      onClose={onClose}
-      left={<TintButton onClick={onClose}>취소</TintButton>}
-      right={
-        <TintButton bold disabled={busy || !name.trim()} onClick={save}>
-          완료
-        </TintButton>
-      }
-    >
-      <div className="group-wrap">
-        <div className="group">
-          <label className="row">
-            <input value={name} maxLength={20} autoFocus placeholder="이름이나 애칭" aria-label="부르는 이름" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} />
-          </label>
-        </div>
-        <p className="group-foot">달력·알림에서 {partner ? partnerCall(partner.name) + '에게도 ' : ''}이 이름으로 보여요. 애칭도 괜찮아요.</p>
-      </div>
-    </Sheet>
-  );
-}
-
 
 /**
  * 대화 속 AI 의 이름·프사 바꾸기(둘에게 같게 보인다, 서버 setBotProfile)와 내 지침(나만, 서버 setAiGuide).

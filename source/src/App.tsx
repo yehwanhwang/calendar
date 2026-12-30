@@ -8,6 +8,9 @@ import { DiaryView } from './components/DiaryView';
 import { ActivityView } from './components/ActivityView';
 import { SearchView } from './components/SearchView';
 import { InviteView } from './components/InviteView';
+import { JoinOtherView } from './components/JoinOtherView';
+import { AnniversaryView } from './components/AnniversaryView';
+import { FreeTimeView } from './components/FreeTimeView';
 import { SettingsView } from './components/SettingsView';
 import { JoinView, LoginView } from './components/AuthViews';
 import { Avatar, Icon, TabIcon, type IconName } from './components/ui';
@@ -18,7 +21,7 @@ import { closeTop, useBackClose } from './lib/backstack';
 import { isDemo } from './lib/config';
 import { useToday } from './lib/useToday';
 import { useWide } from './lib/wide';
-import { BRAND_NAME } from './lib/brand';
+import { BRAND_NAME, INVITE_LENGTH, pendingInvite } from './lib/brand';
 import { isAndroid, leaveInApp, openWays, stayInApp, waysOut } from './lib/device';
 
 export default function App() {
@@ -140,6 +143,12 @@ function Shell() {
     if (ready && (isNativeApp() || pushState() === 'on')) void enablePush(repo).catch(() => undefined);
   }, [ready, repo]);
 
+  // 이미 캘린더를 쓰는 사람이 초대 링크를 열었으면 들어갈지 묻는 화면으로
+  useEffect(() => {
+    if (phase !== 'ready' || !repo.coupleInfo().multi) return;
+    if (pendingInvite().length === INVITE_LENGTH) go('/join', true);
+  }, [phase, repo]);
+
   const wide = useWide();
   let body: JSX.Element;
   const inRoutes = !inApp && phase !== 'loading' && phase !== 'signed-out' && phase !== 'joining';
@@ -233,6 +242,9 @@ function Routes({ route, cursor, setCursor, wide }: { route: ReturnType<typeof u
   if (first === 'search') return <SearchView />;
   if (first === 'settings') return <SettingsView />;
   if (first === 'invite') return <InviteView />;
+  if (first === 'join') return <JoinOtherView />;
+  if (first === 'free') return <FreeTimeView />;
+  if (first === 'anniversary') return <AnniversaryView id={route.query.get('e') ?? ''} date={route.query.get('d')} />;
 
   const tab: Tab = first === 'diary' || first === 'album' ? 'diary' : first === 'activity' ? 'activity' : first === 'memo' ? 'memo' : 'calendar';
   return (
@@ -277,6 +289,9 @@ function WideRoutes({ route, cursor, setCursor }: { route: ReturnType<typeof use
   else if (first === 'search') page = <SearchView />;
   else if (first === 'settings') page = <SettingsView />;
   else if (first === 'invite') page = <InviteView />;
+  else if (first === 'join') page = <JoinOtherView />;
+  else if (first === 'free') page = <FreeTimeView />;
+  else if (first === 'anniversary') page = <AnniversaryView id={route.query.get('e') ?? ''} date={route.query.get('d')} />;
   else if (first === 'diary' || first === 'album') page = <DiaryView openId={route.query.get('open')} />;
   else if (first === 'activity') page = <ActivityView />;
   else if (first === 'memo') page = <MemoView openId={route.query.get('open')} />;

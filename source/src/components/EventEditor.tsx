@@ -10,6 +10,7 @@ import { CaptureSheet } from './CaptureSheet';
 import { useRemoveEvent } from './useRemoveEvent';
 import { REMIND_ALL_DAY, REMIND_TIMED, fitRemind, remindLabel } from '../lib/remind';
 import { detach } from '../lib/repeatEdit';
+import { copyEvent } from '../lib/copyEvent';
 import { withoutDate } from '../lib/recurrence';
 import type { EventDraft } from '../lib/ai';
 import { applyHeart, isHearted } from '../lib/anniversary';
@@ -68,31 +69,11 @@ function blankEvent(date: string, title: string, memo: string, categoryId: strin
   };
 }
 
-/** 일정 복사: 내용은 그대로, 새 id·새 날짜로 (준비물·할 일 체크는 풀어 둔다) */
-function copyEvent(src: CalEvent, date: string): CalEvent {
-  const span = Math.max(0, diffDays(src.endDate, src.startDate));
-  const now = new Date().toISOString();
-  return withLunar({
-    ...src,
-    id: newId(),
-    startDate: date,
-    endDate: addDays(date, span),
-    lunarMonth: null,
-    lunarDay: null,
-    lunarLeap: false,
-    checklist: src.checklist.map((c) => ({ ...c, id: newId(), done: false, doneBy: null })),
-    sourceUid: null,
-    createdBy: null,
-    updatedBy: null,
-    createdAt: now,
-    updatedAt: now,
-  });
-}
 
 const REPEAT_PICKS: Array<[string, string]> = (Object.keys(REPEAT_LABEL) as Repeat[]).flatMap((r) => (r === 'weekly' ? [[r, REPEAT_LABEL[r]], ['biweekly', '격주']] : [[r, REPEAT_LABEL[r]]]) as Array<[string, string]>);
 
 export function EventEditor({ id, query }: { id?: string; query: URLSearchParams }) {
-  const { events, saveEvent, deleteEvent, showToast, confirm, catOf, defaultCategoryId, categories, canWriteTodo, user } = useStore();
+  const { events, saveEvent, deleteEvent, showToast, confirm, catOf, defaultCategoryId, categories, user } = useStore();
   const removeEvent = useRemoveEvent();
   // 고치기 시작한 때의 모습. 저장할 때 같이 보내 그사이 상대가 바꾼 칸을 살린다
   const [base] = useState<CalEvent | undefined>(() => (id ? events.find((e) => e.id === id) : undefined));

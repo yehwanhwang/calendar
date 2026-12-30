@@ -3,6 +3,7 @@ import { go, useStore } from '../store';
 import { Icon, type IconName } from './ui';
 import { isNativeApp } from '../lib/native';
 import { isAndroid } from '../lib/device';
+import { downloadBackup } from '../lib/backup';
 import { APP_DOWNLOAD_URL, BRAND_NAME, BRAND_TAGLINE, INVITE_LENGTH, LEGAL_PAGES_LIVE, PRIVACY_URL, TERMS_URL, clearPendingInvite, dayLabel, normalizeInvite, pendingInvite } from '../lib/brand';
 import { givenName } from '../lib/names';
 
@@ -97,15 +98,7 @@ export function JoinView() {
     }
   };
 
-  const download = async () => {
-    const data = await repo.exportData();
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'calendar-export.json';
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
+  const download = () => downloadBackup(repo);
 
   const nameInput = (
     <>
