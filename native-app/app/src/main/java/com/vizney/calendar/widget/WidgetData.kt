@@ -98,15 +98,28 @@ object WidgetData {
     /**
      * 아직 안 한 내 할 일과 다가오는 일정의 준비물 전부, 날짜순(지난 것이 맨 위).
      * 2026-12-30 사용자 "투두는 다른 투두리스트 참고해서 만들어줘"(구글 Tasks 위젯). 다 한 것은 빠지고, 방금 체크한 것(keep)만 잠깐 남는다.
+     * 어제보다 오래된 할 일은 넣지 않는다(맨 아래 '지난 할 일 n개' 한 줄, oldTodos).
      */
     fun todos(s: Snapshot, today: String, keep: Set<String> = emptySet()): List<TodoRow> {
-        val mine = s.visibleTodoLists.filter { it.createdBy == null || it.createdBy == s.userId }
-            .flatMap { e -> e.checklist.map { TodoRow(e.id, it.id, it.text, it.done, e.startDate, null, e.startDate < today) } }
+        val mine = myTodos(s, today).filter { !isOld(it, today) }
         val preps = PrepTodos.byDate(calEvents(s), s.categories, s.myRole, false, today)
             // 이미 시작한 여러 날 일정은 시작한 날이 지났어도 늦은 것이 아니다
             .flatMap { (d, list) -> list.map { TodoRow(it.event.id, it.item.id, it.item.text, it.item.done, d, it.event.title, false) } }
         return (mine + preps).filter { !it.done || it.itemId in keep }.sortedBy { it.date }
     }
+
+    private fun myTodos(s: Snapshot, today: String): List<TodoRow> =
+        s.visibleTodoLists.filter { it.createdBy == null || it.createdBy == s.userId }
+            .flatMap { e -> e.checklist.map { TodoRow(e.id, it.id, it.text, it.done, e.startDate, null, e.startDate < today) } }
+
+    private fun isOld(r: TodoRow, today: String) = r.date < Dates.addDays(today, -1)
+
+    /**
+     * 어제보다 오래된, 아직 안 한 내 할 일(최근 것부터). 위젯에는 '지난 할 일 n개' 한 줄로만, 누르면 앱의 지난 할 일 화면(ui/LateTodosScreen.kt).
+     * 2026-12-30 사용자 "과거에 체크 안 한 할 일은 계속 따라 나오는 건가? 계속 보이면 불편한데". keep = 그 화면에서 방금 체크한 것
+     */
+    fun oldTodos(s: Snapshot, today: String, keep: Set<String> = emptySet()): List<TodoRow> =
+        myTodos(s, today).filter { isOld(it, today) && (!it.done || it.itemId in keep) }.sortedByDescending { it.date }
 
     /** 할 일 아래 날짜: 어제·오늘·내일, 그 밖은 '1월 4일 (월)'(올해가 아니면 연도도) */
     fun dayText(date: String, today: String): String = when (Dates.diffDays(date, today)) {

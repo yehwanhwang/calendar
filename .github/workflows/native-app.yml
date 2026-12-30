@@ -124,4 +124,9 @@ jobs:
           cp /tmp/latest.txt build.log
           git add build.log
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "build ${{ github.run_number }}"
-          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" ci-logs-native
+          # 다른 브랜치의 빌드가 같은 순간에 기록을 올리면 거절된다(cannot lock ref): 잠깐 뒤 다시
+          for i in 1 2 3; do
+            git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}" ci-logs-native && exit 0
+            sleep $((i * 4))
+          done
+          exit 1

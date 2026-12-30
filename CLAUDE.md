@@ -51,7 +51,7 @@ npm run serve                  # dist + 진짜 서버 규칙(/api, 가짜 카카
 bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 등은 그대로) → 커밋하고 main 에 올리면 배포
 ```
 
-- 크롬으로 화면 흐름 보기(`node tools/이름.mjs dist 캡처폴더`, `/usr/bin/google-chrome`): `flow`(폰 화면 전체), `flow-wide`, `flow-tabs`, `flow-postpone`, `flow-pdf`, `flow-video`, `flow-upload`, `flow-talk-save`, `e2e-sheet`(두 폰·초대), `e2e-share`(겹쳐 고치기·인터넷 끊김·혼자 쓰다 들어오기), `native-sim`. 예시 데이터 검사는 시계를 2026-12-18 로 고정해(`tools/common.mjs` 의 `TODAY`) 월말에도 돈다.
+- 크롬으로 화면 흐름 보기(`node tools/이름.mjs dist 캡처폴더`, `/usr/bin/google-chrome`): `flow`(폰 화면 전체), `flow-wide`, `flow-tabs`, `flow-postpone`, `flow-pdf`, `flow-video`, `flow-upload`, `flow-talk-save`, `flow-hush`(보고 있는 방 알림), `e2e-sheet`(두 폰·초대), `e2e-share`(겹쳐 고치기·인터넷 끊김·혼자 쓰다 들어오기), `native-sim`. 예시 데이터 검사는 시계를 2026-12-18 로 고정해(`tools/common.mjs` 의 `TODAY`) 월말에도 돈다.
 - `source/src/lib/` 의 규칙 파일은 서버도 가져다 쓴다. 그 파일만 고쳐도 서버가 다시 배포된다(`server.yml` 의 paths).
 - 커밋 author: `yehwanhwang <yehwanhwang@users.noreply.github.com>`.
 - 이 작업 환경에서 GitHub API 중 Actions·Pages·Secrets 는 막혀 있다. 빌드 결과는 `commits/{sha}/check-runs`, Releases API, `ci-logs` 브랜치로 본다.
@@ -141,6 +141,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 사용자 말 "위젯을 만들어보자. 달력이랑 투두리스트 있으면 좋겠어." 앱(APK)에만 있다. 시안 A 따로 두 개 / B 하나로 합친 것 / C 작은 한 줄은 프로젝트 파일 `widget/`, 사용자가 A 를 골랐다.
 - **달력**(`MonthWidget`, 처음 4×4칸): 일정 달력과 같은 막대·스티커·빨간 할 일 숫자. 탭 달력·가린 카테고리는 안 보인다. 날짜를 누르면 그날(`./#/day?d=`), `+` 는 새 일정(`./#/new?d=`), ‹ › 로 달을 넘기고 다른 달이면 '오늘' 단추. 넘긴 달은 그날만 기억한다. 높이에 맞춰 막대 줄 수를 정하고, 한 줄도 안 들어가게 줄이면 점만 찍는다(배지·스티커 없음).
 - **할 일**(`TodoWidget`, 처음 4×3칸): 2026-12-30 사용자 "투두는 다른 투두리스트 참고해서 만들어줘"(쓰고 있는 구글 Tasks 위젯 캡처를 줌) → 오늘 것만 보이던 것을 **아직 안 한 내 할 일 전부, 날짜순**으로. 지난 것이 맨 위(날짜 빨강 '어제'), 제목 아래 시계 + 날짜, 채운 `+` 단추. 일정 준비물도 그 날짜에 같이('1월 9일 (토) · 등산', 끝난 일정 것은 빠짐). **동그라미**를 누르면 앱을 열지 않고 체크(그어진 채 0.6초 뒤 빠짐. 2.5초 → 1.5초 → 같은 날 사용자 "1.5초도 느린거 아니야?". 잇달아 누르는 동안에는 줄이 밀리지 않게 마지막으로 누른 뒤 한꺼번에 빠진다. 저장 못 하면 Toast), **글자**를 누르면 그날(준비물은 그 일정)이 열린다. `+` 는 앱의 '할 일 추가' 칸에 커서(`./#/todo` → `Nav.addTodo`). 상대 할 일은 보이지 않는다. 설정은 없다.
+  - **어제보다 오래된 할 일은 접는다**(2026-12-30 사용자 "과거에 체크 안 한 할 일은 계속 따라 나오는 건가? 계속 보이면 불편한데"): 어제 것까지는 맨 위에 그대로, 더 오래된 것은 목록 밖 맨 아래 '지난 할 일 n개' 한 줄(목록을 넘기지 않아도 보인다, 없으면 줄도 없음). 누르면 앱의 '지난 할 일' 화면(`./#/late` → `Screen.LateTodos`, `ui/LateTodosScreen.kt`)에 같은 것이 최근 것부터: 네모 = 체크(나갈 때까지 그어진 채), 글자 = 미루기 단추(달력의 할 일과 같은 `PostponeRow`), 왼쪽으로 밀면 지움. 규칙은 `WidgetData.oldTodos`. 진행 중인 여러 날 일정의 준비물은 접지 않는다. 달력 칸의 빨간 숫자는 그대로다.
   - 목록(ListView)의 줄은 PendingIntent 하나를 같이 써서, 체크와 열기를 가르려고 화면 없는 `WidgetTap`(Theme.NoDisplay)을 거친다.
 - **빠르기**(2026-12-30 사용자 "투두 위젯 엄청 느려"): 누를 때마다 앱이 켜지고(사본 전체를 화면 쪽에서 읽느라 멈춤) 무거운 달력 위젯까지 다 다시 그린 뒤에야 체크가 보였다. 지금은 (1) 안드로이드 12 부터 동그라미가 진짜 체크 칸(`layout-v31/widget_todo_row.xml`, `setOnCheckedChangeResponse`)이라 누르는 순간 홈 화면이 바로 체크해 보이고, 앱은 뒤에서 저장한다(누른 값은 `EXTRA_CHECKED`). (2) 사본은 뒤에서 읽는다(`Repo.start`). 위젯에서 온 일은 `Repo.awaitReady()` 로 다 읽기를 기다린다. (3) 달라진 것이 없는 위젯은 홈 화면에 다시 보내지 않는다(`Widgets.drawn`, `MonthGrid.key`). 위젯에 보이는 것을 늘리면 그 값도 key 에 넣어야 다시 그려진다. (4) 할 일을 달력보다 먼저 그린다(달력은 수십 배 무겁다). 위젯 방송은 `FLAG_RECEIVER_FOREGROUND` 라 10초 안에 끝내야 한다.
 - 코드 `widget/`: `WidgetData.kt`(그릴 것, 테스트 `WidgetDataTest`), `Widgets.kt`(RemoteViews), `WidgetReceivers.kt`(놓기·30분마다·체크·달 넘기기·자정). 폰의 사본(`Repo.data`)이 바뀌면 바로 다시 그린다. 앱이 꺼져 있을 때 상대가 바꾼 일정은 30분에 한 번 받아 온다(안드로이드가 정한 가장 짧은 간격. 앱이 꺼져 있으면 FCM 알림은 폰이 직접 띄워 우리 코드가 돌지 않는다).
@@ -204,6 +205,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 - 묶음: 일정(추가·바꿈·지움, 메모 기록) / 대화·사진 일기(일정 방 대화·반응, 일기 글·하트·댓글, AI 가 대화에 남긴 말) / 할 일 체크(할 일 목록과 일정 체크리스트의 추가·체크) / 브리핑·기념일(cron: 아침 브리핑, 기념일. 키는 `suggest`). 매주 '다음 주 둘 다 쉬는 날' 알림은 2026-12-30 사용자가 "이 알림 하지마"라고 해 없앴다(설정 → 둘 다 쉬는 날 화면은 그대로). 짝 들어옴·연결 해제는 늘 보낸다.
 - 서버 `queuePush(actor, message, group)` 가 짝의 prefs 를 보고 거른다. 끈 묶음은 알림 탭에서도 숨긴다(웹 `store.tsx` 의 `activity`, 앱 `Snapshot.shownActivity`). 기록은 그대로 남아 다시 켜면 보인다.
 - 할 일 목록(할 일 카테고리)은 카테고리의 '짝에게 알림' 스위치를 쓰지 않고 이 범위로만 알린다. 알림 탭 기록은 예전처럼 남기지 않는다(옛 앱 배지가 늘지 않게). 켜면 새로 체크한(없으면 새로 넣은) 항목을 보내고 tag `todo-{일정 id}` 라 폰에서 한 목록당 한 알림으로 겹친다. 목록이 비어 지워질 때는 알리지 않는다.
+- **보고 있는 대화의 새 말은 알림을 띄우지 않는다**(2026-12-30 사용자 "앱 열고 대화하고 있는데도 알림이 계속 오네?"). 앱은 화면에 켜 둔 일정 방(`comments-{id}`)과 연 일기 글(`diary-{id}`), 웹은 앞에 띄운 창의 일정 방만. 다른 방·일정 바뀜·앱을 닫았거나 폰을 껐을 때는 그대로 온다. 알림 대신 새 내용을 바로 받아 온다. 서버는 그대로 보내고 받는 쪽이 거른다: 앱 `Nav.watching`(`push/MessagingService.kt`, 규칙 `Notify.watching`), 웹 `public/sw.js`. 확인: `node tools/flow-hush.mjs dist`.
 - 화면: 앱 설정 '알림' 줄 → `Screen.Notify`(이 폰에서 알림 켜기 + 스위치 4개), 웹 설정 '알림 받기' 묶음.
 
 ## 일정 방 화면 (2026-12-15)

@@ -569,6 +569,19 @@ if (typeof document !== 'undefined') {
     box.kick();
     if (cache) void pull().catch(() => {});
   });
+  // 새 말이 오면 서비스 워커(sw.js)가 그 일정 방을 보고 있는지 묻는다. 보고 있으면 알림 대신 바로 받아 온다
+  navigator.serviceWorker?.addEventListener('message', (e: MessageEvent) => {
+    if (e.data?.type !== 'watching') return;
+    const room = /^#\/event\/([^/?]+)/.exec(window.location.hash)?.[1];
+    const seen = !!room && !!session && !!cache && e.data.tag === `comments-${room}`;
+    e.ports[0]?.postMessage(seen);
+    if (!seen) return;
+    // 이미 받아 오던 중이면 그 답에는 새 말이 없을 수 있으니 끝난 뒤 한 번 더
+    void Promise.resolve(pulling)
+      .catch(() => {})
+      .then(() => pull())
+      .catch(() => {});
+  });
 }
 
 export const sheetRepo: Repo & { vapidPublicKey(): string | null; onError(cb: (msg: string) => void): () => void } = {

@@ -36,6 +36,14 @@ object Notify {
     fun wants(prefs: MemberPrefs?, group: String?): Boolean =
         if (group == null) true else prefs?.notify?.get(group) ?: DEFAULT[group] ?: true
 
+    /**
+     * 앱을 열고 지금 보고 있는 대화에 온 알림인지: 새 말이 화면에 바로 보이니 알림을 띄우지 않는다.
+     * [tag] 는 서버가 단 알림 꼬리표(일정 방 대화 'comments-{일정 id}', 일기 하트·댓글 'diary-{일기 id}').
+     * 일정이 바뀌었다는 알림('event-…')처럼 대화가 아닌 것은 그 방을 보고 있어도 띄운다.
+     */
+    fun watching(tag: String?, eventId: String?, diaryId: String?): Boolean =
+        (eventId != null && tag == "comments-$eventId") || (diaryId != null && tag == "diary-$diaryId")
+
     /** 지금 값 전부(기본값 채움)에 하나를 바꾼 것 */
     fun with(prefs: MemberPrefs?, group: String, on: Boolean): Map<String, Boolean> =
         ITEMS.associate { it.key to wants(prefs, it.key) } + (group to on)

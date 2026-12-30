@@ -537,6 +537,12 @@ object Repo {
         }
     }
 
+    /** 알림을 받았을 때: 이미 받아 오던 중이면 그 답에는 새 말이 없을 수 있으니 끝나기를 기다렸다가 한 번 더 받는다 */
+    suspend fun pullFresh() {
+        pullLock.withLock { }
+        pull()
+    }
+
     private fun <T> rows(res: JsonObject, table: String, ser: KSerializer<T>): List<T> =
         (res["changes"]?.jsonObject?.get(table) as? JsonArray)?.mapNotNull { runCatching { json.decodeFromJsonElement(ser, it) }.getOrNull() }.orEmpty()
 

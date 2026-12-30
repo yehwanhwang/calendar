@@ -101,6 +101,24 @@ class WidgetDataTest {
         assertEquals(listOf("어제 것", "세탁소", "장보기"), WidgetData.todos(s, today, setOf("세탁소")).filter { it.from == null }.map { it.text }.take(3))
     }
 
+    /** 어제 것까지는 그대로, 더 오래된 것은 '지난 할 일 n개' 한 줄로 접는다 */
+    @Test fun oldTodosAreFolded() {
+        val s = snap(
+            ev("t9", "2025-12-01", cat = "todo", items = listOf(item("작년 것"))),
+            ev("t2", "2026-12-28", cat = "todo", items = listOf(item("그제 것"), item("그제 한 것", true))),
+            ev("t1", "2026-12-29", cat = "todo", items = listOf(item("어제 것"))),
+            ev("t0", today, cat = "todo", items = listOf(item("오늘 것"))),
+            ev("상대", "2026-12-20", cat = "todo", by = "you", items = listOf(item("상대 것"))),
+            // 진행 중인 여러 날 일정의 준비물은 시작한 날이 오래됐어도 접지 않는다
+            ev("여행", "2026-12-26", "2026-12-31", items = listOf(item("충전기"))),
+        )
+        assertEquals(listOf("충전기", "어제 것", "오늘 것"), WidgetData.todos(s, today).map { it.text })
+        assertEquals(listOf("그제 것", "작년 것"), WidgetData.oldTodos(s, today).map { it.text })
+        assertEquals(listOf("그제 것", "그제 한 것", "작년 것"), WidgetData.oldTodos(s, today, setOf("그제 한 것")).map { it.text })
+        // 자정이 지나면 어제 것도 접힌다
+        assertEquals(listOf("어제 것", "그제 것", "작년 것"), WidgetData.oldTodos(s, "2026-12-31").map { it.text })
+    }
+
     /** 보이는 것이 같으면 홈 화면에 다시 보내지 않는다(Widgets.refresh) */
     @Test fun sameContentHasTheSameKey() {
         fun s(title: String, done: Boolean) = snap(*Array(5) { ev("e$it", today) }, ev(title, today), ev("t", today, cat = "todo", items = listOf(item("a", done))))
