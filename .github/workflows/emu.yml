@@ -21,7 +21,13 @@ jobs:
             ~/.gradle/wrapper
           key: gradle-${{ runner.os }}-emu-${{ hashFiles('native-app/**/*.gradle.kts') }}
           restore-keys: gradle-${{ runner.os }}-
+      - uses: actions/cache@v4
+        id: apk
+        with:
+          path: app.apk
+          key: emu-apk-${{ hashFiles('native-app/**') }}
       - name: 앱 만들기(릴리스와 같은 R8, 서버 주소만 가짜)
+        if: steps.apk.outputs.cache-hit != 'true'
         run: |
           set -o pipefail
           sed -i 's#^API_URL=.*#API_URL=http://10.0.2.2:8787/api#' native-app/gradle.properties

@@ -78,7 +78,7 @@ def ev(title,d,**k):
     e=dict(id=str(uuid.uuid4()),title=title,categoryId=cat,startDate=d,endDate=d,startTime=None,endTime=None,repeat='none',repeatDays=[],lunarMonth=None,lunarDay=None,lunarLeap=False,isAnniversary=False,memo='',checklist=[]); e.update(k)
     api('saveEvent',{'event':e,'base':None},T); return e
 weekly=ev('Yoga',str(today),startTime='19:00',endTime='20:00',repeat='weekly',repeatDays=[(today.weekday()+1)%7],place='Seoul Forest')
-ev('Trip',day(1),endDate=day(3),memo='memo',checklist=[{'id':'c1','text':'charger','done':False}])
+ev('Trip',day(1),endDate=day(3),memo='memo',checklist=[{'id':str(uuid.uuid4()),'text':'charger','done':False}])
 sess=json.dumps({'token':T,'userId':U['id'],'name':'지우'},ensure_ascii=False).replace('"','&quot;')
 open('couple.xml','w').write(f"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n<string name=\"session\">{sess}</string>\n</map>\n")
 subprocess.run(['adb','push','couple.xml','/data/local/tmp/couple.xml'])
