@@ -368,7 +368,7 @@ fun EditorScreen(screen: Screen.Editor) {
             }
             Spacer(Modifier.height(24.dp))
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        BottomButtons {
             BigButton("취소", filled = false, modifier = Modifier.weight(1f)) { Nav.leave { Nav.pop() } }
             BigButton("저장", modifier = Modifier.weight(2f)) { save() }
         }

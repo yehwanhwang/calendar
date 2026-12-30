@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -77,6 +78,15 @@ fun Pill(text: String, filled: Boolean = false, modifier: Modifier = Modifier, e
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) { Text(text, style = T.label, color = if (filled) p.onInk else line) }
+}
+
+/** 화면 아래 저장·취소 줄. 폰을 눕혀 쓸 때는 키보드와 이 줄이 쓰는 칸을 가려서, 적는 동안만 치운다(키보드를 닫으면 다시 나온다) */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun BottomButtons(content: @Composable RowScope.() -> Unit) {
+    val typing = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+    if (typing && androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480) return
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), content = content)
 }
 
 /** 큰 버튼 (화면 아래 저장 등) */

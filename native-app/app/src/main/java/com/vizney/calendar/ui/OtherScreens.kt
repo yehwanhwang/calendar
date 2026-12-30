@@ -240,7 +240,7 @@ fun MemoEditScreen(screen: Screen.MemoEdit) {
             )
             if (original != null) Text("${if (original.createdBy == s.userId) "내가" else s.nameOf(original.createdBy) + "님이"} 만들었어요 · ${Dates.ago(original.updatedAt)} 고침", style = T.small, color = p.muted, modifier = Modifier.padding(vertical = 16.dp))
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) { BigButton("저장", modifier = Modifier.fillMaxWidth()) { save() } }
+        BottomButtons { BigButton("저장", modifier = Modifier.fillMaxWidth()) { save() } }
     }
     if (confirmDelete && original != null) {
         AlertDialog(
@@ -654,7 +654,7 @@ fun CategoryEditScreen(screen: Screen.CategoryEdit) {
                 BwSwitch(c.notify) { c = c.copy(notify = it) }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+        BottomButtons {
             BigButton("저장", modifier = Modifier.fillMaxWidth(), enabled = c.name.isNotBlank()) {
                 Repo.saveCategory(c.copy(name = c.name.trim()))
                 // 달력 화면에서 새로 만든 기본 달력은 바로 연다
