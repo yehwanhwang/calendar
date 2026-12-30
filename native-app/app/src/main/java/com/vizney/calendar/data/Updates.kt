@@ -35,6 +35,8 @@ data class UpdateState(
     val hidden: Int = 0,
 ) {
     val available: Boolean get() = AppUpdate.isNewer(latest, BuildConfig.VERSION_CODE)
+    /** 아래 탭 위에 검은 띠로 권하는 중 */
+    val showing: Boolean get() = available && hidden != latest
 }
 
 /**

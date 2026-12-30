@@ -63,6 +63,7 @@ import com.vizney.calendar.data.ApiError
 import com.vizney.calendar.data.AuthState
 import com.vizney.calendar.data.Push
 import com.vizney.calendar.data.Repo
+import com.vizney.calendar.data.Updates
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.TodoMove
 import com.vizney.calendar.ui.theme.LocalPalette
@@ -120,7 +121,9 @@ fun AppRoot() {
             is AuthState.NeedCouple -> CoupleStartScreen(a)
             AuthState.Ready -> Main()
         }
-        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 84.dp)) {
+        // 새 버전 띠가 떠 있으면 안내가 그 위에 겹치지 않게 띠 높이만큼 올린다
+        val update by Updates.state.collectAsState()
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (update.showing && auth == AuthState.Ready && Nav.stack.isEmpty()) 112.dp else 84.dp)) {
             Snackbar(it, containerColor = p.ink, contentColor = p.onInk, actionColor = p.onInk, shape = RoundedCornerShape(14.dp))
         }
     }

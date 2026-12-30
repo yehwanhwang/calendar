@@ -26,7 +26,7 @@ import com.vizney.calendar.ui.theme.T
 @Composable
 fun UpdateBar() {
     val u by Updates.state.collectAsState()
-    if (!u.available || u.hidden == u.latest) return
+    if (!u.showing) return
     val p = LocalPalette.current
     val busy = u.progress
     Row(

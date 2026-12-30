@@ -1,6 +1,6 @@
 package com.vizney.calendar.domain
 
-/** 반복 일정을 지우거나 고칠 때 '이 날만 / 이후 모두 / 전체'(웹 src/lib/repeatEdit.ts 와 같게) */
+/** 반복 일정을 지울 때 '이 날만 / 이후 모두 / 전체', 고칠 때 '이 날만 / 전체'(웹 src/lib/repeatEdit.ts 와 같게) */
 object RepeatEdit {
     enum class Scope { One, After, All }
 
