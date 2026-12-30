@@ -24,8 +24,8 @@ object Brand {
     /** 넣은 코드 다듬기: 띄어쓰기·하이픈은 빼고 대문자로, 쓰지 않는 글자는 버린다 */
     fun normalizeInvite(code: String): String = code.uppercase().filter { it in INVITE_CHARS }.take(INVITE_LENGTH)
 
-    /** 초대 링크: 열면 코드가 채워져 있다. 카카오톡 안 화면에서도 남도록 # 뒤가 아니라 ? 뒤에 둔다(웹 brand.ts 와 같게). */
-    fun inviteLink(code: String): String = "${WEB_URL}?invite=$code"
+    /** 초대 링크: 앱이 깔려 있으면 앱이, 없으면 웹이 코드를 채워 연다. 카카오톡 안 화면에서도 남도록 코드는 # 뒤가 아니라 ? 뒤에 둔다(웹 brand.ts 와 같게). */
+    fun inviteLink(code: String): String = "${WEB_URL}invite/?invite=$code"
 
     /** 짝에게 보낼 초대 문구(웹과 같은 문구) */
     fun inviteMessage(code: String, from: String): String =

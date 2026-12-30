@@ -9,7 +9,8 @@ import java.util.UUID
 
 /** 날짜는 'YYYY-MM-DD' 문자열로 다룬다. 계산은 LocalDate 로. */
 object Dates {
-    val KST: ZoneId = ZoneId.of("Asia/Seoul")
+    /** 오늘·시각은 폰 시계를 따른다: 해외에서도 맞게(서버는 늘 한국 시간) */
+    val zone: ZoneId get() = ZoneId.systemDefault()
     val WEEKDAYS = listOf("일", "월", "화", "수", "목", "금", "토")
     val WEEKDAYS_LONG = listOf("일요일", "월요일", "화요일", "수요일", "목요일", "금요일", "토요일")
 
@@ -17,8 +18,8 @@ object Dates {
     fun str(d: LocalDate): String = d.toString()
     fun ymd(y: Int, m: Int, d: Int): String = "%04d-%02d-%02d".format(y, m, d)
 
-    fun today(now: Instant = Instant.now()): String = LocalDate.ofInstant(now, KST).toString()
-    fun nowTime(now: Instant = Instant.now()): String = DateTimeFormatter.ofPattern("HH:mm").format(now.atZone(KST))
+    fun today(now: Instant = Instant.now()): String = LocalDate.ofInstant(now, zone).toString()
+    fun nowTime(now: Instant = Instant.now()): String = DateTimeFormatter.ofPattern("HH:mm").format(now.atZone(zone))
 
     fun addDays(d: String, n: Long): String = parse(d).plusDays(n).toString()
     fun diffDays(a: String, b: String): Long = ChronoUnit.DAYS.between(parse(b), parse(a))
@@ -77,8 +78,8 @@ object Dates {
             sec < 3600 -> "${sec / 60}분 전"
             sec < 86400 -> "${sec / 3600}시간 전"
             else -> {
-                val d = LocalDate.ofInstant(t, KST)
-                val days = ChronoUnit.DAYS.between(d, LocalDate.ofInstant(now, KST))
+                val d = LocalDate.ofInstant(t, zone)
+                val days = ChronoUnit.DAYS.between(d, LocalDate.ofInstant(now, zone))
                 if (days == 1L) "어제" else if (days < 7) "${days}일 전" else "${d.monthValue}월 ${d.dayOfMonth}일"
             }
         }
@@ -87,9 +88,9 @@ object Dates {
     /** 대화 시각: 오늘이면 '오후 3:31', 어제면 '어제 오후 3:31', 아니면 '12.3 오후 3:31' */
     fun stamp(iso: String, now: Instant = Instant.now()): String {
         val t = runCatching { Instant.parse(iso) }.getOrNull() ?: return ""
-        val z = t.atZone(KST)
+        val z = t.atZone(zone)
         val time = formatTime("%02d:%02d".format(z.hour, z.minute))
-        val days = ChronoUnit.DAYS.between(z.toLocalDate(), LocalDate.ofInstant(now, KST))
+        val days = ChronoUnit.DAYS.between(z.toLocalDate(), LocalDate.ofInstant(now, zone))
         return when (days) {
             0L -> time
             1L -> "어제 $time"

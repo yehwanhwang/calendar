@@ -114,7 +114,7 @@ object Widgets {
 
     /** 자정이 지나면 오늘 표시와 할 일의 날짜(어제·오늘·내일)를 바꾼다. 화면이 꺼져 있으면 켤 때 그린다(폰을 깨우지 않음) */
     private fun redrawAtMidnight(context: Context) {
-        val at = Dates.parse(Dates.today()).plusDays(1).atStartOfDay(Dates.KST).toInstant().toEpochMilli() + 1_000
+        val at = Dates.parse(Dates.today()).plusDays(1).atStartOfDay(Dates.zone).toInstant().toEpochMilli() + 1_000
         context.getSystemService(AlarmManager::class.java)?.setAndAllowWhileIdle(AlarmManager.RTC, at, act(context, WidgetActions.REDRAW, "midnight"))
     }
 

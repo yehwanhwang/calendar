@@ -37,11 +37,14 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** 서버(Apps Script)가 돌려준 오류. message 는 사용자에게 보여 줄 한국어 문장. */
+/** 서버가 돌려준 오류. message 는 사용자에게 보여 줄 한국어 문장. */
 class ApiError(val code: String, val detail: String = "") : Exception(errorText(code))
 
 private val TEXT = mapOf(
     "network" to "인터넷에 연결되지 않았어요. 연결을 확인하고 다시 해 주세요.",
+    "event_gone" to "고치는 사이 상대방이 지운 일정이에요.",
+    "solo_exists" to "이미 쓰던 캘린더가 있어요. 가져갈지 골라 주세요.",
+    "invite_own" to "내 캘린더의 초대 코드예요. 함께 쓸 사람에게 보내 주세요.",
     "not_authenticated" to "로그인이 풀렸어요. 다시 로그인해 주세요.",
     "not_member" to "아직 연결된 캘린더가 없어요. 새로 만들거나 초대 코드로 들어와 주세요.",
     "login_failed" to "카카오 로그인을 마치지 못했어요. 다시 해 주세요.",
@@ -57,7 +60,6 @@ private val TEXT = mapOf(
     "too_many_attempts" to "코드를 여러 번 틀렸어요. 한 시간 뒤에 다시 해 주세요.",
     "not_restorable" to "이제는 되돌릴 수 없어요. 보관 기간이 지났거나 상대방이 다른 캘린더로 옮겼어요.",
     "server_moved" to "서버를 옮기는 중이에요. 앱을 닫았다가 다시 열어 주세요.",
-    "own_invite" to "내가 만든 초대 코드예요. 이 코드는 함께 쓸 사람에게 보내 주세요.",
     "todo_exists" to "할 일 목록 카테고리는 하나만 둘 수 있어요.",
     "server_not_ready" to "서비스를 준비하고 있어요. 잠시 뒤에 다시 해 주세요.",
     "too_many_requests" to "요청이 많아 잠시 쉬고 있어요. 조금 뒤에 다시 해 주세요.",
@@ -94,7 +96,6 @@ object Api {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
         .writeTimeout(90, TimeUnit.SECONDS)
-        .followRedirects(true) // Apps Script 는 답을 다른 주소로 넘겨서 준다(POST → GET)
         .build()
     private val TEXT_PLAIN = "text/plain;charset=utf-8".toMediaType()
 
@@ -169,6 +170,9 @@ object Api {
 
     /** 대화에 붙은 동영상을 통째로 받는다(갤러리에 저장할 때). 재생은 ui/VideoViewer.kt 가 이어 받으며 한다 */
     suspend fun fetchVideo(id: String, token: String, into: File) = fetch(videoUrl(id), "video/", token, into)
+
+    /** 사진 하나를 원본 그대로 받는다(서버 photo-upload.js) */
+    suspend fun fetchPhoto(id: String, token: String, into: File) = fetch("$PHOTO_URL/$id", "image/", token, into)
 
     fun videoUrl(id: String): String = "$VIDEO_URL/$id"
 

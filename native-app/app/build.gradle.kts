@@ -64,6 +64,8 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // 날짜·시각은 폰 시계를 따르므로 검사는 늘 한국 시간으로
+        unitTests.all { it.systemProperty("user.timezone", "Asia/Seoul") }
     }
 }
 
