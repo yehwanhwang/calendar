@@ -8,6 +8,7 @@
 //
 // 일정 제목으로도 그날 쉬는지/일하는지를 읽는다: '휴무·연차·휴가…' → 쉼, '출근·근무·당직…' → 일함.
 // 일정 주인은 카테고리 owner 로 정한다: 'both' 면 두 사람 다, 'a'/'b'(옛 husband/wife) 면 그 사람.
+import { AI_LABELS, hideNames } from './aiNames.js';
 import { expandAll } from '../src/lib/recurrence.ts';
 import { addDays, diffDays, weekday, WEEKDAYS } from '../src/lib/dates.ts';
 import { fail } from './errors.js';
@@ -381,7 +382,7 @@ function activityItems(events, categories, from, to) {
     time: o.event.startTime,
     owner: ownerOf(o.event, byId),
     title: o.event.title.trim(),
-    place: (o.event.memo ?? '').match(PLACE)?.[1]?.trim().slice(0, 40) ?? null,
+    place: o.event.place?.slice(0, 40) ?? (o.event.memo ?? '').match(PLACE)?.[1]?.trim().slice(0, 40) ?? null,
   }));
 }
 
@@ -413,11 +414,12 @@ export function plainProfile(events, categories, today) {
 export function profilePrompt({ events, categories, today, names, upcoming = [] }) {
   const items = activityItems(events, categories, addDays(today, -183), today);
   const offWork = dayIndex(events, categories, addDays(today, -112), today);
-  const who = (o) => (o === 'both' ? '함께' : names[o]);
-  const lines = items.slice(-400).map((x) => `${x.date} ${WEEKDAYS[weekday(x.date)]} ${x.time ?? '종일'} [${who(x.owner)}] ${x.title}${x.place ? ` @${x.place}` : ''}`);
+  const who = (o) => (o === 'both' ? '[함께]' : AI_LABELS[o]);
+  const hide = (t) => hideNames(t, names);
+  const lines = items.slice(-400).map((x) => `${x.date} ${WEEKDAYS[weekday(x.date)]} ${x.time ?? '종일'} ${who(x.owner)} ${hide(x.title)}${x.place ? ` @${x.place}` : ''}`);
   const marks = [];
   for (const [d, list] of [...offWork.entries()].sort()) {
-    for (const it of list) if (it.kind) marks.push(`${d} ${WEEKDAYS[weekday(d)]} [${who(it.owner)}] ${it.kind === 'off' ? '쉼' : '일함'}: ${it.title}`);
+    for (const it of list) if (it.kind) marks.push(`${d} ${WEEKDAYS[weekday(d)]} ${who(it.owner)} ${it.kind === 'off' ? '쉼' : '일함'}: ${hide(it.title)}`);
   }
   return {
     kind: 'freeTime.profile',
@@ -435,7 +437,7 @@ export function profilePrompt({ events, categories, today, names, upcoming = [] 
         type: 'text',
         text: [
           `오늘: ${today} (${WEEKDAYS[weekday(today)]})`,
-          `두 사람: a=${names.a}, b=${names.b}`,
+          `두 사람: a=${AI_LABELS.a}, b=${AI_LABELS.b}(부를 때는 이 표시 그대로)`,
           upcoming.length ? `다가오는 둘 다 쉬는 날: ${upcoming.join(', ')}` : '',
           '',
           '쉼/일함 표시 일정(지난 16주):',
@@ -603,10 +605,11 @@ export function askRange(today) {
 
 /** AI 에 넘길 요청(source/server/ai.js 의 aiJson 모양). 일정 제목은 그날 둘이 함께 잡은 것·개인 시간 일정만 넘긴다. */
 export function askPrompt({ q, today, result, names, region, profile }) {
+  const hide = (t) => hideNames(t, names);
   const lines = result.days.map((x) => {
     const bits = [`${x.date} ${WEEKDAYS[x.weekday]}`];
-    if (x.planned.length) bits.push(`이미 함께: ${x.planned.join(', ')}`);
-    for (const b of x.busy) bits.push(`${names[b.who]} ${b.startTime}${b.endTime ? `~${b.endTime}` : ''} ${b.title}`);
+    if (x.planned.length) bits.push(`이미 함께: ${hide(x.planned.join(', '))}`);
+    for (const b of x.busy) bits.push(`${AI_LABELS[b.who]} ${b.startTime}${b.endTime ? `~${b.endTime}` : ''} ${hide(b.title)}`);
     return '- ' + bits.join(' / ');
   });
   return {
@@ -626,13 +629,13 @@ export function askPrompt({ q, today, result, names, region, profile }) {
         type: 'text',
         text: [
           `오늘: ${today} (${WEEKDAYS[weekday(today)]}), 시간대 Asia/Seoul`,
-          `두 사람: ${names.a}, ${names.b}${region ? ` / 사는 곳: ${region}` : ''}`,
+          `두 사람: ${AI_LABELS.a}, ${AI_LABELS.b}(부를 때는 이 표시 그대로)${region ? ` / 사는 곳: ${region}` : ''}`,
           `둘이 해 온 것: ${profile?.likes?.length ? profile.likes.map((l) => `${l.what}${l.where ? `(${l.where})` : ''} ${l.count}번`).join(', ') : '(모름)'}`,
-          profile?.summary ? `패턴: ${profile.summary}` : '',
+          profile?.summary ? `패턴: ${hide(profile.summary)}` : '',
           `둘 다 쉬는 날(${result.days.length ? '' : '없음'}):`,
           ...lines,
           '',
-          `질문: ${q}`,
+          `질문: ${hide(q)}`,
         ].join('\n'),
       },
     ],

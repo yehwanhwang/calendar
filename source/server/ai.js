@@ -21,7 +21,9 @@ import Anthropic from '@anthropic-ai/sdk';
 import { AppError, fail } from './errors.js';
 
 /** 최신 Claude 모델. 바꿀 때는 이 한 줄만 고친다 */
-export const AI_MODEL = 'claude-opus-5-5';
+export const AI_MODEL = 'claude-opus-5-6';
+/** 끼어들지 말지처럼 가볍고 잦은 판단에 쓰는 작은 모델(값이 40분의 1) */
+export const AI_MODEL_SMALL = 'claude-haiku-5-5';
 /** ChatGPT 키일 때 쓰는 OpenAI 모델(2026-12 기준 대표 모델, developers.openai.com/api/docs/models) */
 export const OPENAI_MODEL = 'gpt-6.3-astra';
 const OPENAI_URL = 'https://api.openai.com/v1/responses';
@@ -32,6 +34,10 @@ export const AI_DAILY_LIMIT = 60;
 /** 같은 cacheKey 결과를 다시 쓰는 기간 */
 const CACHE_MS = 30 * 86400000;
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
+/** 거절했을 때 다른 모델이 이어 답하게 하는 설정. 작은 모델에는 없다 */
+const modelOf = (small) => (small ? { model: AI_MODEL_SMALL } : { model: AI_MODEL, betas: [FALLBACK_BETA], fallbacks: 'default' });
+/** 웹 검색은 여러 번 찾아 1분을 넘기도 한다. 짧게 끊고 처음부터 다시 하면 같은 값을 두 번 내므로 길게, 한 번만 */
+const SEARCH_TIMEOUT = { timeout: 180000, maxRetries: 0 };
 
 /** 화면이 보여 줄 공통 동의 문구 (각 기능이 따로 쓰지 않는다) */
 export const AI_CONSENT_TEXT =
@@ -134,10 +140,11 @@ function clientFor(aiEnv) {
  * @param opts.schema   JSON 스키마 (additionalProperties:false, required 포함)
  * @param opts.effort   'low' | 'medium' | 'high' (기본 low)
  * @param opts.maxTokens 기본 8000
+ * @param opts.small    작은 모델로(짧고 잦은 판단)
  * @param opts.cacheKey 같은 키면 저장해 둔 결과를 돌려주고 횟수를 쓰지 않는다
  */
 export async function aiJson(aiEnv, opts) {
-  const { kind = 'ai', content, schema, effort = 'low', maxTokens = 8000, cacheKey } = opts;
+  const { kind = 'ai', content, schema, effort = 'low', maxTokens = 8000, cacheKey, small = false } = opts;
   const system = withGuide(opts.system, aiEnv.guide);
   if (!Array.isArray(content) || !content.length) fail('bad_input:content');
   const now = (aiEnv.now ?? Date.now)();
@@ -172,15 +179,17 @@ export async function aiJson(aiEnv, opts) {
 
   let res;
   try {
-    res = await client.beta.messages.create({
-      model: AI_MODEL,
-      max_tokens: maxTokens,
-      betas: [FALLBACK_BETA],
-      fallbacks: 'default',
-      system: system,
-      output_config: { effort, format: { type: 'json_schema', schema } },
-      messages: [{ role: 'user', content }],
-    });
+    const ask = () =>
+      client.beta.messages.create({
+        ...modelOf(small),
+        max_tokens: maxTokens,
+        system: system,
+        output_config: { effort, format: { type: 'json_schema', schema } },
+        messages: [{ role: 'user', content }],
+      });
+    res = await ask();
+    // 드물게 답이 정한 모양을 벗어나 서버가 멈춘다. 그 답은 버리고 한 번만 다시 묻는다
+    if (res.stop_reason === 'schema_enforcement_failed') res = await ask();
   } catch (e) {
     const status = e?.status ?? 0;
     aiEnv.log?.(`AI 호출 실패 kind=${kind} status=${status} ${e?.message ?? e}`);
@@ -192,8 +201,8 @@ export async function aiJson(aiEnv, opts) {
     aiEnv.log?.(`AI 거절 kind=${kind} ${res.stop_details?.category ?? ''}`);
     fail('ai_refused');
   }
-  if (res.stop_reason === 'max_tokens') {
-    aiEnv.log?.(`AI 답이 잘림 kind=${kind}`);
+  if (res.stop_reason === 'max_tokens' || res.stop_reason === 'schema_enforcement_failed') {
+    aiEnv.log?.(`AI 답을 못 씀 kind=${kind} ${res.stop_reason}`);
     fail('ai_failed');
   }
   const txt = (res.content ?? [])
@@ -246,17 +255,18 @@ export async function aiText(aiEnv, opts) {
   let container;
   for (let i = 0; ; i++) {
     try {
-      res = await client.beta.messages.create({
-        model: AI_MODEL,
-        max_tokens: maxTokens,
-        betas: [FALLBACK_BETA],
-        fallbacks: 'default',
-        system: system,
-        output_config: { effort },
-        ...(tools ? { tools } : {}),
-        ...(container ? { container } : {}),
-        messages,
-      });
+      res = await client.beta.messages.create(
+        {
+          ...modelOf(false),
+          max_tokens: maxTokens,
+          system: system,
+          output_config: { effort },
+          ...(tools ? { tools } : {}),
+          ...(container ? { container } : {}),
+          messages,
+        },
+        ...(tools ? [SEARCH_TIMEOUT] : []),
+      );
     } catch (e) {
       const status = e?.status ?? 0;
       aiEnv.log?.(`AI 호출 실패 kind=${kind} status=${status} ${e?.message ?? e}`);

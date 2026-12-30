@@ -8,7 +8,7 @@ import { createService, safeResolve } from '../server/service.js';
 import { fcmAccessTokenAsync } from '../server/fcm.js';
 import { b64url } from '../server/util.js';
 import { withSharedKey } from '../server/ai.js';
-import { FILE_PATH, PHOTO_PATH, receivePhoto, sendFile } from '../server/photo-upload.js';
+import { FILE_PATH, PHOTO_CACHE, PHOTO_GET, PHOTO_PATH, receivePhoto, sendFile } from '../server/photo-upload.js';
 import { SEOUL_PATH, createSeoul, moveFromSeoul, projectUrl, seoulRequest, seoulStatus, withSeoul } from '../server/seoul.js';
 import { VIDEO_PATH, receiveVideo, sendVideo, videoRoute } from '../server/video-upload.js';
 import { VIDEO_STORE_MAX } from '../src/lib/videoFile.ts';
@@ -93,6 +93,33 @@ function r2Photos(bucket, coupleId) {
     },
     async remove(ids) {
       for (let i = 0; i < ids.length; i += 1000) await bucket.delete(ids.slice(i, i + 1000).map(key));
+    },
+    /** 모든 파일의 id 와 올린 때(어디에도 안 붙은 것 치우기) */
+    async list() {
+      const out = [];
+      const prefix = `c/${coupleId}/`;
+      let cursor;
+      do {
+        const page = await bucket.list({ prefix, cursor });
+        for (const o of page.objects) out.push({ id: o.key.slice(prefix.length), at: o.uploaded.getTime() });
+        cursor = page.truncated ? page.cursor : undefined;
+      } while (cursor);
+      return out;
+    },
+    /** 다른 캘린더의 파일을 같은 id 로 복사한다(혼자 쓰던 것을 가져갈 때) */
+    async copyFrom(otherId, ids) {
+      const queue = [...ids];
+      const lane = async () => {
+        for (let id = queue.shift(); id; id = queue.shift()) {
+          try {
+            const o = await bucket.get(`c/${otherId}/${id}`);
+            if (o) await bucket.put(key(id), o.body, { httpMetadata: o.httpMetadata });
+          } catch (e) {
+            log(`파일 옮기기 실패 ${e && e.message}`);
+          }
+        }
+      };
+      await Promise.all([lane(), lane(), lane(), lane()]);
     },
     async removeAll() {
       let cursor;
@@ -199,22 +226,6 @@ export class Directory extends DurableObject {
     this.stored.bytes += size;
     return true;
   }
-  async importLegacy(legacy) {
-    try {
-      return { ok: true, data: await this.dir.importLegacy(legacy) };
-    } catch (e) {
-      if (e && e.code) return { ok: false, error: e.code };
-      throw e;
-    }
-  }
-  async importMissing(legacy) {
-    try {
-      return { ok: true, data: await this.dir.importMissing(legacy) };
-    } catch (e) {
-      if (e && e.code) return { ok: false, error: e.code };
-      throw e;
-    }
-  }
   vapidKeys() {
     return this.dir.vapidKeys();
   }
@@ -276,9 +287,15 @@ export class Couple extends DurableObject {
       photos: withSeoul(r2Photos(env.PHOTOS, coupleId), seoulOf(env), coupleId),
       // 답을 돌려준 뒤에도 끝까지 하게 맡긴다(도우미 답처럼 오래 걸리는 일)
       defer: (p) => ctx.waitUntil(p),
+      // 일정 미리 알림: 다음에 알릴 때 이 저장소를 깨운다(null 이면 끔). 깨어났을 때 누구 것인지 알게 id 도 적어 둔다
+      alarm: (at) => ctx.waitUntil(at == null ? ctx.storage.deleteAlarm() : ctx.storage.put('coupleId', coupleId).then(() => ctx.storage.setAlarm(at))),
     });
     this.cached = { id: coupleId, app };
     return app;
+  }
+  async alarm() {
+    const id = await this.ctx.storage.get('coupleId');
+    if (id) await (await this.app(id)).internal.fireReminds();
   }
   async handle(coupleId, body, who) {
     return (await this.app(coupleId)).handle(body, who);
@@ -295,37 +312,43 @@ const CRONS = {
   // 매일 새벽 3시(한국): 기간이 지난 커플을 지우고, 휴지통에서 30일 지난 것을 비운다(features/trash.js)
   '0 18 * * *': async (env) => {
     await directoryStub(env).sweep();
-    await forEachCouple(env, 'sweepTrash');
+    await forEachCouple(env, ['sweepTrash', 'tidy']);
     await sweepSeoul(env);
   },
   // 매주 목요일 저녁 8시(한국): 다음 주 둘 다 쉬는 날 알림(server/features/freetime.js)
-  '0 11 * * 4': (env) => forEachCouple(env, 'weeklyDateSuggest'),
+  '0 11 * * 4': (env) => forEachCouple(env, ['weeklyDateSuggest']),
   // 매일 아침 9시(한국): 기념일 미리 알림(features/anniversary.js), 아침 브리핑·다가오는 일정 미리 챙기기(features/prep.js)
   '0 0 * * *': async (env) => {
     await sweepSeoul(env);
-    await forEachCouple(env, 'annReminders');
-    await forEachCouple(env, 'dailyBrief');
-    await forEachCouple(env, 'prepTips');
+    await forEachCouple(env, ['annReminders', 'dailyBrief', 'prepTips']);
   },
 };
 
-/** 모든 활성 커플에 internal 일을 시킨다(cron 용). 예: CRONS 안에서 (env) => forEachCouple(env, 'weeklyDigest') */
-async function forEachCouple(env, op, args) {
+/** 한꺼번에 도는 캘린더 수. AI 답을 기다리는 캘린더 하나가 나머지의 아침 알림을 늦추지 않게 */
+const CRON_LANES = 6;
+/** 모든 활성 캘린더에 internal 일들을 시킨다(cron 용). 한 캘린더 안에서는 적은 순서대로, 하나가 실패해도 다음 일은 한다 */
+async function forEachCouple(env, ops) {
   const ids = await directoryStub(env).listCouples();
-  for (const id of ids) {
-    try {
-      await coupleStub(env, id).internal(id, op, args ?? {});
-    } catch (e) {
-      log(`커플 ${id} ${op} 실패 ${e && e.message}`);
+  const queue = [...ids];
+  const lane = async () => {
+    for (let id = queue.shift(); id; id = queue.shift()) {
+      for (const op of ops) {
+        try {
+          await coupleStub(env, id).internal(id, op, {});
+        } catch (e) {
+          log(`커플 ${id} ${op} 실패 ${e && e.message}`);
+        }
+      }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: CRON_LANES }, lane));
   return ids.length;
 }
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Migrate-Key',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   'Access-Control-Max-Age': '86400',
 };
 const reply = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' } });
@@ -337,33 +360,25 @@ async function seoulCheck(env) {
   return { ok: true, data: seoulChecked.data };
 }
 
-/** 옛 서버에서 옮기기: 비밀 값 MIGRATE_KEY 가 맞을 때만 */
-function migrateAllowed(request, env) {
-  const want = env.MIGRATE_KEY;
-  const got = request.headers.get('X-Migrate-Key') || '';
-  if (!want || want.length < 20 || got.length !== want.length) return false;
-  let diff = 0;
-  for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ got.charCodeAt(i);
-  return diff === 0;
-}
-
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     if (request.method === 'GET' && url.pathname === '/') return new Response('캘린더 서버가 동작 중이에요.', { headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' } });
     if (request.method === 'GET' && url.pathname === SEOUL_PATH) return reply(await seoulCheck(env));
-    if (request.method === 'GET' && url.pathname.startsWith(FILE_PATH)) {
+    const photo = url.pathname.startsWith(PHOTO_GET);
+    if (request.method === 'GET' && (photo || url.pathname.startsWith(FILE_PATH))) {
       try {
         const out = await sendFile({
           authorization: request.headers.get('Authorization'),
-          id: url.pathname.slice(FILE_PATH.length),
+          id: url.pathname.slice((photo ? PHOTO_GET : FILE_PATH).length),
           resolve: (t) => directoryStub(env).resolve(t),
-          info: (who, id) => coupleStub(env, who.coupleId).handle(who.coupleId, { fn: 'fileInfo', p: { id } }, who),
-          open: (coupleId, id) => r2Photos(env.PHOTOS, coupleId).open(id),
+          info: (who, id) => coupleStub(env, who.coupleId).handle(who.coupleId, { fn: photo ? 'photoInfo' : 'fileInfo', p: { id } }, who),
+          open: (coupleId, id) => withSeoul(r2Photos(env.PHOTOS, coupleId), seoulOf(env), coupleId).open(id),
         });
         if (!out.ok) return reply(out);
-        return new Response(out.body, { headers: { ...CORS, 'Content-Type': 'application/pdf', 'Content-Length': String(out.size), 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store' } });
+        const headers = { ...CORS, 'Content-Type': photo ? 'image/jpeg' : 'application/pdf', 'Content-Length': String(out.size), 'X-Content-Type-Options': 'nosniff', 'Cache-Control': photo ? PHOTO_CACHE : 'private, no-store' };
+        return new Response(out.body, { headers });
       } catch (e) {
         log(`파일 받기 오류 ${e && e.stack}`);
         return reply({ ok: false, error: 'server_error' }, 500);
@@ -453,39 +468,6 @@ export default {
       body = await request.json();
     } catch {
       return reply({ ok: false, error: 'bad_request' }, 400);
-    }
-
-    if (url.pathname.startsWith('/admin/')) {
-      if (!migrateAllowed(request, env)) return reply({ ok: false, error: 'forbidden' }, 403);
-      const dir = directoryStub(env);
-      try {
-        if (url.pathname === '/admin/import') return reply(await dir.importLegacy(body));
-        if (url.pathname === '/admin/import-missing') return reply(await dir.importMissing(body));
-        if (url.pathname === '/admin/photos') {
-          // 옛 드라이브 사진을 같은 id 로 넣는다: { photos: { id: base64 } }
-          const coupleId = await dir.legacyCoupleId();
-          if (!coupleId) return reply({ ok: false, error: 'import_first' }, 409);
-          let n = 0;
-          for (const [id, b64] of Object.entries(body.photos ?? {})) {
-            if (!/^[A-Za-z0-9_-]{10,100}$/.test(id) || typeof b64 !== 'string') continue;
-            await env.PHOTOS.put(`c/${coupleId}/${id}`, Buffer.from(b64, 'base64'), { httpMetadata: { contentType: 'image/jpeg' } });
-            n++;
-          }
-          return reply({ ok: true, data: { saved: n } });
-        }
-        if (url.pathname === '/admin/photos/have') {
-          // 이미 옮긴 사진 id (다시 실행할 때 건너뛰기)
-          const coupleId = await dir.legacyCoupleId();
-          const ids = (body.ids ?? []).filter((id) => typeof id === 'string');
-          const have = [];
-          for (const id of ids) if (coupleId && (await env.PHOTOS.head(`c/${coupleId}/${id}`))) have.push(id);
-          return reply({ ok: true, data: { have } });
-        }
-      } catch (e) {
-        log(`옮기기 오류 ${e && e.stack}`);
-        return reply({ ok: false, error: 'server_error' }, 500);
-      }
-      return reply({ ok: false, error: 'not_found' }, 404);
     }
 
     const dir = directoryStub(env);

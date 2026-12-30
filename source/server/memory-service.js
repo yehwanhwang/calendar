@@ -37,6 +37,9 @@ export function memoryService(o = {}) {
   const seoul = o.supabase ? createSeoul({ ...o.supabase, log }) : null;
   const couples = new Map();
   const photoStores = new Map();
+  const photoAt = new Map();
+  /** 저장소 알람 흉내: 캘린더 id → 울릴 때. 테스트·개발 서버가 ring() 으로 울린다 */
+  const alarms = new Map();
   let directory;
 
   function photosFor(id, raw = false) {
@@ -46,6 +49,7 @@ export function memoryService(o = {}) {
       async save(b64) {
         const fid = b64url(random(16));
         m.set(fid, b64);
+        photoAt.set(fid, now());
         return fid;
       },
       async read(ids) {
@@ -59,7 +63,16 @@ export function memoryService(o = {}) {
       async removeAll() {
         m.clear();
       },
+      list: async () => [...m.keys()].map((fid) => ({ id: fid, at: photoAt.get(fid) ?? 0 })),
+      copyFrom: async (other, ids) => {
+        const from = photosFor(other, true).map;
+        for (const x of ids) if (from.has(x)) m.set(x, from.get(x));
+      },
       has: async (fid) => m.has(fid),
+      open: async (fid) => {
+        const body = m.has(fid) ? Buffer.from(m.get(fid), 'base64') : null;
+        return body ? { body, size: body.length } : null;
+      },
       put: (fid, b) => m.set(fid, typeof b === 'string' ? b : Buffer.from(b).toString('base64')),
       map: m,
     };
@@ -76,6 +89,7 @@ export function memoryService(o = {}) {
         photos: photosFor(id),
         vapid: () => directory.vapidKeys(),
         fcmAccess: o.fcmAccess ?? (async () => null),
+        alarm: (at) => (at == null ? alarms.delete(id) : alarms.set(id, at)),
       });
       couples.set(id, { store, app });
     }
@@ -93,6 +107,11 @@ export function memoryService(o = {}) {
     directory: { handle: (b) => directory.handle(b), resolve: async (t) => safeResolve(directory, t) },
     couple: (id) => ({ handle: (b, who) => coupleApp(id).handle(b, who) }),
   });
+
+  /** 때가 된 알람을 울린다 */
+  const ring = async () => {
+    for (const [id, at] of [...alarms]) if (at <= now()) (alarms.delete(id), await coupleApp(id).internal.fireReminds());
+  };
 
   /** POST /photo 흉내: 사진 바이트를 그대로 받는다 */
   const upload = (authorization, bytes, type = 'image/jpeg') =>
@@ -120,18 +139,14 @@ export function memoryService(o = {}) {
     });
   };
 
-  /** GET /file/{id} 흉내: 대화에 붙은 PDF 를 꺼낸다 */
-  const download = (authorization, id) =>
+  /** GET /file/{id} 흉내: 대화에 붙은 PDF 를 꺼낸다. fn = 'photoInfo' 면 GET /photo/{id} */
+  const download = (authorization, id, fn = 'fileInfo') =>
     sendFile({
       authorization,
       id,
       resolve: async (t) => safeResolve(directory, t),
-      info: (who, x) => coupleApp(who.coupleId).handle({ fn: 'fileInfo', p: { id: x } }, who),
-      open: async (coupleId, x) => {
-        const b64 = photosFor(coupleId).map.get(x);
-        const body = b64 && Buffer.from(b64, 'base64');
-        return body ? { body, size: body.length } : null;
-      },
+      info: (who, x) => coupleApp(who.coupleId).handle({ fn, p: { id: x } }, who),
+      open: (coupleId, x) => photosFor(coupleId).open(x),
     });
 
   // 동영상(video-upload.js): 파일은 사진과 같은 곳에
@@ -167,5 +182,5 @@ export function memoryService(o = {}) {
     });
   };
 
-  return { upload, seoulPost, seoul, download, uploadVideo, playVideo, service, call: (body) => service.handle(body), directory, dirStore, couples, photos: photosFor, coupleApp, props, settle };
+  return { alarms, ring, upload, seoulPost, seoul, download, uploadVideo, playVideo, service, call: (body) => service.handle(body), directory, dirStore, couples, photos: photosFor, coupleApp, props, settle };
 }

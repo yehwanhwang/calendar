@@ -14,6 +14,8 @@ import { givenName } from '../src/lib/names.ts';
 
 const DAY = 86400000;
 const SESSION_DAYS = 365;
+/** 쓰고 있으면 로그인 기한을 다시 1년으로 늘린다(하루에 한 번쯤만 적게, 이만큼 지났을 때) */
+const RENEW_DAYS = 7;
 /** 짝 해제·계정 삭제 뒤 내보내기·복구할 수 있는 기간 */
 export const GRACE_DAYS = 30;
 export const INVITE_DAYS = 7;
@@ -71,6 +73,12 @@ export function createDirectory(env) {
     return s;
   }
 
+  /** 앱을 열 때마다(me) 로그인 기한을 늘린다: 쓰는 동안에는 1년이 지나도 풀리지 않는다 */
+  function renew(token, s) {
+    if (Date.parse(s.expiresAt) - env.now() > (SESSION_DAYS - RENEW_DAYS) * DAY) return;
+    lock(() => store.put('sessions', sessionKey(token), { ...s, expiresAt: iso(env.now() + SESSION_DAYS * DAY) }, s.name ?? ''));
+  }
+
   /** 사용자 정보. 옛 서버에서 옮겨 온 세션처럼 아직 없으면 만든다(저장은 부르는 쪽이). */
   const userOf = (s) => data('users', s.userId) ?? { userId: s.userId, name: s.name || '', coupleId: null, ended: null, sessions: [], createdAt: nowIso() };
   const saveUser = (u) => store.put('users', u.userId, u, `${u.name} ${u.coupleId ?? ''}`);
@@ -92,7 +100,10 @@ export function createDirectory(env) {
         if (s) store.remove('sessions', k);
         return false;
       });
-      saveUser({ ...u, name: u.name || nickname, sessions: [...keep, key].slice(-20) });
+      const all = [...keep, key];
+      // 기기가 스물을 넘으면 가장 오래된 로그인부터 끝낸다(목록에서만 빼면 계정 삭제 때 남는다)
+      for (const k of all.slice(0, -20)) store.remove('sessions', k);
+      saveUser({ ...u, name: u.name || nickname, sessions: all.slice(-20) });
     });
     return { token, expires_at: expiresAt, user: { id: userId, name: nickname } };
   }
@@ -234,6 +245,20 @@ export function createDirectory(env) {
     return next;
   }
 
+  /**
+   * 혼자 쓰던 캘린더를 접어 둔다(초대 코드로 다른 캘린더에 들어갈 때). 지우지 않고 그대로 두어,
+   * 나중에 연결을 해제하고 '새 캘린더 만들기'를 누르면 이 캘린더로 돌아온다. 접어 둔 동안은 cron 이 건너뛴다.
+   */
+  function park(c) {
+    if (c.inviteCode) store.remove('invites', c.inviteCode);
+    saveCouple({ ...c, state: 'parked', inviteCode: null, inviteExpiresAt: null });
+    return c.id;
+  }
+  const parkedOf = (u) => {
+    const c = u.parked ? data('couples', u.parked) : null;
+    return c && c.state === 'parked' && c.members.some((m) => m.userId === u.userId) ? c : null;
+  };
+
   /** 커플 기록을 지운다(잠금 안에서). 데이터는 부르는 쪽이 purge 한다. */
   function dropCouple(c) {
     if (c.inviteCode) store.remove('invites', c.inviteCode);
@@ -300,6 +325,7 @@ export function createDirectory(env) {
 
     me: async (p, token) => {
       const s = auth(token);
+      renew(token, s);
       let u = userOf(s);
       let c = activeCouple(u);
       // 초대 코드가 끝났으면 새로 붙인다
@@ -320,6 +346,8 @@ export function createDirectory(env) {
         member,
         couple: c ? coupleView(c) : null,
         ended: c ? null : endedOf(u),
+        // 혼자 쓰던 캘린더를 접어 두었는지('새 캘린더 만들기'가 그리로 돌아간다)
+        parked: !c && !!parkedOf(u),
         vapidPublicKey: v.publicKey,
       };
     },
@@ -330,6 +358,13 @@ export function createDirectory(env) {
       const c = lock(() => {
         const u = userOf(s);
         if (activeCouple(u)) fail('already_in_couple');
+        const old = parkedOf(u);
+        if (old) {
+          const back = issueInvite({ ...old, state: 'active' });
+          saveCouple(back);
+          saveUser({ ...u, coupleId: old.id, parked: null });
+          return back;
+        }
         const id = `c${newKey(12)}`;
         const fresh = issueInvite({ id, state: 'active', members: [{ userId: u.userId, role: 'a', name, ...(nameSet ? { nameSet } : {}) }], formerMembers: [], createdAt: nowIso() });
         saveCouple(fresh);
@@ -340,14 +375,20 @@ export function createDirectory(env) {
       return { member, couple: coupleView(c) };
     },
 
+    /**
+     * 초대 코드로 들어간다. 이미 혼자 쓰던 캘린더가 있으면 solo 로 어떻게 할지 알려 줘야 한다(없으면 solo_exists):
+     * 'bring' = 일정·메모·일기를 새 캘린더로 복사해 간다, 'leave' = 두고 간다. 어느 쪽이든 혼자 쓰던 캘린더는 접어 둔다(park).
+     */
     joinCouple: async (p, token) => {
       const s = auth(token);
       const { name, nameSet } = joinName(p, s);
       const code = cleanCode(p.code);
       let role;
+      let from = null;
       const c = lock(() => {
         const u = userOf(s);
-        if (activeCouple(u)) fail('already_in_couple');
+        const now = activeCouple(u);
+        if (now && now.members.length >= 2) fail('already_in_couple');
         const tries = u.joinFails && env.now() - Date.parse(u.joinFails.since) < JOIN_WINDOW ? u.joinFails : { count: 0, since: nowIso() };
         if (tries.count >= JOIN_TRIES) fail('too_many_attempts');
         const bad = (err) => {
@@ -360,19 +401,28 @@ export function createDirectory(env) {
         let err = null;
         if (!inv || !cp || cp.state !== 'active') err = bad('invite_invalid');
         else if (Date.parse(inv.expiresAt) < env.now()) err = bad('invite_expired');
+        else if (cp.id === now?.id) err = 'invite_own';
         else if (cp.members.length >= 2) err = 'couple_full';
         else if (cp.restoredFrom && !(cp.formerMembers ?? []).some((f) => f.userId === u.userId)) err = bad('invite_invalid');
+        if (!err && now && p.solo !== 'bring' && p.solo !== 'leave') err = 'solo_exists';
         if (err) return { err };
+        if (now) from = park(now);
         const former = (cp.formerMembers ?? []).find((f) => f.userId === u.userId);
         role = former?.role ?? ROLES.find((r) => !cp.members.some((m) => m.role === r));
         store.remove('invites', code);
         const next = { ...cp, members: [...cp.members, former ? { ...former, role } : { userId: u.userId, role, name, ...(nameSet ? { nameSet } : {}) }], inviteCode: null, inviteExpiresAt: null, restoredFrom: null };
         saveCouple(next);
-        saveUser({ ...u, coupleId: cp.id, ended: null, joinFails: null });
+        saveUser({ ...u, coupleId: cp.id, ended: null, joinFails: null, ...(from ? { parked: from } : {}) });
         return next;
       });
       if (c.err) fail(c.err);
       const member = await env.couple(c.id).call('addMember', { userId: s.userId, name: c.members.find((m) => m.userId === s.userId)?.name ?? name, role });
+      if (from) {
+        // 이 사람 것(알림 주소·AI 키·알림 받을 범위)은 늘 따라간다. 일정·메모·일기는 가져가기를 골랐을 때만
+        const pack = await env.couple(from).call('pack', { userId: s.userId, all: p.solo === 'bring' });
+        await env.couple(c.id).call('unpack', { userId: s.userId, from, pack });
+        return { member: await env.couple(c.id).call('member', { userId: s.userId }), couple: coupleView(c) };
+      }
       return { member, couple: coupleView(c) };
     },
 
@@ -487,6 +537,12 @@ export function createDirectory(env) {
           // 내가 아니라 상대가 되살려 둔 커플: 나는 다시 못 들어오게
           saveCouple({ ...e, formerMembers: (e.formerMembers ?? []).filter((f) => f.userId !== u.userId) });
         }
+        // 접어 둔 혼자 쓰던 캘린더도 바로
+        const parked = parkedOf(u);
+        if (parked) {
+          dropCouple(parked);
+          purgeNow.push(parked.id);
+        }
         for (const k of u.sessions ?? []) store.remove('sessions', k);
         store.remove('sessions', sessionKey(token));
         store.remove('users', u.userId);
@@ -527,64 +583,6 @@ export function createDirectory(env) {
     return { purged: due.length };
   }
 
-  /**
-   * 옛 서버(구글 시트)의 두 사람 데이터를 새 커플 하나로 옮긴다. 다시 해도 같은 커플에 덮어쓴다.
-   * legacy = { rev, tables: { 표이름: [{id, data, summary}] }, sessions: [{id, data}], vapid?: {publicKey, privateKey} }
-   */
-  /** 옛 서버 줄: husband/wife → a/b */
-  function legacyTables(legacy) {
-    const roleOf = (r) => (r === 'husband' ? 'a' : r === 'wife' ? 'b' : r);
-    const tables = {};
-    for (const [t, rows] of Object.entries(legacy.tables ?? {})) {
-      if (!Array.isArray(rows)) continue;
-      tables[t] = rows.filter((row) => row && row.data).map((row) => {
-        const d = { ...row.data };
-        if (t === 'members') d.role = roleOf(d.role);
-        if (t === 'categories') d.owner = roleOf(d.owner);
-        return { id: row.id, data: d, summary: row.summary };
-      });
-    }
-    return tables;
-  }
-
-  /** 옮긴 뒤 옛 서버에 더 들어온 것 중 빠진 것만 넣는다(덮어쓰지 않는다) */
-  async function importMissing(legacy) {
-    const coupleId = data('config', 'legacyCouple')?.coupleId;
-    if (!coupleId) fail('import_first');
-    const res = await env.couple(coupleId).call('importMissing', { rev: legacy.rev, tables: legacyTables(legacy) });
-    return { coupleId, rev: res.rev, added: res.added };
-  }
-
-  async function importLegacy(legacy) {
-    const tables = legacyTables(legacy);
-    const members = (tables.members ?? []).map((r) => r.data);
-    if (members.length === 0 || members.length > 2) fail('bad_input:members');
-    const c = lock(() => {
-      const prev = data('config', 'legacyCouple');
-      // 옮긴 뒤 새 서버에 쌓인 저장을 옛 데이터로 덮지 않게, 다시 하려면 force 를 준다
-      if (prev && !legacy.force) fail('already_imported');
-      const id = prev?.coupleId ?? `c${newKey(12)}`;
-      const list = members.sort((x, y) => (x.role < y.role ? -1 : 1)).map((m) => ({ userId: m.userId, role: m.role, name: m.name }));
-      const cp = { id, state: 'active', members: list, formerMembers: [], inviteCode: null, inviteExpiresAt: null, createdAt: nowIso(), legacy: true };
-      saveCouple(cp);
-      for (const m of list) {
-        const u = data('users', m.userId) ?? { userId: m.userId, name: m.name, sessions: [], createdAt: nowIso() };
-        saveUser({ ...u, coupleId: id, ended: null });
-      }
-      for (const s of legacy.sessions ?? []) {
-        if (!s?.data?.userId || !list.some((m) => m.userId === s.data.userId)) continue;
-        store.put('sessions', s.id, s.data, s.data.name ?? '');
-        const u = data('users', s.data.userId);
-        saveUser({ ...u, sessions: [...new Set([...(u.sessions ?? []), s.id])].slice(-20) });
-      }
-      if (legacy.vapid?.publicKey && legacy.vapid?.privateKey) store.put('config', 'vapid', { publicKey: legacy.vapid.publicKey, privateKey: legacy.vapid.privateKey }, '웹 알림 키(옛 서버)');
-      store.put('config', 'legacyCouple', { coupleId: id, at: nowIso() }, id);
-      return cp;
-    });
-    const res = await env.couple(c.id).call('importRows', { rev: legacy.rev, tables });
-    return { coupleId: c.id, rev: res.rev, members: c.members.length };
-  }
-
   async function handle(body) {
     try {
       const fn = Object.hasOwn(fns, body?.fn) ? fns[body.fn] : null;
@@ -600,5 +598,5 @@ export function createDirectory(env) {
   /** 활성 커플 id 목록(cron 용) */
   const listCouples = () => store.rows('couples').filter((r) => !r.deleted && r.data?.state === 'active').map((r) => r.id);
 
-  return { handle, resolve, sweep, importLegacy, importMissing, vapidKeys, listCouples, hasCouple: (id) => !!data('couples', id), legacyCoupleId: () => data('config', 'legacyCouple')?.coupleId ?? null };
+  return { handle, resolve, sweep, vapidKeys, listCouples, hasCouple: (id) => !!data('couples', id), legacyCoupleId: () => data('config', 'legacyCouple')?.coupleId ?? null };
 }

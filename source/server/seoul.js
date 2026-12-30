@@ -131,6 +131,12 @@ export function withSeoul(files, seoul, coupleId) {
       await quiet(moveFromSeoul(seoul, coupleId, rest, files));
       return { ...out, ...(await files.read(rest)) };
     },
+    async open(id) {
+      const hit = await files.open(id);
+      if (hit) return hit;
+      await quiet(moveFromSeoul(seoul, coupleId, [id], files));
+      return files.open(id);
+    },
     async remove(ids) {
       await Promise.all([files.remove(ids), quiet(seoul.remove(coupleId, ids))]);
     },

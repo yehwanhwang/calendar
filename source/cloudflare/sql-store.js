@@ -13,6 +13,14 @@ export function sqlStore(sql, { tombstones = true } = {}) {
   const row = (r) => ({ id: r.id, rev: r.rev, deleted: r.deleted === 1, data: r.data == null ? null : JSON.parse(r.data) });
   return {
     rows: (t) => sql.exec(`SELECT id, rev, deleted, data FROM rows WHERE tbl = ?`, t).toArray().map(row),
+    /** rev 보다 나중에 바뀐 줄만(지운 표시도) */
+    since: (t, n) => sql.exec(`SELECT id, rev, deleted, data FROM rows WHERE tbl = ? AND rev > ?`, t, n).toArray().map(row),
+    /** 그 표에서 가장 나중 번호 */
+    lastRev: (t) => Number(sql.exec(`SELECT MAX(rev) AS n FROM rows WHERE tbl = ?`, t).toArray()[0]?.n ?? 0),
+    /** keep 밖 표의 지운 표시를 없앤다 */
+    vacuum(keep) {
+      sql.exec(`DELETE FROM rows WHERE deleted = 1 AND tbl NOT IN (${keep.map(() => '?').join(',')})`, ...keep);
+    },
     get(t, id) {
       const r = sql.exec(`SELECT id, rev, deleted, data FROM rows WHERE tbl = ? AND id = ?`, t, id).toArray()[0];
       return r ? row(r) : null;

@@ -47,7 +47,7 @@ describe('AI 기능(서버 전체)', () => {
     const h = s.ai[0].req.headers;
     expect(h['x-api-key'] ?? h.authorization).toMatch(/sk-test/);
     expect(s.ai[0].req.url).toMatch(/^https:\/\/api\.anthropic\.com\/v1\/messages/);
-    expect(s.ai[0].body.model).toBe('claude-opus-5-5');
+    expect(s.ai[0].body.model).toBe('claude-opus-5-6');
 
     // 끄면 다시 막힌다, 다른 설정은 그대로
     await s.call('savePrefs', a, { prefs: { hidden: ['x'] } });

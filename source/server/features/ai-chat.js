@@ -16,10 +16,12 @@
 //   그 달력에 넣는다(setCalDays). 생리 기록 날짜는 AI 에 보내지 않는다(이번에 말한 날짜만 AI 가 읽는다).
 import { addDays, parts, weekday, WEEKDAYS } from '../../src/lib/dates.ts';
 import { expandAll } from '../../src/lib/recurrence.ts';
+import { hideNames, showNames } from '../aiNames.js';
 import { AI_GUIDE_MAX, aiEnvFor, aiGuideFor, aiJson, aiText, hasAiKey, requireAiConsent, saveAiRow } from '../ai.js';
 import { kstToday } from './prep.js';
 import { allTabDays, calTabsOf, isTogether, tabDays, tabRecord, tabSlots } from '../../src/lib/calTabs.ts';
 import { clearPeriod, endPeriod, startPeriod } from '../../src/lib/period.ts';
+import { REMIND_MAX } from '../../src/lib/remind.ts';
 import { notifyGroupOf, wantsNotify } from '../../src/lib/notify.ts';
 
 /** 대화 한 줄 최대 글자 수 */
@@ -40,7 +42,7 @@ const MAX_ADDS = 5;
 const MAX_MARKS = 4;
 const MAX_MARK_DAYS = 62;
 const MARK_ACTIONS = ['add', 'remove', 'end'];
-const ADD_REPEATS = ['none', 'weekly', 'monthly', 'yearly'];
+const ADD_REPEATS = ['none', 'weekly', 'biweekly', 'monthly', 'yearly'];
 /** 이만큼 쌓여야 AI 가 상대 소식을 정리한다(하나뿐이면 카드로 충분) */
 export const NEWS_MIN = 2;
 /** 정리할 상대 소식을 찾는 기간과 한 번에 읽는 수 */
@@ -106,7 +108,7 @@ const CHAT_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['kind', 'title', 'date', 'endDate', 'startTime', 'endTime', 'repeat', 'category', 'memo'],
+        required: ['kind', 'title', 'date', 'endDate', 'startTime', 'endTime', 'repeat', 'category', 'place', 'memo', 'remind'],
         properties: {
           kind: { type: 'string', enum: ['event', 'todo'] },
           title: { type: 'string' },
@@ -116,7 +118,9 @@ const CHAT_SCHEMA = {
           endTime: { type: 'string' },
           repeat: { type: 'string', enum: ADD_REPEATS },
           category: { type: 'string' },
+          place: { type: 'string' },
           memo: { type: 'string' },
+          remind: { type: 'integer' },
         },
       },
     },
@@ -138,14 +142,14 @@ const CHAT_SCHEMA = {
   },
 };
 
-const CHAT_SYSTEM = `너는 캘린더 앱의 AI 야. 앱의 대화 탭(예전 이름 대화 탭·알림 탭)은 너와 이 사람이 나누는 대화 공간이야. 네가 남긴 아침 브리핑·미리 챙겨 준 말·기념일 알림이 여기에 쌓이고, 이 사람은 그 아래 입력 칸에서 너에게 답하거나 묻는다.
+const CHAT_SYSTEM = `너는 캘린더 앱의 AI 야. 앱의 대화 탭(예전 이름 비서·알림 탭)은 너와 이 사람이 나누는 대화 공간이야. 네가 남긴 아침 브리핑·미리 챙겨 준 말·기념일 알림이 여기에 쌓이고, 이 사람은 그 아래 입력 칸에서 너에게 답하거나 묻는다.
 - reply: 방금 한 말에 대한 답. 친근한 해요체 1~3문장, 마크다운·목록·이모지 없이. 받은 일정 정보로 답할 수 있으면 날짜·시간을 정확히 짚는다. 받은 정보에 없는 것은 지어내지 않는다.
 - needSearch: 날씨·기온·영업 시간·길·행사처럼 웹에서 찾아봐야 정확히 답할 수 있는 물음이면 true, 그때 focus 에 찾아볼 것 한 줄(예: '12월 21일 소백산 일출 시각과 정상 기온'). 아니면 false·빈 글. true 면 reply 는 비워도 된다.
 - adds: 달력에 넣을 일정·할 일(최대 ${MAX_ADDS}개). 넣어 달라·적어 둬·그날 알려 줘·잊지 않게 해 줘 같은 말이거나, 말 속에 날짜가 정해진 새 약속·해야 할 일이 분명히 있으면 묻지 말고 알아서 넣는다. '네가 넣어 줘'처럼 앞 대화에서 말한 것을 가리키면 그것을 넣는다. 넣을 게 없으면 빈 배열.
   - kind: 정해진 때에 가거나 만나거나 하는 것(약속·예약·수업·경기·여행·병원·모임) = 'event'. 그날 처리하면 되는 일(등록·재등록·결제·신청·연락·사기·내기·챙기기) = 'todo'.
   - date: YYYY-MM-DD. 연도 없이 말한 날짜가 오늘보다 앞이면 다음 해. '다음 주 화요일'·'모레'도 날짜로 바꾼다. 언제인지 알 수 없으면 넣지 말고 reply 에서 언제인지 묻는다.
   - title: 날짜·시간을 뺀 짧은 이름(예: '수영 재등록', '치과').
-  - event 일 때만: startTime·endTime 은 HH:MM(말하지 않았으면 빈 글, 시작만 있으면 endTime 빈 글), endDate 는 여러 날일 때만 YYYY-MM-DD(아니면 빈 글), repeat 은 매주·매달·매년이라 했을 때만(아니면 'none'), category 는 [카테고리] 가운데 하나의 이름(모르면 빈 글. [따로 보는 일정 달력]에 맞는 일이면 그 달력 이름), memo 는 장소·준비물처럼 말에 나온 덧붙일 것(없으면 빈 글). todo 면 이 칸들은 빈 글·'none'.
+  - event 일 때만: startTime·endTime 은 HH:MM(말하지 않았으면 빈 글, 시작만 있으면 endTime 빈 글), endDate 는 여러 날일 때만 YYYY-MM-DD(아니면 빈 글), repeat 은 매주·격주('biweekly')·매달·매년이라 했을 때만(아니면 'none'), category 는 [카테고리] 가운데 하나의 이름(모르면 빈 글. [따로 보는 일정 달력]에 맞는 일이면 그 달력 이름), place 는 말에 나온 장소 이름(없으면 빈 글), memo 는 준비물처럼 말에 나온 덧붙일 것(없으면 빈 글), remind 는 '10분 전에 알려 줘'처럼 미리 알려 달라고 했을 때 시작 몇 분 전인지(한 시간 전 60, 하루 전 1440, 말하지 않았으면 -1). todo 면 이 칸들은 빈 글·'none'·-1.
   - 받은 일정·할 일에 이미 있는 것은 다시 넣지 않는다.
   - 넣었다면 reply 에서 무엇을 언제 어디(일정/할 일)에 넣었는지 한 문장으로 말한다(예: '3월 21일 할 일에 수영 재등록을 넣어 뒀어요'). 직접 넣으라고 하지 않는다.
 - marks: [탭 달력]에 날짜를 넣거나 뺄 때(최대 ${MAX_MARKS}개). 탭 달력은 되풀이되는 날(근무·운동·당번·생리 등)을 일정과 따로 모아 두려고 이 사람이 직접 만든 달력이다. '1월 출근은 4, 6, 11일이야', '다음 주 월·화는 야간이야', '6일 수영 빼 줘', '오늘 생리 시작했어'처럼 [탭 달력]에 있는 달력에 맞는 말이면 adds 가 아니라 marks 로 바로 넣는다. 맞는 탭 달력이 없으면 비워 둔다(시간이 정해진 한 번의 일이면 adds 로). [따로 보는 일정 달력]은 날짜를 찍는 달력이 아니라 일정을 넣는 달력이라 marks 가 아니라 adds 의 event 로 넣고 category 에 그 달력 이름을 적는다(여러 날이면 날마다 하나씩).
@@ -173,6 +177,9 @@ export default (ctx) => {
   const { store, live, data } = ctx;
   const today = () => kstToday(ctx.env.now());
   const members = () => live('members').map((r) => r.data);
+  /** 사람 이름을 딴 카테고리는 [A]·[B] 로 보낸다(AI 에 이름을 보내지 않는다) */
+  const names = () => Object.fromEntries(members().map((m) => [m.role, m.name]));
+  const catLabel = (c) => hideNames(c?.name ?? '없음', names());
   const byTime = (x, y) => (x.createdAt < y.createdAt ? -1 : x.createdAt > y.createdAt ? 1 : 0);
   const rows = () => live('aichat').map((r) => r.data);
   /** 이 사람이 쓴 말과 그 답(하루 횟수 세기) */
@@ -209,10 +216,11 @@ export default (ctx) => {
       const time = e.startTime ? `${e.startTime}${e.endTime ? `–${e.endTime}` : ''}` : '종일';
       const span = o.date !== o.endDate ? `${dayText(o.date)}~${dayText(o.endDate)}` : dayText(o.date);
       const bits = [`${span} ${time} ${e.title}`];
-      if (cats[e.categoryId]?.tab) bits.push(`${cats[e.categoryId].name} 달력`);
+      if (cats[e.categoryId]?.tab) bits.push(`${catLabel(cats[e.categoryId])} 달력`);
       if (e.starred) bits.push('하트(기다리는 날)');
       const left = (e.checklist ?? []).filter((c) => !c.done).map((c) => c.text);
       if (left.length) bits.push(`안 챙긴 준비물: ${left.join(', ').slice(0, 150)}`);
+      if (e.place) bits.push(`장소: ${e.place}`);
       if (e.memo?.trim()) bits.push(`메모: ${e.memo.trim().slice(0, 150)}`);
       return `- ${bits.join(' · ')}`;
     };
@@ -222,11 +230,11 @@ export default (ctx) => {
     const evCats = live('categories')
       .map((r) => r.data)
       .filter((c) => c.kind !== 'todo');
-    const catNames = evCats.filter((c) => !c.tab).map((c) => c.name);
+    const catNames = evCats.filter((c) => !c.tab).map(catLabel);
     // 기본 달력(탭으로 따로 보는 카테고리): 일정으로 넣되 그 이름을 category 로
-    const tabNames = evCats.filter((c) => c.tab).map((c) => c.name);
+    const tabNames = evCats.filter((c) => c.tab).map(catLabel);
     return [
-      `[카테고리] ${catNames.join(', ') || '없음'} (기본: ${defaultCategory(me)?.name ?? '없음'})\n`,
+      `[카테고리] ${catNames.join(', ') || '없음'} (기본: ${catLabel(defaultCategory(me))})\n`,
       ...(tabNames.length ? [`[따로 보는 일정 달력] ${tabNames.join(', ')}\n`] : []),
       `${tabsText(me, day)}\n`,
       `[일정: ${dayText(addDays(day, -3))} ~ ${dayText(addDays(day, AHEAD))}]\n${occs.length ? occs.slice(0, 60).map(line).join('\n') : '없음'}`,
@@ -367,11 +375,14 @@ export default (ctx) => {
         .map((r) => r.data)
         .some((e) => cats.find((c) => c.id === e.categoryId)?.kind !== 'todo' && e.startDate === date && norm(e.title) === norm(title));
       if (same) continue;
-      const cat = cats.find((c) => c.kind !== 'todo' && c.name === String(a.category ?? '').trim()) ?? defaultCategory(me);
+      const cat = cats.find((c) => c.kind !== 'todo' && [c.name, catLabel(c)].includes(String(a.category ?? '').trim())) ?? defaultCategory(me);
       const endDate = isDay(a.endDate) && a.endDate > date && a.endDate <= addDays(date, 60) ? a.endDate : date;
       const startTime = hhmm(a.startTime);
       const endTime = startTime && hhmm(a.endTime) && (endDate > date || hhmm(a.endTime) > startTime) ? hhmm(a.endTime) : null;
-      const repeat = ADD_REPEATS.includes(a.repeat) ? a.repeat : 'none';
+      const biweekly = a.repeat === 'biweekly';
+      const repeat = biweekly ? 'weekly' : ADD_REPEATS.includes(a.repeat) ? a.repeat : 'none';
+      const place = String(a.place ?? '').trim().slice(0, 200);
+      const remind = Number.isInteger(a.remind) && a.remind >= 0 && a.remind <= REMIND_MAX ? a.remind : null;
       const saved = await ctx.fns.saveEvent(
         {
           event: {
@@ -384,6 +395,9 @@ export default (ctx) => {
             endTime,
             repeat,
             repeatDays: repeat === 'weekly' ? [weekday(date)] : [],
+            ...(biweekly ? { repeatEvery: 2 } : {}),
+            ...(place ? { place } : {}),
+            ...(remind != null ? { remind } : {}),
             memo: String(a.memo ?? '').trim().slice(0, 1000),
             checklist: [],
             starred: false,
@@ -438,6 +452,90 @@ export default (ctx) => {
       bits.push(`[지금] ${span} ${e.startTime ? `${e.startTime}${e.endTime ? `–${e.endTime}` : ''}` : '종일'}${e.memo?.trim() ? ` · 메모: ${e.memo.trim().slice(0, 80)}` : ''}`);
     }
     return bits.join(' ');
+  }
+
+  /** 말 하나에 답한다(askAi 의 본문) */
+  const asking = new Map();
+  async function answer(p, who) {
+    const me = ctx.requireMember(who);
+    requireAiConsent(me);
+
+    if (!hasAiKey(ctx, me)) ctx.fail('ai_not_configured');
+    const id = ctx.id(p.id);
+    const body = ctx.text(p.text ?? '', AI_CHAT_MAX, 'text').trim();
+    if (!body) ctx.fail('bad_input:text');
+    const rid = `${id}-r`.slice(0, 64);
+    const had = data('aichat', id);
+    if (had && had.userId !== me.userId) ctx.fail('not_found');
+    const done = data('aichat', rid);
+    if (had && done) return { mine: shown(had, me), reply: shown(done, me) };
+
+    const day = today();
+    if (!had) {
+      const sent = mine(me.userId).filter((r) => r.role === 'me' && kstToday(Date.parse(r.createdAt)) === day).length;
+      if (sent >= AI_CHAT_DAILY) ctx.fail('ai_limit');
+      ctx.env.lock(() => {
+        store.put('aichat', id, { id, userId: me.userId, role: 'me', body, createdAt: ctx.nowIso(), ...(members().length > 1 ? { shared: true } : {}) }, `${me.role} me`);
+        store.flush();
+      });
+    }
+    const said = data('aichat', id);
+    const solo = members().length < 2;
+    const roleOf = Object.fromEntries(members().map((m) => [m.userId, String(m.role ?? '').toUpperCase()]));
+    const history = visible(me.userId)
+      .filter((r) => r.id !== id)
+      .slice(-HISTORY)
+      .map((r) => `${r.role === 'me' ? (solo ? '사람' : roleOf[r.userId] || '사람') : 'AI'}: ${r.body.slice(0, 300)}`);
+    const guideNow = aiGuideFor(ctx, me);
+    const content = [
+      {
+        type: 'text',
+        text: [
+          `오늘: ${dayText(day)} (${day})`,
+          `\n${calendarText(me, day)}`,
+          `\n[대화 탭에 남은 AI 말(최근)]\n${recentAi().join('\n') || '없음'}`,
+          `\n[지금 지침]\n${guideNow || '없음'}`,
+          `\n[이 대화의 지난 말]\n${history.join('\n') || '없음'}`,
+          `\n[방금 한 말]\n${said.body}`,
+        ].join('\n'),
+      },
+    ];
+    const env = aiEnvFor(ctx, me);
+    // 지침은 [지금 지침]으로 따로 보냈으니 시스템 프롬프트 끝에는 붙이지 않는다(같은 말이 두 번 가지 않게)
+    const out = await aiJson({ ...env, guide: '' }, { kind: 'chat', system: CHAT_SYSTEM + (solo ? SOLO_TONE : pairTone(String(me.role ?? '').toUpperCase())), content, schema: CHAT_SCHEMA, effort: 'low' });
+    let reply = String(out?.reply ?? '').trim();
+    if (out?.needSearch) {
+      try {
+        const found = await aiText(env, {
+          kind: 'chat.search',
+          system: SEARCH_SYSTEM,
+          content: [{ type: 'text', text: `오늘: ${dayText(day)}\n\n${calendarText(me, day)}\n\n[물은 말] ${said.body}\n[찾아볼 것] ${out.focus || said.body}` }],
+          search: SEARCHES,
+          effort: 'medium',
+        });
+        if (found && !/^SKIP\b/.test(found)) reply = found;
+      } catch (err) {
+        if (!reply) throw err;
+      }
+    }
+    if (!reply) reply = '잘 모르겠어요. 조금 다르게 물어봐 주실래요?';
+    reply = showNames(reply, names()).slice(0, 1200);
+
+    let guide = null;
+    const next = String(out?.newGuide ?? '').trim().slice(0, AI_GUIDE_MAX);
+    if (out?.saveGuide && next && next !== guideNow) {
+      saveAiRow(ctx, me, { guide: next });
+      guide = { note: String(out.guideNote ?? '').trim().slice(0, 40) || '앞으로 그렇게 할게요', before: guideNow, after: next };
+    }
+    // 다시 보내기로 같은 말이 또 와도 두 번 넣지 않게, 넣기 전에 한 번 더 본다
+    const items = data('aichat', rid) ? [] : [...(await applyAdds(out?.adds, me, who, day)), ...(await applyMarks(out?.marks, me, who, day))];
+    const added = items.length ? { items } : null;
+    ctx.env.lock(() => {
+      store.put('aichat', rid, { id: rid, userId: me.userId, role: 'ai', body: reply, createdAt: ctx.nowIso(), replyTo: id, ...(said.shared ? { shared: true } : {}), ...(guide ? { guide } : {}), ...(added ? { added } : {}) }, `${me.role} ai`);
+      prune();
+      store.flush();
+    });
+    return { mine: shown(data('aichat', id), me), reply: shown(data('aichat', rid), me) };
   }
 
   return {
@@ -516,85 +614,11 @@ export default (ctx) => {
        * id 는 화면이 만든 내 말 id(같은 id 로 다시 보내면 이미 받은 답을 그대로 돌려준다 — 다시 보내기).
        * 앞으로도 지킬 바람이면 내 지침에 합쳐 담고 reply.guide = { note } 를 붙인다.
        */
-      askAi: async (p, who) => {
-        const me = ctx.requireMember(who);
-        requireAiConsent(me);
-        if (!hasAiKey(ctx, me)) ctx.fail('ai_not_configured');
-        const id = ctx.id(p.id);
-        const body = ctx.text(p.text ?? '', AI_CHAT_MAX, 'text').trim();
-        if (!body) ctx.fail('bad_input:text');
-        const rid = `${id}-r`.slice(0, 64);
-        const had = data('aichat', id);
-        if (had && had.userId !== me.userId) ctx.fail('not_found');
-        const done = data('aichat', rid);
-        if (had && done) return { mine: shown(had, me), reply: shown(done, me) };
-
-        const day = today();
-        if (!had) {
-          const sent = mine(me.userId).filter((r) => r.role === 'me' && kstToday(Date.parse(r.createdAt)) === day).length;
-          if (sent >= AI_CHAT_DAILY) ctx.fail('ai_limit');
-          ctx.env.lock(() => {
-            store.put('aichat', id, { id, userId: me.userId, role: 'me', body, createdAt: ctx.nowIso(), ...(members().length > 1 ? { shared: true } : {}) }, `${me.role} me`);
-            store.flush();
-          });
-        }
-        const said = data('aichat', id);
-        const solo = members().length < 2;
-        const roleOf = Object.fromEntries(members().map((m) => [m.userId, String(m.role ?? '').toUpperCase()]));
-        const history = visible(me.userId)
-          .filter((r) => r.id !== id)
-          .slice(-HISTORY)
-          .map((r) => `${r.role === 'me' ? (solo ? '사람' : roleOf[r.userId] || '사람') : 'AI'}: ${r.body.slice(0, 300)}`);
-        const guideNow = aiGuideFor(ctx, me);
-        const content = [
-          {
-            type: 'text',
-            text: [
-              `오늘: ${dayText(day)} (${day})`,
-              `\n${calendarText(me, day)}`,
-              `\n[대화 탭에 남은 AI 말(최근)]\n${recentAi().join('\n') || '없음'}`,
-              `\n[지금 지침]\n${guideNow || '없음'}`,
-              `\n[이 대화의 지난 말]\n${history.join('\n') || '없음'}`,
-              `\n[방금 한 말]\n${said.body}`,
-            ].join('\n'),
-          },
-        ];
-        const env = aiEnvFor(ctx, me);
-        // 지침은 [지금 지침]으로 따로 보냈으니 시스템 프롬프트 끝에는 붙이지 않는다(같은 말이 두 번 가지 않게)
-        const out = await aiJson({ ...env, guide: '' }, { kind: 'chat', system: CHAT_SYSTEM + (solo ? SOLO_TONE : pairTone(String(me.role ?? '').toUpperCase())), content, schema: CHAT_SCHEMA, effort: 'low' });
-        let reply = String(out?.reply ?? '').trim();
-        if (out?.needSearch) {
-          try {
-            const found = await aiText(env, {
-              kind: 'chat.search',
-              system: SEARCH_SYSTEM,
-              content: [{ type: 'text', text: `오늘: ${dayText(day)}\n\n${calendarText(me, day)}\n\n[물은 말] ${said.body}\n[찾아볼 것] ${out.focus || said.body}` }],
-              search: SEARCHES,
-              effort: 'medium',
-            });
-            if (found && !/^SKIP\b/.test(found)) reply = found;
-          } catch (err) {
-            if (!reply) throw err;
-          }
-        }
-        if (!reply) reply = '잘 모르겠어요. 조금 다르게 물어봐 주실래요?';
-        reply = reply.slice(0, 1200);
-
-        let guide = null;
-        const next = String(out?.newGuide ?? '').trim().slice(0, AI_GUIDE_MAX);
-        if (out?.saveGuide && next && next !== guideNow) {
-          saveAiRow(ctx, me, { guide: next });
-          guide = { note: String(out.guideNote ?? '').trim().slice(0, 40) || '앞으로 그렇게 할게요', before: guideNow, after: next };
-        }
-        // 다시 보내기로 같은 말이 또 와도 두 번 넣지 않게, 넣기 전에 한 번 더 본다
-        const items = data('aichat', rid) ? [] : [...(await applyAdds(out?.adds, me, who, day)), ...(await applyMarks(out?.marks, me, who, day))];
-        const added = items.length ? { items } : null;
-        ctx.env.lock(() => {
-          store.put('aichat', rid, { id: rid, userId: me.userId, role: 'ai', body: reply, createdAt: ctx.nowIso(), replyTo: id, ...(said.shared ? { shared: true } : {}), ...(guide ? { guide } : {}), ...(added ? { added } : {}) }, `${me.role} ai`);
-          prune();
-          store.flush();
-        });
-        return { mine: shown(data('aichat', id), me), reply: shown(data('aichat', rid), me) };
+      askAi: (p, who) => {
+        // 답을 기다리는 사이 같은 말이 또 오면(다시 보내기) 새로 묻지 않고 그 답을 같이 기다린다
+        const key = `${who?.userId}:${p?.id}`;
+        if (!asking.has(key)) asking.set(key, answer(p, who).finally(() => asking.delete(key)));
+        return asking.get(key);
       },
 
       /**

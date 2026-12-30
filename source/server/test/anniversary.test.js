@@ -227,7 +227,7 @@ describe('기념일 서버', () => {
     s.pushes.length = 0;
     await app.internal.annReminders({ today: '2027-04-20' });
     expect(aiCalls).toHaveLength(1);
-    expect(aiCalls[0].model).toBe('claude-opus-5-5');
+    expect(aiCalls[0].model).toBe('claude-opus-5-6');
     const prompt = aiCalls[0].messages[0].content[0].text;
     expect(prompt).toContain('등산: 10번, 함께, 주로 월요일');
     // 설정 없이 월요일을 쉬는 날로 읽어 5/3(월)을 먼저 준다
