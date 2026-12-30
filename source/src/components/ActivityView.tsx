@@ -3,7 +3,8 @@ import { go, useStore, withNim } from '../store';
 import type { Activity } from '../lib/types';
 import { ACTIVITY_LABEL } from '../lib/types';
 import { botProfile } from '../lib/bot';
-import { formatDay, newId, nowTimeKST, todayKST } from '../lib/dates';
+import { formatDay, newId, nowTimeLocal, todayLocal } from '../lib/dates';
+import { useToday } from '../lib/useToday';
 import { isDemo } from '../lib/config';
 import { enablePush, pushState, type PushResult } from '../lib/push';
 import type { AiStatus } from '../lib/ai';
@@ -12,7 +13,7 @@ import { BotAvatar, Face } from './BotAvatar';
 import { Icon, Nav, SettingsButton } from './ui';
 
 const PUSH_TEXT: Partial<Record<PushResult, string>> = {
-  'no-key': '서버에 알림 키가 아직 없어요. 시트의 Apps Script 에서 setup 을 한 번 실행해 주세요.',
+  'no-key': '알림을 준비하고 있어요. 잠시 뒤에 다시 해 주세요.',
   'ios-home': '아이폰은 공유 버튼 > 홈 화면에 추가 후, 홈 화면의 앱에서 켜 주세요.',
   unsupported: '이 브라우저는 폰 알림을 지원하지 않아요.',
   denied: '알림이 막혀 있어요. 폰 설정에서 이 앱의 알림을 허용해 주세요.',
@@ -22,11 +23,11 @@ const PUSH_TEXT: Partial<Record<PushResult, string>> = {
 function when(iso: string, today: string): string {
   const t = Date.parse(iso);
   const mins = Math.floor((Date.now() - t) / 60_000);
-  if (todayKST(t) === today) {
+  if (todayLocal(t) === today) {
     if (mins < 1) return '방금';
     if (mins < 60) return `${mins}분 전`;
   }
-  return nowTimeKST(t);
+  return nowTimeLocal(t);
 }
 
 /**
@@ -44,7 +45,7 @@ export function ActivityView() {
   const aiOn = !!me?.prefs?.aiConsent;
   const [push, setPush] = useState(() => (isDemo ? 'on' : pushState()));
   const [pushNote, setPushNote] = useState('');
-  const today = todayKST();
+  const today = useToday();
   // 이번에 열었을 때 기준으로 '새 알림' 줄을 둔다
   const seenBefore = useRef(me?.prefs.seenAt ?? '');
   const [chat, setChat] = useState<AiChatMsg[]>([]);

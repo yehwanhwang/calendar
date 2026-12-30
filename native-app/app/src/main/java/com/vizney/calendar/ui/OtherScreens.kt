@@ -50,6 +50,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -189,24 +190,34 @@ fun MemoEditScreen(screen: Screen.MemoEdit) {
     val p = LocalPalette.current
     val snap by Repo.data.collectAsState()
     val s = snap ?: return
-    val original = screen.id?.let { s.memos[it] }
-    var title by remember { mutableStateOf(original?.title.orEmpty()) }
-    var body by remember { mutableStateOf(original?.body.orEmpty()) }
-    // 새 메모는 메모 탭에서 거르던 카테고리가 기본
-    var categoryId by remember { mutableStateOf(if (original != null) original.categoryId else Nav.memoFilter) }
+    // 고치기 시작한 때의 모습. 저장할 때 같이 보내 그사이 상대가 고친 것과 합친다. 새 메모면 id 가 빈 글
+    val start = rememberSaveable(saver = jsonSaver(Memo.serializer())) {
+        // 새 메모는 메모 탭에서 거르던 카테고리가 기본
+        screen.id?.let { s.memos[it] } ?: Memo(id = "", categoryId = Nav.memoFilter)
+    }
+    val original = start.takeIf { it.id.isNotEmpty() }
+    var title by rememberSaveable { mutableStateOf(start.title) }
+    var body by rememberSaveable { mutableStateOf(start.body) }
+    var categoryId by rememberSaveable { mutableStateOf(start.categoryId) }
     var confirmDelete by remember { mutableStateOf(false) }
     val cats = s.sortedCategories.filter { it.isEvent }
-    fun save() {
-        if (title.isBlank() && body.isBlank()) { Nav.pop(); return }
+    val dirty = title != start.title || body != start.body || (original != null && categoryId != start.categoryId)
+    LeaveGuard(dirty, if (original == null) "쓰던 메모를 버릴까요?" else "고친 내용을 버릴까요?")
+    fun store() {
+        if (title.isBlank() && body.isBlank()) return
         val cat = categoryId?.takeIf { id -> cats.any { it.id == id } }
-        if (original == null || original.title != title.trim() || original.body != body.trim() || original.categoryId != cat) {
-            Repo.saveMemo(Memo(id = original?.id ?: Dates.newId(), title = title.trim(), body = body.trim(), categoryId = cat))
-        }
-        Nav.pop()
+        if (original != null && original.title == title.trim() && original.body == body.trim() && original.categoryId == cat) return
+        // 고치는 사이 상대가 지웠으면 새 메모로 남긴다
+        val live = original?.takeIf { it.id in s.memos }
+        Repo.saveMemo((live ?: Memo(id = Dates.newId())).copy(title = title.trim(), body = body.trim(), categoryId = cat), if (live != null) original else null)
     }
+    fun save() { store(); Nav.pop() }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        TopBar({ Nav.pop() }) {
-            Pill("일정으로") { Nav.push(Screen.Editor(date = Nav.selected, title = title.ifBlank { body.lineSequence().firstOrNull().orEmpty() }.take(200), memo = body, categoryId = categoryId)) }
+        TopBar({ Nav.leave { Nav.pop() } }) {
+            Pill("일정으로") {
+                // 고치던 메모는 먼저 저장해 둔다(일정을 저장하면 달력으로 가서 돌아오지 않는다)
+                if (original != null && dirty) store()
+                Nav.push(Screen.Editor(date = Nav.selected, title = title.ifBlank { body.lineSequence().firstOrNull().orEmpty() }.take(200), memo = body, categoryId = categoryId)) }
             if (original != null) Text("지우기", style = T.label, color = p.red, modifier = Modifier.clip(RoundedCornerShape(999.dp)).clickable { confirmDelete = true }.padding(10.dp))
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
@@ -229,7 +240,7 @@ fun MemoEditScreen(screen: Screen.MemoEdit) {
             )
             if (original != null) Text("${if (original.createdBy == s.userId) "내가" else s.nameOf(original.createdBy) + "님이"} 만들었어요 · ${Dates.ago(original.updatedAt)} 고침", style = T.small, color = p.muted, modifier = Modifier.padding(vertical = 16.dp))
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) { BigButton("저장", modifier = Modifier.fillMaxWidth()) { save() } }
+        BottomButtons { BigButton("저장", modifier = Modifier.fillMaxWidth()) { save() } }
     }
     if (confirmDelete && original != null) {
         AlertDialog(
@@ -296,6 +307,7 @@ fun SettingsScreen() {
     val alone = !together
     LaunchedEffect(Unit) { try { Repo.refreshCouple() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { } }
     var confirmLogout by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     var askAi by remember { mutableStateOf(false) }
     // 내 AI 키(Claude/ChatGPT): 설정을 열 때 한 번 받아 온다
     var aiStatus by remember { mutableStateOf<AiStatus?>(null) }
@@ -397,6 +409,7 @@ fun SettingsScreen() {
             }
             if (!together) {
                 if (multi) SettingRow(Ic.plus, "함께 쓸 사람 초대하기", "같이 쓰고 싶을 때 한 사람을 초대해요") { Nav.push(Screen.Invite) }
+                if (multi) SettingRow(null, "받은 초대 코드로 들어가기", "초대받았다면 그 사람의 캘린더를 함께 써요", trailing = { Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(18.dp)) }) { Nav.push(Screen.Join()) }
                 else Text("함께 쓸 사람이 아직 들어오지 않았어요. 앱에서 카카오로 로그인하면 돼요.", style = T.small, color = p.muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
             }
             Divider()
@@ -451,6 +464,20 @@ fun SettingsScreen() {
                 trailing = { Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(18.dp)) },
             ) { botEditing = true }
             SettingRow(Ic.trash, "휴지통", "지운 일정·일기·메모를 30일 동안 모아 둬요") { Nav.push(Screen.Trash) }
+            if (multi) SettingRow(Ic.download, "내 데이터 내려받기", if (saving) "모으는 중…" else "일정·메모·일기 글을 파일 하나로 받아요(사진은 빼고)") {
+                if (!saving) scope.launch {
+                    saving = true
+                    try {
+                        shareExport(context, Repo.exportData())
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Repo.emitError(e.message ?: "잠깐 문제가 생겼어요. 다시 해 주세요.")
+                    } finally {
+                        saving = false
+                    }
+                }
+            }
             SettingRow(Ic.calendar, "웹으로 열기", "${Brand.WEB_HOST} · 컴퓨터에서도 같은 달력") { open(Brand.WEB_URL) }
             if (Updates.supported) UpdateRow()
             Divider()
@@ -519,11 +546,12 @@ fun SettingsScreen() {
     if (keyOpen) AiKeyDialog(aiStatus ?: AiStatus(), onDismiss = { keyOpen = false }) { aiStatus = it }
     if (askAi) AiConsentDialog(onDone = { askAi = false; aiOn = true; scope.launch { runCatching { Repo.pull() } } }, onDismiss = { askAi = false })
     if (confirmLogout) {
+        val left = Repo.unsent
         AlertDialog(
             onDismissRequest = { confirmLogout = false }, containerColor = p.bg,
             title = { Text("로그아웃할까요?", style = T.sans(18.sp, FontWeight.Bold)) },
-            text = { Text("일정은 그대로 남아요. 다시 카카오로 로그인하면 이어서 쓸 수 있어요.", style = T.body, color = p.muted) },
-            confirmButton = { TextButton({ confirmLogout = false; scope.launch { Repo.signOut(); Nav.stack.clear(); Nav.tab = Tab.Calendar } }) { Text("로그아웃", style = T.label, color = p.red) } },
+            text = { Text(if (left > 0) "아직 서버에 보내지 못한 것이 ${left}개 있어요. 지금 로그아웃하면 그것은 사라져요. 인터넷에 연결된 뒤 로그아웃하는 게 좋아요." else "일정은 그대로 남아요. 다시 카카오로 로그인하면 이어서 쓸 수 있어요.", style = T.body, color = p.muted) },
+            confirmButton = { TextButton({ confirmLogout = false; scope.launch { Repo.signOut(); Nav.stack.clear(); Nav.tab = Tab.Calendar } }) { Text(if (left > 0) "그래도 로그아웃" else "로그아웃", style = T.label, color = p.red) } },
             dismissButton = { TextButton({ confirmLogout = false }) { Text("취소", style = T.label, color = p.muted) } },
         )
     }
@@ -582,6 +610,7 @@ fun CategoryEditScreen(screen: Screen.CategoryEdit) {
         )
     }
     var confirmDelete by remember { mutableStateOf(false) }
+    var moveTo by remember { mutableStateOf<String?>(null) }
     // 지울 때 일정을 옮길 곳: 일정 달력의 카테고리
     val others = s.sortedCategories.filter { it.id != c.id && it.isEvent }
     val isTab = c.tab
@@ -625,7 +654,7 @@ fun CategoryEditScreen(screen: Screen.CategoryEdit) {
                 BwSwitch(c.notify) { c = c.copy(notify = it) }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+        BottomButtons {
             BigButton("저장", modifier = Modifier.fillMaxWidth(), enabled = c.name.isNotBlank()) {
                 Repo.saveCategory(c.copy(name = c.name.trim()))
                 // 달력 화면에서 새로 만든 기본 달력은 바로 연다
@@ -635,16 +664,26 @@ fun CategoryEditScreen(screen: Screen.CategoryEdit) {
         }
     }
     if (confirmDelete && original != null && others.isNotEmpty()) {
-        val target = others.first()
+        val target = others.firstOrNull { it.id == moveTo } ?: others.firstOrNull { it.owner == "both" } ?: others.first()
         val n = s.events.values.count { it.categoryId == original.id }
         AlertDialog(
             onDismissRequest = { confirmDelete = false }, containerColor = p.bg,
             title = { Text(if (isTab) "'${original.name}' 달력을 지울까요?" else "'${original.name}'을 지울까요?", style = T.sans(18.sp, FontWeight.Bold)) },
             text = {
-                Text(
-                    if (!isTab) "이 카테고리의 일정은 '${target.name}'으로 옮겨요." else if (n > 0) "일정 ${n}개는 일정 달력의 '${target.name}'로 옮겨져요." else "달력 위 탭에서 빠져요.",
-                    style = T.body, color = p.muted,
-                )
+                // 옮길 곳은 고를 수 있다(둘 이상일 때). 메모에 붙은 것도 같이 옮겨 간다
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        when {
+                            n > 0 && others.size > 1 -> "일정 ${n}개를 옮길 카테고리를 골라 주세요."
+                            n > 0 -> "일정 ${n}개는 ${if (isTab) "일정 달력의 " else ""}'${target.name}' 카테고리로 옮겨요."
+                            else -> if (isTab) "달력 위 탭에서 빠져요." else "이 카테고리에는 일정이 없어요."
+                        },
+                        style = T.body, color = p.muted,
+                    )
+                    if (n > 0 && others.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        for (o in others) CategoryChip(o, target.id == o.id) { moveTo = o.id }
+                    }
+                }
             },
             confirmButton = { TextButton({ confirmDelete = false; if (Nav.calTab == original.id) Nav.calTab = ""; Repo.deleteCategory(original.id, target.id); Nav.pop() }) { Text("지우기", style = T.label, color = p.red) } },
             dismissButton = { TextButton({ confirmDelete = false }) { Text("취소", style = T.label, color = p.muted) } },
@@ -662,16 +701,30 @@ fun SearchScreen() {
     val p = LocalPalette.current
     val snap by Repo.data.collectAsState()
     val s = snap ?: return
-    var q by remember { mutableStateOf("") }
+    var q by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // 찾은 것을 보고 돌아왔을 때는 결과를 가리지 않게 키보드를 띄우지 않는다
+    LaunchedEffect(Unit) { if (q.isEmpty()) focus.requestFocus() }
+    val today = Nav.today
     val needle = q.trim().lowercase()
     val events = remember(needle, s.events) {
         if (needle.isEmpty()) emptyList()
-        else s.events.values.filter { e -> e.title.lowercase().contains(needle) || e.memo.lowercase().contains(needle) || e.checklist.any { it.text.lowercase().contains(needle) } }
-            .sortedByDescending { it.startDate }.take(60)
+        else s.events.values.filter { e -> e.title.lowercase().contains(needle) || e.memo.lowercase().contains(needle) || e.place.lowercase().contains(needle) || e.checklist.any { it.text.lowercase().contains(needle) } }
+            // 반복 일정은 다가오는 회차의 날짜로
+            .map { e -> e to ((if (e.repeat == "none") null else com.vizney.calendar.domain.Recurrence.next(e, today)?.date) ?: e.startDate) }
+            .sortedByDescending { it.second }.take(60)
     }
     val memos = remember(needle, s.memos) { if (needle.isEmpty()) emptyList() else s.memos.values.filter { it.title.lowercase().contains(needle) || it.body.lowercase().contains(needle) }.take(30) }
+    val diary = remember(needle, s.diary) {
+        if (needle.isEmpty()) emptyList()
+        else s.diary.values.filter { d -> d.body.lowercase().contains(needle) || d.comments.any { it.body.lowercase().contains(needle) } }.sortedByDescending { it.date }.take(30)
+    }
+    /** 긴 글에서 찾은 말이 보이게 그 언저리만 */
+    fun around(text: String): String {
+        val t = text.replace(Regex("\\s+"), " ")
+        val at = t.lowercase().indexOf(needle)
+        return if (at > 12) "…" + t.drop(at - 8) else t
+    }
     val comments = remember(needle, s.comments) { if (needle.isEmpty()) emptyList() else s.comments.values.filter { it.body.lowercase().contains(needle) }.sortedByDescending { it.createdAt }.take(30) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -684,21 +737,21 @@ fun SearchScreen() {
                     Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Ic.search, null, tint = p.muted, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Box { if (q.isEmpty()) Text("일정, 메모, 대화 찾기", style = T.body, color = p.muted); inner() }
+                        Box { if (q.isEmpty()) Text("일정, 메모, 일기, 대화 찾기", style = T.body, color = p.muted); inner() }
                     }
                 },
             )
         }
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
-            if (needle.isNotEmpty() && events.isEmpty() && memos.isEmpty() && comments.isEmpty()) item { Empty("찾는 게 없어요.") }
+            if (needle.isNotEmpty() && events.isEmpty() && memos.isEmpty() && diary.isEmpty() && comments.isEmpty()) item { Empty("찾는 게 없어요.") }
             if (events.isNotEmpty()) item { SectionLabel("일정", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp)) }
-            items(events, key = { "e" + it.id }) { e ->
+            items(events, key = { "e" + it.first.id }) { (e, date) ->
                 val cat = s.categories[e.categoryId]
-                Row(Modifier.fillMaxWidth().clickable { Nav.push(Screen.Event(e.id, null)) }.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth().clickable { Nav.push(Screen.Event(e.id, date)) }.padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     ColorBar(categoryColor(cat?.color, p.dark), 3.dp, 32.dp)
                     Column(Modifier.weight(1f)) {
                         Text(e.title, style = T.bodyBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(Dates.formatDay(e.startDate, withYear = true) + (repeatText(e)?.let { " · $it" } ?: ""), style = T.small, color = p.muted)
+                        Text(Dates.formatDay(date, withYear = true) + (repeatText(e)?.let { " · $it" } ?: ""), style = T.small, color = p.muted)
                     }
                 }
             }
@@ -706,7 +759,14 @@ fun SearchScreen() {
             items(memos, key = { "m" + it.id }) { m ->
                 Column(Modifier.fillMaxWidth().clickable { Nav.push(Screen.MemoEdit(m.id)) }.padding(horizontal = 20.dp, vertical = 10.dp)) {
                     Text(m.title.ifBlank { "제목 없음" }, style = T.bodyBold, maxLines = 1)
-                    Text(m.body, style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(around(m.body), style = T.small, color = p.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (diary.isNotEmpty()) item { SectionLabel("일기", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp)) }
+            items(diary, key = { "d" + it.id }) { d ->
+                Column(Modifier.fillMaxWidth().clickable { Nav.push(Screen.DiaryPost(d.id)) }.padding(horizontal = 20.dp, vertical = 10.dp)) {
+                    Text(around(if (d.body.lowercase().contains(needle)) d.body else d.comments.first { it.body.lowercase().contains(needle) }.body), style = T.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(Dates.formatDay(d.date, withYear = true), style = T.small, color = p.muted)
                 }
             }
             if (comments.isNotEmpty()) item { SectionLabel("대화", Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp)) }

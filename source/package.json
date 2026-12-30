@@ -1,13 +1,12 @@
 {
   "name": "couple-calendar",
   "version": "0.1.0",
-  "description": "둘이 함께 쓰는 캘린더 (화면: GitHub Pages, 서버: 구글 시트 + Apps Script, 로그인: 카카오)",
+  "description": "둘이 함께 쓰는 캘린더 (화면: GitHub Pages, 서버: 클라우드플레어, 로그인: 카카오)",
   "scripts": {
     "dev": "vite",
-    "serve": "node scripts/dev-server.mjs 8787 dist",
-    "build": "tsc --noEmit && vite build && node scripts/build-gas.mjs",
-    "build:gas": "node scripts/build-gas.mjs",
-    "test": "node scripts/build-gas.mjs && vitest run"
+    "serve": "vite-node --script scripts/dev-server.mjs 8787 dist",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run"
   },
   "license": "UNLICENSED",
   "dependencies": {
@@ -15,7 +14,6 @@
     "@capacitor/core": "9.1.0",
     "@capacitor/push-notifications": "9.0.2",
     "@hyunbinseo/holidays-kr": "^5.2027.2",
-    "ical.js": "^2.2.1",
     "korean-lunar-calendar": "^0.4.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"

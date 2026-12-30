@@ -85,13 +85,12 @@ object FreeTime {
         json.decodeFromJsonElement(Repo.callFn("freeDays", buildJsonObject { put("from", from); put("to", to) }))
 
     /** 짐작이 틀렸을 때 고치기. pattern 이 null 이면 다시 일정으로 알아서 파악 */
-    suspend fun setPattern(pattern: OffPattern?, region: String?, weekly: Boolean) {
+    suspend fun setPattern(pattern: OffPattern?, region: String?) {
         Repo.callFn(
             "setOffPattern",
             buildJsonObject {
                 put("pattern", if (pattern == null) JsonNull else json.encodeToJsonElement(pattern))
                 put("region", region?.trim()?.ifBlank { null })
-                put("weekly", weekly)
             },
         )
         Repo.pull()

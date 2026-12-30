@@ -13,10 +13,17 @@ import { AppError, fail } from './errors.js';
 import { FEATURES } from './features/index.js';
 import { checklistChange, wantsNotify } from '../src/lib/notify.ts';
 import { PDF_MAX, pdfBody, pdfName } from '../src/lib/pdfFile.ts';
+import { mergeEvent } from '../src/lib/eventMerge.ts';
+import { REMIND_MAX, fitRemind, remindText, reminds } from '../src/lib/remind.ts';
+import { calTabsOf } from '../src/lib/calTabs.ts';
 import { VIDEO_MAX, VIDEO_TYPES, videoText } from '../src/lib/videoFile.ts';
 
 export { AppError };
 const COLLAPSE_MS = 10 * 60000;
+/** 알림 탭 기록을 남겨 두는 날 수 */
+const ACTIVITY_DAYS = 180;
+/** 어디에도 안 붙은 사진을 지우기까지 두는 날 수(쓰다 만 일기·보내기를 기다리는 말) */
+const ORPHAN_DAYS = 7;
 const ANN_KINDS = ['dating', 'wedding', 'birthday', 'other'];
 const REPEATS = ['none', 'daily', 'weekly', 'monthly', 'yearly', 'lunar_yearly'];
 const COLORS = ['red', 'orange', 'yellow', 'green', 'mint', 'teal', 'blue', 'indigo', 'purple', 'pink', 'brown', 'gray'];
@@ -108,6 +115,19 @@ function cleanEvent(e) {
   };
   if (out.endDate < out.startDate) fail('bad_input:endDate');
   if (out.repeat !== 'weekly') out.repeatDays = [];
+  // 아래 칸들은 값이 있을 때만 적는다(예전 줄·옛 앱과 같은 모양)
+  if (out.repeat === 'weekly' && e.repeatEvery != null && int(e.repeatEvery, 1, 8, 'repeatEvery') > 1) out.repeatEvery = e.repeatEvery;
+  if (out.repeat !== 'none' && e.repeatUntil) {
+    out.repeatUntil = date(e.repeatUntil, 'repeatUntil');
+    if (out.repeatUntil < out.startDate) fail('bad_input:repeatUntil');
+  }
+  if (out.repeat !== 'none' && e.skipDates != null) {
+    if (!Array.isArray(e.skipDates) || e.skipDates.length > 1000) fail('bad_input:skipDates');
+    if (e.skipDates.length) out.skipDates = [...new Set(e.skipDates.map((d) => date(d, 'skipDates')))].sort();
+  }
+  const place = text(e.place ?? '', 200, 'place');
+  if (place) out.place = place;
+  if (e.remind != null) out.remind = fitRemind(int(e.remind, 0, REMIND_MAX, 'remind'), !out.startTime);
   if (out.repeat !== 'lunar_yearly') {
     out.lunarMonth = null;
     out.lunarDay = null;
@@ -115,6 +135,16 @@ function cleanEvent(e) {
   }
   return out;
 }
+
+/** 새 칸을 모르는 옛 앱이 고쳐 저장해도(그 칸을 아예 보내지 않음) 원래 값이 남게 채운다 */
+const NEW_FIELDS = ['starred', 'repeatEvery', 'repeatUntil', 'skipDates', 'place', 'remind'];
+const fillOld = (e, prev) => {
+  if (!e || typeof e !== 'object' || !prev) return e;
+  const out = { ...e };
+  for (const k of NEW_FIELDS) if (out[k] === undefined && prev[k] !== undefined) out[k] = prev[k];
+  if (out.repeatUntil && out.repeatUntil < out.startDate) out.repeatUntil = null;
+  return out;
+};
 
 function cleanPhotos(list) {
   if (!Array.isArray(list) || list.length > PHOTOS_PER_POST) fail('bad_input:photos');
@@ -275,6 +305,8 @@ export function createCoupleApp(env) {
   /** 모아 둔 푸시를 보낸다. 실패해도 저장은 그대로 둔다. */
   async function sendPushes() {
     if (pushes.length === 0) return 0;
+    // 보내는 사이 다른 요청이 넣은 알림을 지우거나 두 번 보내지 않게, 지금 것만 꺼내 간다
+    const batch = pushes.splice(0);
     let sent = 0;
     try {
       const subs = live('pushsubs').map((r) => r.data);
@@ -282,7 +314,7 @@ export function createCoupleApp(env) {
       let fcm;
       const reqs = [];
       const owners = [];
-      for (const p of pushes) {
+      for (const p of batch) {
         for (const s of subs.filter((x) => x.userId === p.to)) {
           if (s.kind === 'fcm') {
             if (fcm === undefined) fcm = env.fcmAccess ? await env.fcmAccess() : null;
@@ -312,7 +344,6 @@ export function createCoupleApp(env) {
     } catch (e) {
       env.log(`푸시 오류 ${e && e.message}`);
     }
-    pushes.length = 0;
     return sent;
   }
 
@@ -330,17 +361,47 @@ export function createCoupleApp(env) {
       out = fn(me);
       store.flush();
     });
+    planReminds();
     await sendPushes();
     return out;
   }
 
+  // -- 일정 미리 알림(2026-12-30 전체 점검 I1): 다음에 알릴 때를 저장소 알람(env.alarm)으로 맞춰 둔다 --
+  const WEEK = 7 * 86400000;
+  let remindRev = null;
+  const withRemind = () => live('events').map((r) => r.data).filter((e) => e.remind != null);
+  /** 다음 알림 때를 다시 맞춘다. 일정이 바뀐 적이 없으면 아무것도 하지 않는다 */
+  function planReminds(force = false) {
+    if (!env.alarm) return;
+    const rev = store.lastRev ? store.lastRev('events') : store.rev();
+    if (!force && rev === remindRev) return;
+    remindRev = rev;
+    const list = withRemind();
+    // 일주일 안에 없으면 일주일 뒤 다시 본다
+    const now = env.now();
+    env.alarm(list.length ? (reminds(list, now, now + WEEK)[0]?.at ?? now + WEEK) : null);
+  }
+  /** 접어 두거나 끝난 캘린더는 알리지 않는다(다시 열면 member·init 이 맞춘다) */
+  function stopReminds() {
+    remindRev = null;
+    env.alarm?.(null);
+  }
+  /** 이 일정의 알림을 받을 사람: 그 카테고리 주인(함께면 모두) */
+  function remindTo(e) {
+    const owner = (e.categoryId && data('categories', e.categoryId)?.owner) || 'both';
+    const all = live('members').map((r) => r.data);
+    const mine = all.filter((m) => owner === 'both' || m.role === owner);
+    return mine.length ? mine : all;
+  }
+
   const eventLog = (e, kind, detail = '') => ({ kind, eventId: e.id, memoId: null, title: e.title, detail, eventDate: e.startDate });
-  const strip = (e) => JSON.stringify({ ...e, checklist: null, categoryId: null, starred: null, updatedAt: null, updatedBy: null, createdAt: null, createdBy: null });
+  const strip = (e) => JSON.stringify({ ...e, checklist: null, categoryId: null, starred: null, remind: null, updatedAt: null, updatedBy: null, createdAt: null, createdBy: null });
 
   const fns = {
     sync: (p, who) => {
       requireMember(who);
       renameOldPersonCategories();
+      for (const f of onSync) f();
       const since = Number.isInteger(p.since) && p.since > 0 ? p.since : 0;
       const rev = store.rev();
       const changes = {};
@@ -348,8 +409,8 @@ export function createCoupleApp(env) {
       for (const t of SYNCED) {
         changes[t] = [];
         deleted[t] = [];
-        for (const r of store.rows(t)) {
-          if (r.rev <= since) continue;
+        // 바뀐 줄만 읽는다(20초마다 묻는 것이라 전체를 읽지 않게)
+        for (const r of since > 0 ? store.since(t, since) : store.rows(t)) {
           if (r.deleted) {
             if (since > 0) deleted[t].push(r.id);
           } else changes[t].push(r.data);
@@ -361,10 +422,15 @@ export function createCoupleApp(env) {
 
     saveEvent: (p, who) =>
       write(who, (me) => {
-        const e = cleanEvent(p.event);
-        const prev = data('events', e.id);
-        // 별표를 모르는 옛 앱이 고쳐 저장해도 별표는 그대로 둔다
-        if (p.event.starred === undefined) e.starred = prev?.starred === true;
+        const prev = data('events', p.event?.id);
+        // base = 화면이 고치기 시작한 때의 모습(새 일정이면 null). 보내지 않는 옛 앱은 예전처럼 통째로 바꾼다
+        const base = p.base === undefined ? undefined : p.base;
+        // 새로 만든 것을 다시 보냈다(답을 못 받아서): 이미 들어 있다
+        if (base === null && prev) return prev;
+        let e = cleanEvent(fillOld(p.event, prev));
+        if (base && prev) e = cleanEvent(mergeEvent(prev, cleanEvent(fillOld({ ...base, id: e.id }, prev)), e));
+        // 고치는 사이 상대가 지웠다. 할 일 목록은 비면 저절로 지워지는 것이라 다시 만든다
+        if (base && !prev && data('categories', e.categoryId ?? '')?.kind !== 'todo') fail('event_gone');
         const now = nowIso();
         const saved = { ...e, sourceUid: prev ? prev.sourceUid : e.sourceUid, createdBy: prev ? prev.createdBy : me.userId, createdAt: prev ? prev.createdAt : now, updatedBy: me.userId, updatedAt: now };
         store.put('events', e.id, saved, `${e.startDate} ${e.title}`);
@@ -476,6 +542,8 @@ export function createCoupleApp(env) {
         const c = data('comments', id(p.commentId)) ?? fail('not_found');
         const emoji = EMOJI.includes(p.emoji) ? p.emoji : fail('bad_input:emoji');
         const has = c.reactions.some((r) => r.userId === me.userId && r.emoji === emoji);
+        // on 을 보내면 그 상태로 맞춘다(같은 것을 다시 보내도 뒤집히지 않게)
+        if (typeof p.on === 'boolean' && p.on === has) return c;
         const next = { ...c, reactions: has ? c.reactions.filter((r) => !(r.userId === me.userId && r.emoji === emoji)) : [...c.reactions, { userId: me.userId, emoji }] };
         store.put('comments', c.id, next, commentText(c).slice(0, 40));
         const e = data('events', c.eventId);
@@ -495,7 +563,11 @@ export function createCoupleApp(env) {
           const c = m.categoryId ? data('categories', id(m.categoryId)) : null;
           categoryId = c && c.kind !== 'todo' ? c.id : null;
         }
-        const saved = { id: mid, title: text(m.title, 200, 'title'), body: text(m.body ?? '', 20000, 'body'), categoryId, createdBy: prev ? prev.createdBy : me.userId, createdAt: prev ? prev.createdAt : now, updatedAt: now };
+        // base(고치기 시작한 때의 메모)가 오면 내가 손댄 칸만 바꾼다
+        const b = prev && p.base && typeof p.base === 'object' ? p.base : null;
+        if (b && (b.categoryId ?? null) === (m.categoryId ?? null)) categoryId = prev.categoryId ?? null;
+        const keep = (k, v) => (b && typeof b[k] === 'string' && b[k] === v ? prev[k] : v);
+        const saved = { id: mid, title: keep('title', text(m.title, 200, 'title')), body: keep('body', text(m.body ?? '', 20000, 'body')), categoryId, createdBy: prev ? prev.createdBy : me.userId, createdAt: prev ? prev.createdAt : now, updatedAt: now };
         if (prev && prev.title === saved.title && prev.body === saved.body && (prev.categoryId ?? null) === categoryId) return prev;
         store.put('memos', mid, saved, saved.title);
         log(me, { kind: prev ? 'memo_updated' : 'memo_created', memoId: mid, eventId: null, title: saved.title, detail: '', eventDate: null });
@@ -606,6 +678,15 @@ export function createCoupleApp(env) {
         return { ok: true };
       }),
 
+    /** 로그아웃할 때 이 기기로 오는 알림을 끊는다. { fcmToken } 또는 { endpoint } */
+    removePush: (p, who) =>
+      write(who, (me) => {
+        const key = isStr(p.fcmToken, 4096) ? `fcm:${p.fcmToken}` : isStr(p.endpoint, 1000) ? p.endpoint : fail('bad_input:subscription');
+        const sid = sha256hex(key).slice(0, 40);
+        if (data('pushsubs', sid)?.userId === me.userId) store.remove('pushsubs', sid);
+        return { ok: true };
+      }),
+
     // -- 사진 일기 --
     /** 사진 한 장을 큰 것(f)·작은 것(t) 두 벌로 올린다. 글을 저장하기 전에 먼저 올린다. */
     uploadPhoto: async (p, who) => {
@@ -634,6 +715,13 @@ export function createCoupleApp(env) {
       const fid = fileId(p.id);
       const hit = live('comments').find((r) => r.data.file?.id === fid) ?? fail('not_found');
       return { name: hit.data.file.name, size: hit.data.file.size };
+    },
+
+    /** 이 캘린더에 붙은 사진인지. 파일은 GET /photo/{id} 가 내준다(photo-upload.js) */
+    photoInfo: async (p, who) => {
+      requireMember(who);
+      const fid = fileId(p.id);
+      return knownPhotos().has(fid) ? { id: fid } : fail('not_found');
     },
 
     /** 살아 있는 일정 대화에 붙은 동영상인지. 파일은 GET /video/{id} 가 내준다(video-upload.js) */
@@ -718,6 +806,7 @@ export function createCoupleApp(env) {
       write(who, (me) => {
         const d = data('diary', id(p.id)) ?? fail('not_found');
         const has = d.likes.includes(me.userId);
+        if (typeof p.on === 'boolean' && p.on === has) return d;
         const next = { ...d, likes: has ? d.likes.filter((u) => u !== me.userId) : [...d.likes, me.userId] };
         store.put('diary', d.id, next, `${d.date} ${d.body.slice(0, 40)} (사진 ${d.photos.length})`);
         if (!has && d.createdBy !== me.userId) {
@@ -883,6 +972,7 @@ export function createCoupleApp(env) {
         }
         store.flush();
       });
+      planReminds();
       return out;
     },
 
@@ -917,7 +1007,73 @@ export function createCoupleApp(env) {
       return out;
     },
 
-    member: ({ userId }) => memberOf(userId),
+    /**
+     * 혼자 쓰던 캘린더에서 다른 캘린더로 옮길 것을 꺼낸다(directory.js joinCouple). 여기 것은 그대로 둔다.
+     * all 이면 일정·대화·메모·일기·탭 달력까지, 아니면 이 사람의 알림 주소·AI 키·받을 범위만.
+     */
+    pack({ userId, all }) {
+      const m = memberOf(userId);
+      stopReminds();
+      const rows = (t, ok = () => true) => live(t).map((r) => ({ id: r.id, data: r.data })).filter((r) => ok(r.data));
+      const { hidden: _h, seenAt: _s, calTabs, marks, bot: _b, ...prefs } = m?.prefs ?? {};
+      const out = { member: { avatar: m?.avatar ?? null, prefs }, pushsubs: rows('pushsubs', (d) => d.userId === userId), aikeys: rows('aikeys', (d) => d.id === userId) };
+      if (!all) return { ...out, photos: m?.avatar ? [m.avatar.f, m.avatar.t] : [] };
+      if (marks) out.member.prefs.marks = marks;
+      if (calTabs) out.member.prefs.calTabs = calTabs;
+      for (const t of ['categories', 'events', 'comments', 'memos', 'diary']) out[t] = rows(t);
+      const files = new Set(m?.avatar ? [m.avatar.f, m.avatar.t] : []);
+      for (const r of out.diary) for (const x of r.data.photos) files.add(x.f).add(x.t);
+      for (const r of out.comments) for (const f of photoFiles(r.data)) files.add(f);
+      return { ...out, photos: [...files] };
+    },
+
+    /** 옮겨 온 것을 넣는다. 이 사람 자리에 맞춰 카테고리 주인을 바꾸고, 같은 이름·할 일 카테고리는 있던 것에 합친다 */
+    async unpack({ userId, from, pack: p }) {
+      env.lock(() => {
+        const me = memberOf(userId);
+        if (!me) return;
+        const cats = () => live('categories').map((r) => r.data);
+        const to = {};
+        const mineCat = cats().find((c) => c.owner === me.role && c.kind !== 'todo' && !c.tab);
+        for (const { data: c } of p.categories ?? []) {
+          const hit = c.kind === 'todo' ? cats().find((x) => x.kind === 'todo') : c.tab ? null : c.name === SOLO_CATEGORY ? mineCat : cats().find((x) => x.kind !== 'todo' && !x.tab && x.name === c.name);
+          if (hit) {
+            to[c.id] = hit.id;
+            continue;
+          }
+          const sort = cats().reduce((n, x) => Math.max(n, x.sort ?? 0), 0) + 1;
+          store.put('categories', c.id, { ...c, owner: c.owner === 'both' && c.kind === 'todo' ? 'both' : me.role, sort }, c.name);
+        }
+        const move = (d) => (d.categoryId && to[d.categoryId] ? { ...d, categoryId: to[d.categoryId] } : d);
+        for (const r of p.events ?? []) if (!store.get('events', r.id)) store.put('events', r.id, move(r.data), `${r.data.startDate} ${r.data.title}`);
+        for (const r of p.memos ?? []) if (!store.get('memos', r.id)) store.put('memos', r.id, move(r.data), r.data.title);
+        for (const r of p.comments ?? []) if (!store.get('comments', r.id)) store.put('comments', r.id, r.data, '');
+        for (const r of p.diary ?? []) if (!store.get('diary', r.id)) store.put('diary', r.id, r.data, r.data.date);
+        for (const r of p.pushsubs ?? []) store.put('pushsubs', r.id, r.data, me.name);
+        for (const r of p.aikeys ?? []) if (!data('aikeys', r.id)) store.put('aikeys', r.id, r.data, me.role);
+        // 탭 달력 목록은 두 사람이 함께 보는 하나(마지막에 바꾼 것)라, 상대 목록 뒤에 내 것을 잇는다
+        const { calTabs, ...prefs } = p.member?.prefs ?? {};
+        const next = { ...me, prefs: { ...prefs, ...(me.prefs ?? {}) } };
+        if (calTabs?.list?.length) {
+          const cur = calTabsOf(live('members').map((r) => r.data), cats());
+          const have = new Set(cur.map((t) => t.id));
+          next.prefs.calTabs = { at: nowIso(), list: [...cur.map((t) => (t.kind === 'events' ? { id: t.id, kind: 'events', hidden: t.hidden } : t)), ...calTabs.list.filter((t) => !have.has(t.id))].slice(0, 30) };
+        }
+        if (p.member?.avatar && !me.avatar) next.avatar = p.member.avatar;
+        store.put('members', userId, next, `${me.role} ${me.name}`);
+        store.flush();
+      });
+      planReminds(true);
+      const files = p.photos ?? [];
+      // 사진은 뒤에서 복사한다(많으면 오래 걸린다)
+      if (files.length && env.photos?.copyFrom) later(() => env.photos.copyFrom(from, files));
+      return { ok: true };
+    },
+
+    member({ userId }) {
+      planReminds();
+      return memberOf(userId);
+    },
 
     /** 부르는 이름 바꾸기(디렉터리가 정한 이름). 그 사람 이름을 딴 카테고리('황예환' → '예환')도 같이. */
     rename({ userId, name }) {
@@ -948,6 +1104,7 @@ export function createCoupleApp(env) {
         url: './#/',
       });
       await sendPushes();
+      stopReminds();
       env.lock(() => {
         for (const r of live('pushsubs')) store.remove('pushsubs', r.id);
         // AI 키·나에 대해(features/ai.js)도 바로 지운다(30일을 기다리지 않는다)
@@ -957,6 +1114,56 @@ export function createCoupleApp(env) {
         store.flush();
       });
       return { ok: true };
+    },
+
+    /** 저장소 알람이 울렸다: 때가 된 일정 알림을 보내고 다음 때를 맞춘다. 직접 켠 알림이라 '알림 받을 범위'와 상관없이 간다 */
+    async fireReminds() {
+      const now = env.now();
+      let queued = 0;
+      env.lock(() => {
+        const from = Math.max(data('reminds', 'last')?.at ?? 0, now - 6 * 3600000);
+        for (const r of reminds(withRemind(), from, now)) {
+          // 알릴 때가 지난 뒤에 만들거나 고친 일정은 뒤늦게 알리지 않는다
+          if (Date.parse(r.event.updatedAt) > r.at) continue;
+          for (const m of remindTo(r.event)) {
+            pushTo(m, { title: r.event.title, body: remindText(r), url: `./#/event/${r.event.id}?d=${r.date}`, tag: `remind-${r.event.id}` });
+            queued++;
+          }
+        }
+        store.put('reminds', 'last', { id: 'last', at: now }, '');
+        store.flush();
+      });
+      planReminds(true);
+      await sendPushes();
+      return { queued };
+    },
+
+    /** 매일(cron): 오래된 기록을 치우고, 어디에도 안 붙은 사진을 지우고, 알림 때를 다시 맞춘다 */
+    async tidy() {
+      const now = env.now();
+      const old = new Date(now - ACTIVITY_DAYS * 86400000).toISOString();
+      let activity = 0;
+      env.lock(() => {
+        for (const r of live('activity')) if (r.data.createdAt < old) (store.remove('activity', r.id), activity++);
+        for (const r of live('ai')) {
+          const gone = r.id.startsWith('aiCache:') ? r.data.until < now : r.id.startsWith('aiUse:') && r.id.slice(6) < new Date(now - 7 * 86400000).toISOString().slice(0, 10);
+          if (gone) store.remove('ai', r.id);
+        }
+        store.flush();
+        // 동기화하지 않는 표의 지운 표시는 쓸 데가 없다
+        store.vacuum?.(SYNCED);
+      });
+      let photos = 0;
+      if (env.photos?.list) {
+        // 올린 지 일주일이 지났는데 일기·대화·프로필·휴지통 어디에도 없는 파일(올리다 그만둔 것)
+        const stale = (await env.photos.list()).filter((f) => f.at < now - ORPHAN_DAYS * 86400000).map((f) => f.id);
+        const known = knownPhotos();
+        const gone = stale.filter((x) => !known.has(x));
+        if (gone.length) await env.photos.remove(gone);
+        photos = gone.length;
+      }
+      planReminds(true);
+      return { activity, photos };
     },
 
     /** 커플 데이터와 사진을 영구 삭제한다 */
@@ -988,55 +1195,24 @@ export function createCoupleApp(env) {
       const want = list.filter((x) => known.has(x));
       return want.length ? await env.photos.read(want) : {};
     },
-
-    /**
-     * 옮긴 뒤에도 옛 서버에 더 들어온 줄 중 새 서버에 없는 id 만 넣는다(이미 있거나 지운 줄은 건드리지 않는다).
-     * 그리고 모든 줄 번호를 옛 서버 번호보다 크게 올린다: 옛 서버 번호를 들고 업데이트한 기기도 빠짐없이 한 번 다 받게.
-     */
-    importMissing({ rev, tables }) {
-      const added = [];
-      env.lock(() => {
-        if (store.setRev) store.setRev(Math.max(Number(rev) || 0, store.rev()));
-        for (const t of SYNCED) {
-          for (const row of tables?.[t] ?? []) {
-            if (!row || typeof row.id !== 'string' || !row.id || !row.data || store.get(t, row.id)) continue;
-            store.put(t, row.id, row.data, row.summary ?? '');
-            added.push({ table: t, id: row.id, summary: String(row.summary ?? '') });
-          }
-        }
-        const fresh = new Set(added.map((a) => `${a.table}:${a.id}`));
-        if (store.touch) for (const t of SYNCED) for (const r of store.rows(t)) if (!fresh.has(`${t}:${r.id}`)) store.touch(t, r.id);
-        store.flush();
-      });
-      return { ok: true, rev: store.rev(), added };
-    },
-
-    /** 옛 서버(구글 시트)에서 옮겨 온 줄을 그대로 넣는다. 번호는 옛 서버보다 크게 해서 기존 기기가 한 번 다 받게 한다. */
-    importRows({ rev, tables }) {
-      env.lock(() => {
-        // 다음 저장 번호가 옛 번호 + 1 이 되도록 먼저 맞춘다
-        if (store.setRev) store.setRev(Math.max(Number(rev) || 0, store.rev()));
-        for (const t of TABLES) for (const row of tables[t] ?? []) store.put(t, row.id, row.data, row.summary ?? '');
-        store.flush();
-      });
-      return { ok: true, rev: store.rev() };
-    },
   };
 
   // -- 덧붙인 기능(server/features/): 서로 이름이 겹치면 시작할 때 바로 알 수 있게 막는다 --
   // onComment(말, who): 일정 대화에 새 말이 저장된 뒤 뒤에서 부른다(env.defer 가 있으면 거기에 맡긴다)
   const commentHooks = [];
+  const onSync = [];
   const later = (fn) => {
     const run = Promise.resolve()
       .then(fn)
       .catch((e) => env.log(`뒤 작업 실패 ${e && (e.code || e.stack || e.message)}`));
     if (env.defer) env.defer(run);
   };
-  const ctx = { env, store, live, data, memberOf, requireMember, partnerOf, write, queuePush, pushTo, sendPushes, newKey, nowIso, fmtDay, nim, fail, text, id, date, fileId, log, logAi, eventLog, notifies, trashFiles, fns };
+  const ctx = { env, store, live, data, memberOf, requireMember, partnerOf, write, queuePush, pushTo, sendPushes, newKey, nowIso, fmtDay, nim, fail, text, id, date, fileId, log, logAi, eventLog, notifies, trashFiles, knownPhotos, planReminds, fns };
   // fns: 기능이 화면 함수(saveEvent 등)를 그대로 불러 같은 규칙·알림을 타게 한다(features/ai-chat.js 의 일정·할 일 넣기)
   for (const make of FEATURES) {
     const f = make(ctx);
     if (f.onComment) commentHooks.push(f.onComment);
+    if (f.onSync) onSync.push(f.onSync);
     for (const [k, fn] of Object.entries(f.fns ?? {})) {
       if (Object.hasOwn(fns, k)) throw new Error(`기능 이름 겹침: ${k}`);
       fns[k] = fn;

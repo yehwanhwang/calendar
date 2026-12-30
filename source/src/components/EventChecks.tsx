@@ -17,7 +17,7 @@ export function EventChecks({ event, todo = false, canEdit = true, focusAdd = fa
       if (todo && checklist.length === 0) {
         await deleteEvent(event);
         onEmptied?.();
-      } else await saveEvent({ ...event, checklist }, false);
+      } else await saveEvent({ ...event, checklist }, false, event);
     } catch (e) {
       showToast((e as Error).message);
     }

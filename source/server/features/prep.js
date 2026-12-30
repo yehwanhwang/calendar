@@ -8,6 +8,7 @@
 import { addDays, diffDays, parts, weekday, WEEKDAYS } from '../../src/lib/dates.ts';
 import { expandAll } from '../../src/lib/recurrence.ts';
 import { BOT_NAME, BOT_NAME_MAX, botProfile, botPushTitle, worthReading } from '../../src/lib/bot.ts';
+import { hideNames, showNames } from '../aiNames.js';
 import { aiEnvFor, aiJson, aiText, hasAiKey } from '../ai.js';
 
 export { BOT_NAME, worthReading };
@@ -33,7 +34,7 @@ const dayText = (d) => {
 };
 
 /** 일정이 바뀌었는지 보는 값(바뀌면 다시 판단한다) */
-const sigOf = (e, date) => [e.title, date, e.startTime, e.endTime, e.categoryId, e.memo].join('|');
+const sigOf = (e, date) => [e.title, date, e.startTime, e.endTime, e.categoryId, e.memo, ...(e.place ? [e.place] : [])].join('|');
 
 /** 답 끝의 '준비물: a, b' 줄을 떼어 낸다 → { text, items } */
 export function splitItems(answer) {
@@ -126,6 +127,8 @@ export default (ctx) => {
   const { store, live, data } = ctx;
   const today = () => kstToday(ctx.env.now());
   const members = () => live('members').map((r) => r.data);
+  /** 사람 이름을 딴 카테고리는 이름 대신 [A]·[B] 로 보내고, 답에 섞여 오면 이름으로 되돌린다 */
+  const names = () => Object.fromEntries(members().map((m) => [m.role, m.name]));
   const solo = () => members().length < 2;
   /** 일정 카테고리가 하나뿐이면 카테고리를 말하지 않는다 */
   const oneCat = (cats) => Object.values(cats).filter((c) => c.kind !== 'todo').length <= 1;
@@ -149,9 +152,10 @@ export default (ctx) => {
     const lines = [
       `제목: ${e.title}`,
       `날짜: ${dayText(date)}${end !== date ? ` ~ ${dayText(end)}` : ''}${e.startTime ? ` ${e.startTime}${e.endTime ? `–${e.endTime}` : ''}` : ' 종일'}`,
-      `카테고리: ${cat?.name ?? '없음'}`,
+      `카테고리: ${cat ? hideNames(cat.name, names()) : '없음'}`,
     ];
     if (e.starred) lines.push(solo() ? '하트: 기다리는 일정' : '하트: 둘이 기다리는 일정');
+    if (e.place) lines.push(`장소: ${e.place}`);
     if (e.memo?.trim()) lines.push(`메모: ${e.memo.trim().slice(0, 600)}`);
     if (e.checklist?.length) lines.push(`준비물(이미 있음): ${e.checklist.map((c) => c.text).join(', ').slice(0, 400)}`);
     const chat = commentsOf(e.id).slice(-chatN);
@@ -196,6 +200,21 @@ export default (ctx) => {
     return c;
   }
 
+  /** 서버가 도중에 다시 켜지면 '•••' 말이 채워지지 않은 채 남는다. 찾아보기 한도(4분)를 넘긴 것은 치운다 */
+  const PENDING_MS = 5 * 60000;
+  let mayPend = true;
+  function clearPending() {
+    if (!mayPend) return;
+    const list = live('comments').map((r) => r.data).filter((c) => c.pending);
+    const old = list.filter((c) => ctx.env.now() - Date.parse(c.createdAt) > PENDING_MS);
+    if (old.length)
+      ctx.env.lock(() => {
+        for (const c of old) store.remove('comments', c.id);
+        store.flush();
+      });
+    mayPend = list.length > old.length;
+  }
+
   async function say(e, date, plan, day) {
     const who = labeler();
     const cats = categories();
@@ -215,6 +234,7 @@ export default (ctx) => {
   }
 
   return {
+    onSync: clearPending,
     fns: {
       /**
        * setBotProfile({ name?, avatar? }) → 내 member. 일정 대화 AI 의 이름·프사를 바꾼다(둘에게 같게 보인다).
@@ -289,11 +309,12 @@ export default (ctx) => {
       try {
         const w = labeler();
         const block = [`오늘: ${dayText(day)}`, `\n[일정]\n${eventBlock(e, e.startDate, categories(), w, 20)}`, `\n[방금 ${w(said)} 님이 한 말] ${said.body.slice(0, 500)}`].join('\n');
-        const judged = await aiJson(aiEnvFor(ctx, me), { kind: 'prep.judge', system: sys(JUDGE_SYSTEM, SOLO_JUDGE), content: [{ type: 'text', text: block }], schema: NOTE_SCHEMA, effort: 'low' });
+        const judged = await aiJson(aiEnvFor(ctx, me), { kind: 'prep.judge', system: sys(JUDGE_SYSTEM, SOLO_JUDGE), content: [{ type: 'text', text: block }], schema: NOTE_SCHEMA, effort: 'low', small: true });
         if (!judged?.help) return;
         // 대화에 함께 있는 참여자처럼: 찾아보는 동안 '…' 말을 두고, 답이 오면 같은 자리를 채워 두 사람에게 알린다
         ctx.env.lock(() => {
           if (!data('comments', said.id)) return;
+          mayPend = true;
           postBot(e.id, cid, { pending: true, replyTo: said.id });
           store.flush();
         });
@@ -357,9 +378,10 @@ export default (ctx) => {
         const line = (o) => {
           const e = o.event;
           const bits = [`${e.startTime ? `${e.startTime}${e.endTime ? `–${e.endTime}` : ''}` : o.date !== o.endDate ? `${dayText(o.date)}~${dayText(o.endDate)}` : '종일'} ${e.title}`];
-          if (!oneCat(cats) && cats[e.categoryId]) bits.push(`카테고리 ${cats[e.categoryId].name}`);
+          if (!oneCat(cats) && cats[e.categoryId]) bits.push(`카테고리 ${hideNames(cats[e.categoryId].name, names())}`);
           const left = (e.checklist ?? []).filter((c) => !c.done).map((c) => c.text);
           if (left.length) bits.push(`아직 안 챙긴 준비물: ${left.join(', ').slice(0, 200)}`);
+          if (e.place) bits.push(`장소: ${e.place}`);
           if (e.memo?.trim()) bits.push(`메모: ${e.memo.trim().slice(0, 200)}`);
           return `- ${bits.join(' · ')}`;
         };
@@ -380,7 +402,7 @@ export default (ctx) => {
           ctx.env.log(`아침 브리핑 실패 ${err.code}`);
           return { said: 0 };
         }
-        const body = /^SKIP\b/.test(answer.trim()) ? '' : answer.trim().slice(0, 600);
+        const body = /^SKIP\b/.test(answer.trim()) ? '' : showNames(answer.trim(), names()).slice(0, 600);
         if (!body) {
           done(false);
           return { said: 0 };

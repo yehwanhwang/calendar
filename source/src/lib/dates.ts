@@ -55,6 +55,19 @@ export function nowTimeKST(now: number = Date.now()): string {
   return new Date(now + KST).toISOString().slice(11, 16);
 }
 
+/** 이 기기 시간대의 시각을 'UTC 인 것처럼' 옮긴 값. 화면의 오늘·시각은 여행지에서도 폰 시계를 따른다(서버는 늘 한국 시간) */
+const localIso = (now: number) => new Date(now - new Date(now).getTimezoneOffset() * 60_000).toISOString();
+
+/** 이 기기 시계 기준 오늘(화면용) */
+export function todayLocal(now: number = Date.now()): string {
+  return localIso(now).slice(0, 10);
+}
+
+/** 이 기기 시계 기준 지금 시각 HH:MM(화면용) */
+export function nowTimeLocal(now: number = Date.now()): string {
+  return localIso(now).slice(11, 16);
+}
+
 export function addMonths(y: number, m: number, delta: number): { y: number; m: number } {
   const idx = y * 12 + (m - 1) + delta;
   return { y: Math.floor(idx / 12), m: (idx % 12) + 1 };
@@ -82,11 +95,11 @@ export function formatSpan(date: string, endDate: string, startTime: string | nu
   return `${formatDay(date)} ${formatTime(startTime)} – ${formatDay(endDate)} ${formatTime(endTime)}`;
 }
 
-/** ISO 시각 → 12.5 14:30 같은 짧은 표기 (한국 시간) */
+/** ISO 시각 → 12.5 14:30 같은 짧은 표기 (이 기기 시계) */
 export function formatStamp(iso: string): string {
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return '';
-  const k = new Date(t + KST).toISOString();
+  const k = localIso(t);
   return `${Number(k.slice(5, 7))}.${Number(k.slice(8, 10))} ${k.slice(11, 16)}`;
 }
 

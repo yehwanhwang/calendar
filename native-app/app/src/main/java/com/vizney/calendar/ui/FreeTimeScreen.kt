@@ -105,7 +105,7 @@ fun FreeTimeScreen() {
     val partnerSeat = if (mySeat == "a") "b" else "a"
     val myName = s.me?.name?.ifBlank { null } ?: "나"
     val partnerName = s.partner?.name?.ifBlank { null } ?: "상대방"
-    val today = remember { Dates.today() }
+    val today = Nav.today
     var data by remember { mutableStateOf<FreeDays?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
@@ -318,7 +318,6 @@ fun OffPatternScreen() {
     var off by remember { mutableIntStateOf(2) }
     var holidays by remember { mutableStateOf(true) }
     var region by remember { mutableStateOf(s.me?.prefs?.dateRegion ?: "") }
-    var weekly by remember { mutableStateOf(s.me?.prefs?.weeklyNudge ?: true) }
     var saving by remember { mutableStateOf(false) }
     var pickStart by remember { mutableStateOf(false) }
     var wasSet by remember { mutableStateOf(false) }
@@ -339,7 +338,7 @@ fun OffPatternScreen() {
     fun reset() = scope.launch {
         saving = true
         try {
-            FreeTime.setPattern(null, region, weekly)
+            FreeTime.setPattern(null, region)
             Repo.emitError("다시 일정을 보고 알아서 파악할게요.")
             Nav.pop()
         } catch (e: CancellationException) {
@@ -359,7 +358,7 @@ fun OffPatternScreen() {
                 cycle = if (shift) OffCycle(start, work, off) else null,
                 holidays = holidays,
             )
-            FreeTime.setPattern(pattern, region, weekly)
+            FreeTime.setPattern(pattern, region)
             Repo.emitError("쉬는 날을 고쳤어요.")
             Nav.pop()
         } catch (e: CancellationException) {
@@ -421,13 +420,6 @@ fun OffPatternScreen() {
                     Text("빨간 날은 쉬는 날로 쳐요", style = T.small, color = p.muted)
                 }
                 BwSwitch(holidays) { holidays = it }
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("다음 주 쉬는 날 알림", style = T.body)
-                    Text("목요일 저녁에 다음 주 둘 다 쉬는 날을 알려 줘요", style = T.small, color = p.muted)
-                }
-                BwSwitch(weekly) { weekly = it }
             }
             Divider()
             SectionLabel("함께 갈 곳을 고를 동네 (선택)", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp))

@@ -5,6 +5,9 @@ import android.app.NotificationManager
 import android.content.Context
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 
 /** 앱 알림(FCM): 이 폰의 알림 주소를 서버에 알려 둔다. 서버가 상대의 변경을 여기로 보낸다. */
 object Push {
@@ -16,6 +19,15 @@ object Push {
             enableVibration(true)
         }
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+    }
+
+    /** 이 폰의 알림 주소. 못 알아내면 null */
+    suspend fun token(): String? = withTimeoutOrNull(5_000) {
+        suspendCancellableCoroutine { cont ->
+            runCatching {
+                FirebaseMessaging.getInstance().token.addOnCompleteListener { t -> if (cont.isActive) cont.resume(if (t.isSuccessful) t.result else null) }
+            }.onFailure { if (cont.isActive) cont.resume(null) }
+        }
     }
 
     fun register() {

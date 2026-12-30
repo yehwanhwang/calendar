@@ -46,10 +46,10 @@ class CoupleTest {
     }
 
     @Test fun inviteMessageCarriesLinkAndCode() {
-        assertEquals("https://calendar.vizney.com/?invite=K7P2QX", Brand.inviteLink("K7P2QX"))
+        assertEquals("https://calendar.vizney.com/invite/?invite=K7P2QX", Brand.inviteLink("K7P2QX"))
         val msg = Brand.inviteMessage("K7P2QX", "지우")
         assertEquals(true, msg.startsWith("지우님이 "))
-        assertEquals(true, msg.contains("https://calendar.vizney.com/?invite=K7P2QX"))
+        assertEquals(true, msg.contains("https://calendar.vizney.com/invite/?invite=K7P2QX"))
         assertEquals(true, msg.endsWith("초대 코드: K7P2QX"))
         assertEquals(true, Brand.inviteMessage("K7P2QX", " ").startsWith("함께 쓰자고 "))
     }

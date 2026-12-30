@@ -27,6 +27,7 @@ import {
   askPrompt,
   cleanAiAnswer,
 } from '../freetime.js';
+import { showNamesIn } from '../aiNames.js';
 import { aiEnvFor, aiJson, requireAiConsent } from '../ai.js';
 import { todayKST } from '../../src/lib/dates.ts';
 import { AppError } from '../errors.js';
@@ -76,7 +77,7 @@ export default (ctx) => {
     if (r.a?.prefs?.aiConsent && r.b?.prefs?.aiConsent) {
       try {
         const raw = await aiJson(aiEnvFor(ctx), profilePrompt({ events: events(), categories: categories(), today: t, names: names(r) }));
-        profile = cleanProfile(raw);
+        profile = cleanProfile(showNamesIn(raw, names(r)));
       } catch (e) {
         if (!(e instanceof AppError) || !SOFT_AI_ERRORS.has(e.code)) throw e;
         if (old?.source === 'ai') profile = old; // AI 가 잠깐 안 되면 옛 AI 프로필을 조금 더 쓴다
@@ -135,7 +136,7 @@ export default (ctx) => {
         requireAiConsent(me);
         try {
           const raw = await aiJson(aiEnvFor(ctx, me), askPrompt({ q, today: t, result, names: nm, region: me.prefs?.dateRegion ?? null, profile }));
-          return { ...base, ...cleanAiAnswer(raw, result), ai: true };
+          return { ...base, ...cleanAiAnswer(showNamesIn(raw, nm), result), ai: true };
         } catch (e) {
           if (!(e instanceof AppError) || !SOFT_AI_ERRORS.has(e.code)) throw e;
           return { ...base, answer: plainAnswer(scopeDays(result, q, t), nm), picks: [], ai: false, reason: e.code };

@@ -1,13 +1,13 @@
 // 미리보기용 저장소: 예시 데이터로 시작하고, 이 기기의 브라우저에만 저장한다.
 import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, Memo, Role, TrashItem } from './types';
 import type { AuthUser, Repo, Table } from './repo';
-import { addDays, newId, todayKST, weekday } from './dates';
+import { addDays, newId, todayLocal, weekday } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
 import { pdfBody, pdfName } from './pdfFile';
 import { videoText, videoType } from './videoFile';
 import { BOT_NAME, BOT_NAME_MAX, botProfile, worthReading } from './bot';
 
-const KEY = 'couple-calendar-demo-v11';
+const KEY = 'couple-calendar-demo-v12';
 // 예시 두 사람: 지우(만든 사람, 자리 a)·하늘(들어온 사람, 자리 b)
 const PERSON_A = 'demo-a';
 const PERSON_B = 'demo-b';
@@ -106,14 +106,14 @@ function todoList(date: string, items: Array<[string, boolean]>): CalEvent {
 }
 
 /** 오늘을 기준으로 한 예시 데이터 — 언제 열어도 이번 달에 볼거리가 있게 */
-export function seed(today = todayKST()): DemoData {
+export function seed(today = todayLocal()): DemoData {
   const d = (n: number) => addDays(today, n);
   // 서버가 처음 만드는 카테고리와 같은 모양: 함께 · 두 사람 이름 · 할 일
   const categories: Category[] = [
     { id: CAT.both, name: '함께', color: 'purple', owner: 'both', kind: 'event', notify: true, sort: 0 },
     { id: CAT.a, name: '지우', color: 'blue', owner: 'a', kind: 'event', notify: true, sort: 1 },
     { id: CAT.b, name: '하늘', color: 'pink', owner: 'b', kind: 'event', notify: true, sort: 2 },
-    { id: CAT.todo, name: '할 일', color: 'orange', owner: 'b', kind: 'todo', notify: false, sort: 3 },
+    { id: CAT.todo, name: '할 일', color: 'orange', owner: 'both', kind: 'todo', notify: false, sort: 3 },
     { id: CAT.workout, name: '운동', color: 'green', owner: 'a', kind: 'event', notify: false, sort: 4 },
     { id: CAT.work, name: '출근', color: 'gray', owner: 'b', kind: 'event', notify: false, sort: 5 },
     // 기본 달력(탭으로 따로 쓰는 카테고리): 이 일정은 일정 달력에 섞이지 않고 '근무' 탭에서만 보인다
@@ -669,6 +669,13 @@ export const localRepo: Repo = {
   /** 미리보기: AI 대신 그럴듯한 초안을 만든다 */
   async ai<T>(fn: string, p: Record<string, unknown> = {}): Promise<T> {
     await new Promise((r) => setTimeout(r, 400));
+    if (fn === 'saveAvatar') {
+      const data = load();
+      const m = data.members.find((x) => x.userId === data.me);
+      if (m) m.avatar = (p.avatar as { f: string; t: string } | null) ?? null;
+      changed('members');
+      return {} as T;
+    }
     if (fn === 'setAiConsent') {
       const data = load();
       const m = data.members.find((x) => x.userId === data.me);
@@ -784,7 +791,7 @@ export const localRepo: Repo = {
       const brand = /\[([^\]]+)\]/.exec(text)?.[1];
       const title = brand ? `${brand} ${/예약/.test(text) ? '예약' : ''}`.trim() : lines[0]?.slice(0, 20) || '캡처에서 찾은 일정';
       const md = /(\d{1,2})월\s*(\d{1,2})일/.exec(text);
-      const today = todayKST();
+      const today = todayLocal();
       let date = addDays(today, 7);
       if (md) {
         const y = Number(today.slice(0, 4));
@@ -807,7 +814,7 @@ export const localRepo: Repo = {
         events: [{ title, startDate: date, endDate: date, startTime: start, endTime: end, location: place, categoryId: null, memo, checklist: [] }],
       } as T;
     }
-    throw new Error('unknown_function');
+    throw new Error('미리보기에서는 볼 수 없어요. 로그인하면 쓸 수 있어요.');
   },
   async uploadPhoto(full, thumb) {
     const n = newId();

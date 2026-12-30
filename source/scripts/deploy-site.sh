@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # source/dist(빌드 결과)를 저장소 맨 위(GitHub Pages 사이트)로 옮긴다.
-# 실제 값이 든 config.js, CNAME, .nojekyll, android-app/, source/, CLAUDE.md 는 건드리지 않는다.
+# 실제 값이 든 config.js, CNAME, .nojekyll, native-app/, source/, CLAUDE.md 는 건드리지 않는다.
 set -euo pipefail
 src="$(cd "$(dirname "$0")/.." && pwd)"   # source/
 site="$(cd "$src/.." && pwd)"             # 저장소 맨 위

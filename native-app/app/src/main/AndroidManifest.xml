@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 인터넷이 다시 연결되면 밀린 저장을 바로 보낸다(App.kt) -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 앱 안에서 업데이트(data/Updates.kt). 플레이 스토어에 올릴 때는 이 권한과 그 기능을 빼야 한다 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -29,10 +31,18 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|layoutDirection|locale"
             android:theme="@style/Theme.Calendar.Starting">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- 초대 링크를 누르면 브라우저 대신 앱으로. 확인 파일은 사이트의 .well-known/assetlinks.json -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="calendar.vizney.com" android:pathPrefix="/invite" />
             </intent-filter>
             <!-- 다른 앱에서 '공유 → 일정으로 넣기': 예약 문자, 청첩장·항공권 캡처 -->
             <intent-filter android:label="@string/share_to_event">

@@ -4,10 +4,10 @@ import { SHOW_PHOTOS } from '../lib/features';
 import { back, go, goHome, useStore } from '../store';
 import type { Comment, DiaryPhoto } from '../lib/types';
 import type { VideoFile } from '../lib/videoFile';
-import { REACTIONS, REPEAT_LABEL } from '../lib/types';
+import { REACTIONS } from '../lib/types';
 import { occurrenceAt } from '../lib/recurrence';
 import { applyHeart, isHearted, yearsAt } from '../lib/anniversary';
-import { WEEKDAYS, formatDay, formatStamp, formatTime, todayKST } from '../lib/dates';
+import { formatDay, formatStamp, formatTime, todayLocal } from '../lib/dates';
 import { formatLunar } from '../lib/lunar';
 import { preparePhoto } from '../lib/photos';
 import { failedText, lanes, UPLOAD_LANES } from '../lib/uploads';
@@ -15,6 +15,11 @@ import { savePhotos } from '../lib/savePhoto';
 import { botProfile, worthReading } from '../lib/bot';
 import { sameRun } from '../lib/chatRun';
 import { BotAvatar, Face } from './BotAvatar';
+import { CopySheet } from './CopySheet';
+import { useRemoveEvent } from './useRemoveEvent';
+import { repeatText as repeatWords } from '../lib/repeatEdit';
+import { remindLabel } from '../lib/remind';
+import { mapUrl } from '../lib/place';
 import { EventChecks } from './EventChecks';
 import { PdfCard, usePdf } from './PdfCard';
 import { PlayMark, saveVideo, useVideos, VideoSending, VideoViewer } from './VideoBubble';
@@ -25,7 +30,8 @@ import { BackButton, Dot, Icon, Nav, Sheet, TintButton } from './ui';
 const MAX_PHOTOS = 10;
 
 export function EventRoom({ id, date }: { id: string; date: string | null }) {
-  const { events, repo, user, nameOf, saveEvent, deleteEvent, addComment, showToast, versions, confirm, catOf, canWriteTodo, me, partner, members, alone, oneCategory } = useStore();
+  const { events, repo, user, nameOf, saveEvent, addComment, showToast, versions, confirm, choose, catOf, canWriteTodo, me, partner, members, alone, oneCategory } = useStore();
+  const remove = useRemoveEvent();
   const bot = botProfile([me, partner].filter((m): m is NonNullable<typeof m> => !!m));
   const event = events.find((e) => e.id === id);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -116,19 +122,30 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   // 하트를 누른 직후 값(서버 답 전). 훅은 아래 '찾을 수 없는 일정' 돌려주기보다 앞에 둔다:
   // 알림을 눌러 열면 일정을 받아 오기 전에 한 번 그려져, 뒤에 두면 훅 수가 달라져 화면이 하얗게 죽는다
   const [heartNow, setHeartNow] = useState<boolean | null>(null);
+  const [copying, setCopying] = useState(false);
+  // 알림을 눌러 막 생긴 일정을 열면 받아 오는 동안 잠깐 없다. '찾을 수 없어요'는 조금 기다렸다가 말한다
+  const [waited, setWaited] = useState(false);
+  const missing = !event || !occ;
+  useEffect(() => {
+    if (!missing) return;
+    void repo.refresh?.();
+    const t = window.setTimeout(() => setWaited(true), 3000);
+    return () => window.clearTimeout(t);
+  }, [missing, repo]);
 
   if (!event || !occ) {
     return (
       <div className="screen">
         <Nav left={<BackButton onClick={() => back('/')} />} />
-        <p className="empty">지워졌거나 찾을 수 없는 일정이에요.</p>
+        <p className="empty">{waited ? '지워졌거나 찾을 수 없는 일정이에요.' : '불러오는 중…'}</p>
       </div>
     );
   }
 
   const cat = catOf(event);
   const isTodo = cat.kind === 'todo';
-  const canCheck = !isTodo || canWriteTodo;
+  // 할 일은 각자 자기 것만 고친다(상대 목록은 읽기만)
+  const canCheck = !isTodo || (canWriteTodo && (!event?.createdBy || event.createdBy === me?.userId));
   // 혼자 쓸 때 이 칸은 대화가 아니라 메모와 AI 에게 묻는 자리다
   const aiOn = !!me?.prefs?.aiConsent;
   const emptyHint = !alone
@@ -139,15 +156,12 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
   const composerHint = !alone ? '메시지' : aiOn ? 'AI 에게 묻거나 메모 남기기' : '메모 남기기';
   const years = event.isAnniversary ? yearsAt(event, occ.date) : 0;
   const multi = occ.date !== occ.endDate;
-  const withYear = occ.date.slice(0, 4) !== todayKST().slice(0, 4);
+  const withYear = occ.date.slice(0, 4) !== todayLocal().slice(0, 4);
   const repeatText =
     event.repeat === 'lunar_yearly' && event.lunarMonth && event.lunarDay
       ? `${formatLunar(event.lunarMonth, event.lunarDay, event.lunarLeap)} 매년 반복`
-      : event.repeat === 'weekly' && event.repeatDays.length > 1
-        ? `매주 ${event.repeatDays.map((d) => WEEKDAYS[d]).join('·')} 반복`
-        : event.repeat !== 'none'
-          ? `${REPEAT_LABEL[event.repeat]} 반복`
-          : '';
+      : repeatWords(event);
+  const remind = remindLabel(event);
 
   // 하트: 편집에 들어가지 않고 여기서 바로 켜고 끈다(2026-12-18 사용자). 서버 답을 기다리지 않고 먼저 바꿔 보인다
   const hearted = heartNow ?? isHearted(event);
@@ -155,7 +169,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
     const on = !hearted;
     setHeartNow(on);
     try {
-      await saveEvent(applyHeart(event, on), false);
+      await saveEvent(applyHeart(event, on), false, event);
       if (on) showToast('한 달 앞부터 달력 위에 D-day 로 보여요.');
     } catch (e) {
       showToast((e as Error).message);
@@ -204,7 +218,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
         lane(async (): Promise<DiaryPhoto> => {
           const prep = await preparePhoto(f, { chat: true });
           URL.revokeObjectURL(prep.preview);
-          const ids = await repo.uploadPhoto(prep.full, prep.thumb, todayKST());
+          const ids = await repo.uploadPhoto(prep.full, prep.thumb, todayLocal());
           setUploading((u) => (u ? { ...u, done: u.done + 1 } : u));
           return { ...ids, w: prep.w, h: prep.h };
         }),
@@ -291,14 +305,21 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
     }
   };
 
+  /** 반복 일정은 이 날만 고칠지 전체를 고칠지 먼저 고른다 */
+  const edit = async () => {
+    if (event.repeat === 'none') return go(`/edit/${event.id}`);
+    const got = await choose('반복되는 일정이에요. 어디까지 고칠까요?', [
+      { id: 'one', label: '이 날만' },
+      { id: 'all', label: '반복 전체' },
+    ]);
+    if (got) go(`/edit/${event.id}?d=${occ.date}${got === 'one' ? `&one=${occ.date}` : ''}`);
+  };
+
   // 편집 화면까지 가지 않고 여기서 바로 지운다
   const removeEvent = async () => {
     if (!event) return;
-    const msg = isTodo ? '이 날의 할 일 목록을 지울까요?' : event.repeat === 'none' ? '이 일정을 지울까요?' : '반복되는 일정 전체가 지워져요. 지울까요?';
-    if (!(await confirm(msg))) return;
     try {
-      await deleteEvent(event);
-      goHome(occ.date);
+      if (await remove(event, occ.date)) goHome(occ.date);
     } catch (e) {
       showToast((e as Error).message);
     }
@@ -317,7 +338,7 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
 
   const doneCount = event.checklist.filter((c) => c.done).length;
   // 준비물을 바로 넣는 칸이 있어 늘 펼칠 수 있다(넣을 수 없는 상대 할 일 목록만 빼고)
-  const hasDetail = canCheck || !!repeatText || !!event.memo || event.checklist.length > 0;
+  const hasDetail = canCheck || !!repeatText || !!event.place || !!remind || !!event.memo || event.checklist.length > 0;
   const checkWord = isTodo ? '할 일' : '준비물';
   const whenLine = multi
     ? `${formatDay(occ.date, withYear)}${event.startTime ? ` ${formatTime(event.startTime)}` : ''} – ${formatDay(occ.endDate, withYear)}${event.endTime ? ` ${formatTime(event.endTime)}` : ''}`
@@ -329,12 +350,12 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
         line
         left={<BackButton onClick={() => back('/')} />}
         right={
-          isTodo && !canWriteTodo ? undefined : (
+          isTodo && !canCheck ? undefined : (
             <>
-              <TintButton label="일정 복사" onClick={() => go(`/new?copy=${event.id}&date=${occ.date}`)}>
+              <TintButton label="일정 복사" onClick={() => setCopying(true)}>
                 복사
               </TintButton>
-              <TintButton onClick={() => go(`/edit/${event.id}`)}>편집</TintButton>
+              <TintButton onClick={() => void edit()}>편집</TintButton>
               <TintButton label="일정 삭제" danger onClick={() => void removeEvent()}>
                 삭제
               </TintButton>
@@ -363,6 +384,8 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
           {!isTodo && <span className="room-when">{whenLine}</span>}
           {hasDetail && !detailOpen && (
             <span className="room-chips">
+              {event.place && <span className="room-chip">{event.place}</span>}
+              {remind && <span className="room-chip">{remind} 알림</span>}
               {repeatText && <span className="room-chip">{repeatText}</span>}
               {event.memo && <span className="room-chip">메모</span>}
               {event.checklist.length > 0 && (
@@ -388,6 +411,14 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
         )}
         {detailOpen && hasDetail && (
           <div className="room-more">
+            {event.place && (
+              <a className="d-place" href={mapUrl(event.place)} target="_blank" rel="noreferrer">
+                <Icon name="pin" size={18} />
+                <span className="t">{event.place}</span>
+                <span className="go">지도 보기</span>
+              </a>
+            )}
+            {remind && <div className="d-memo">{remind} 알림</div>}
             {repeatText && <div className="d-memo">{repeatText}</div>}
             {event.memo && <div className="d-memo">{event.memo}</div>}
             <EventChecks event={event} todo={isTodo} canEdit={canCheck} focusAdd={focusAdd} onEmptied={() => goHome(occ.date)} />
@@ -654,6 +685,17 @@ export function EventRoom({ id, date }: { id: string; date: string | null }) {
             </div>
           </div>
         </Sheet>
+      )}
+      {copying && (
+        <CopySheet
+          event={event}
+          date={occ.date}
+          onClose={() => setCopying(false)}
+          onEdit={() => {
+            setCopying(false);
+            go(`/new?copy=${event.id}&date=${occ.date}`);
+          }}
+        />
       )}
       {playing && <VideoViewer video={playing} onClose={() => setPlaying(null)} />}
       {viewer && <Viewer photos={viewer.photos} start={viewer.start} onClose={() => setViewer(null)} />}

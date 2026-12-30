@@ -27,7 +27,10 @@ export interface Repo {
   /** 새 캘린더를 만들고 나를 첫 사람으로 */
   createCouple(name: string): Promise<void>;
   /** 짝에게 받은 초대 코드로 들어가기 */
-  joinCouple(code: string, name: string): Promise<void>;
+  /** solo: 이미 혼자 쓰던 캘린더가 있을 때 그 일정·메모·일기를 가져갈지(bring) 두고 갈지(leave) */
+  joinCouple(code: string, name: string, solo?: 'bring' | 'leave'): Promise<void>;
+  /** 아직 서버에 보내지 못한 저장 수(인터넷이 끊겼을 때) */
+  unsent?(): number;
   /** 새 초대 코드 받기 (예전 코드는 끝난다) */
   newInviteCode(): Promise<CoupleInfo>;
   /** 짝 연결 해제: 두 사람 모두 나가고 30일 동안 내려받기·되돌리기 */
@@ -51,7 +54,8 @@ export interface Repo {
 
   // 일정
   listEvents(): Promise<CalEvent[]>;
-  saveEvent(e: CalEvent): Promise<CalEvent>;
+  /** base = 고치기 시작한 때의 모습(그사이 상대가 바꾼 것을 살린다). 안 주면 지금 사본, 새 일정이면 null */
+  saveEvent(e: CalEvent, base?: CalEvent | null): Promise<CalEvent>;
   deleteEvent(id: string): Promise<void>;
 
   // 일정 방 대화
@@ -63,7 +67,7 @@ export interface Repo {
 
   // 메모
   listMemos(): Promise<Memo[]>;
-  saveMemo(m: Memo): Promise<Memo>;
+  saveMemo(m: Memo, base?: Memo | null): Promise<Memo>;
   deleteMemo(id: string): Promise<void>;
 
   // 사진 일기

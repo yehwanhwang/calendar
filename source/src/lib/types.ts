@@ -49,6 +49,12 @@ export interface CalEvent {
   repeat: Repeat;
   /** 매주 반복일 때 요일들 (0=일 … 6=토). 비어 있으면 시작일의 요일 */
   repeatDays: number[];
+  /** 매주 반복을 몇 주마다(2 = 격주). 없으면 1 */
+  repeatEvery?: number;
+  /** 반복이 끝나는 날(이날까지 시작하는 회차만). 없으면 계속 */
+  repeatUntil?: string | null;
+  /** 하루만 뺀 회차의 시작일들 */
+  skipDates?: string[];
   lunarMonth: number | null;
   lunarDay: number | null;
   lunarLeap: boolean;
@@ -61,6 +67,10 @@ export interface CalEvent {
   annFor?: string | null;
   /** 기다려지는 일정: 달력 위 띠에 ★ D-day 로 보인다 (기념일과 달리 알림은 없다) */
   starred?: boolean;
+  /** 장소. 누르면 지도가 열린다 */
+  place?: string;
+  /** 시작 몇 분 전에 알릴지(하루 종일이면 그날 오전 9시 기준). 없으면 알리지 않는다 */
+  remind?: number | null;
   memo: string;
   checklist: ChecklistItem[];
   sourceUid: string | null;

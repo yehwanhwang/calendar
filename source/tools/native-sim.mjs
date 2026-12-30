@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import puppeteer from 'puppeteer-core';
 const port = 8791;
 const base = `http://localhost:${port}/`;
-const srv = spawn('node', ['scripts/dev-server.mjs', String(port), 'dist', ...(process.env.LEGACY ? ['--legacy'] : [])], { cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'inherit'] });
+const srv = spawn('node', ['node_modules/vite-node/vite-node.mjs', '--script', 'scripts/dev-server.mjs', String(port), 'dist'], { cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'inherit'] });
 await new Promise((r) => srv.stdout.once('data', r));
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], headless: true, env: { ...process.env, LANG: 'ko_KR.UTF-8' } });
 let fails = 0;
@@ -89,7 +89,7 @@ await clickText(h, '.choice', '새 캘린더 만들기');
 // 만들면 바로 달력(혼자 바로 쓴다). 여러 커플 서버면 설정 → 함께 쓸 사람 초대하기 화면에서 코드를 읽는다.
 await h.waitForSelector('.tabbar', { timeout: 15000 });
 let shownCode = '';
-if (!process.env.LEGACY) {
+{
   await h.goto(base + '#/invite', { waitUntil: 'networkidle0' });
   await h.waitForFunction(() => /^[A-Z0-9]{6}$/.test(document.querySelector('.invite-code')?.textContent?.trim() ?? ''), { timeout: 15000 });
   shownCode = await h.$eval('.invite-code', (e) => e.textContent.trim());

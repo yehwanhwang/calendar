@@ -149,7 +149,7 @@ textarea {
 }
 
 :focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--label);
   outline-offset: 2px;
 }
 
@@ -656,8 +656,11 @@ textarea {
 }
 
 .circle-check.on {
-  background: var(--c, var(--blue));
-  border-color: var(--c, var(--blue));
+  background: var(--c, var(--label));
+  border-color: var(--c, var(--label));
+}
+.editor .circle-check.on {
+  color: var(--bg);
 }
 
 .todo-item .txt {
@@ -1570,7 +1573,7 @@ textarea {
 .dialog-actions button {
   height: 44px;
   font-size: 17px;
-  color: var(--blue);
+  color: var(--label);
 }
 
 .dialog-actions button + button {
@@ -3076,7 +3079,7 @@ select:focus-visible {
 }
 
 input.switch:focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--label);
   outline-offset: 2px;
 }
 
@@ -5635,4 +5638,190 @@ button.news-card:disabled {
   color: inherit;
   font-size: 15px;
   font-weight: 700;
+}
+
+/* ---- 2026-12-30 점검: 고르는 창(세로), 일정의 장소 ---- */
+.dialog-actions.stack {
+  grid-template-columns: 1fr;
+}
+.dialog-actions.stack button {
+  height: 48px;
+}
+.dialog-actions.stack button + button {
+  box-shadow: inset 0 0.5px 0 var(--sep);
+}
+.dialog-actions.stack button:last-child {
+  color: var(--label2);
+}
+.ed-text {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--label);
+  font: inherit;
+  font-size: 17px;
+  padding: 0;
+  outline: none;
+}
+.ed-text::placeholder {
+  color: var(--label3);
+}
+.d-place {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  color: var(--label);
+  font-size: 15px;
+  text-decoration: none;
+}
+.d-place .t {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.d-place .go {
+  color: var(--label2);
+  font-size: 13px;
+  flex: none;
+}
+.auto-row.pick {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  column-gap: 10px;
+}
+.auto-row.pick > .circle-check {
+  grid-row: 1 / span 3;
+  align-self: start;
+}
+.auto-row.pick > :not(.circle-check) {
+  grid-column: 2;
+}
+
+/* ---- 일정 복사: 여러 날 고르기 ---- */
+.copy-sheet {
+  padding: 0 16px 16px;
+}
+.copy-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+.copy-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  justify-items: center;
+  gap: 4px 0;
+}
+.copy-grid .w {
+  font-size: 12px;
+  color: var(--label2);
+}
+.copy-grid .sun {
+  color: var(--danger);
+}
+.copy-grid button {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  font-size: 16px;
+}
+.copy-grid button.src {
+  background: var(--fill);
+}
+.copy-grid button.on {
+  background: var(--label);
+  color: var(--bg);
+}
+
+/* ---- 프로필 사진 ---- */
+.avatar,
+.profile-pic {
+  overflow: hidden;
+}
+.avatar .photo,
+.avatar img,
+.profile-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.profile-pic {
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--label);
+  color: var(--bg);
+  font-size: 32px;
+  font-weight: 700;
+}
+.profile-pic > * {
+  width: 100%;
+  height: 100%;
+}
+.profile-links {
+  display: flex;
+  gap: 16px;
+}
+
+/* ---- 둘 다 쉬는 날 · 기념일 ---- */
+.free-quick {
+  flex-wrap: wrap;
+  padding: 10px 0 0;
+}
+.free-day {
+  text-align: left;
+}
+.free-day b.sun {
+  color: var(--danger);
+}
+.num-in {
+  max-width: 64px;
+  text-align: right;
+}
+.week-picks {
+  display: flex;
+  justify-content: space-between;
+}
+.week-picks button {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--sep);
+}
+.week-picks button.sun {
+  color: var(--danger);
+}
+.week-picks button.on {
+  background: var(--label);
+  color: var(--bg);
+}
+.ann-top {
+  padding: 8px 4px 0;
+}
+.ann-top .dday {
+  font-size: 44px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+.ann-top h1 {
+  font-size: 22px;
+}
+.ann-top p,
+.ann-top small,
+.ann-plan small {
+  display: block;
+  color: var(--label2);
+}
+.ann-plan b {
+  display: block;
+  font-size: 17px;
+}
+.ann-plan ol {
+  margin: 8px 0 4px;
+  padding-left: 20px;
 }

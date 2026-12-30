@@ -80,6 +80,23 @@ export async function preparePhoto(file: File, opts: { chat?: boolean } = {}): P
   return { full: full.blob, thumb: thumb.blob, w: full.w, h: full.h, takenOn, preview: URL.createObjectURL(thumb.blob) };
 }
 
+/** 프로필 사진: 가운데 정사각형으로 잘라 640·200px(앱의 자르기 화면과 같은 크기) */
+export async function squarePhoto(file: File): Promise<{ full: Blob; thumb: Blob; preview: string }> {
+  const img = await decode(file);
+  const w = 'naturalWidth' in img ? img.naturalWidth : img.width;
+  const h = 'naturalHeight' in img ? img.naturalHeight : img.height;
+  const side = Math.min(w, h);
+  const cut = (size: number) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    c.getContext('2d')!.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, size, size);
+    return new Promise<Blob>((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('사진을 바꾸지 못했어요.'))), 'image/jpeg', 0.9));
+  };
+  const [full, thumb] = await Promise.all([cut(640), cut(200)]);
+  if ('close' in img) img.close();
+  return { full, thumb, preview: URL.createObjectURL(thumb) };
+}
+
 /** JPEG 의 EXIF 에서 찍은 날(DateTimeOriginal)을 읽는다 */
 export async function exifDate(file: Blob): Promise<string | null> {
   const buf = new DataView(await file.slice(0, 256 * 1024).arrayBuffer());
@@ -167,41 +184,40 @@ async function toDisk(id: string, b: Blob) {
   }
 }
 
+/** 로그아웃하면 이 기기에 받아 둔 사진도 지운다 */
+export function forgetPhotos() {
+  urls.forEach((p) => void p.then((u) => URL.revokeObjectURL(u)).catch(() => {}));
+  urls.clear();
+  try {
+    void caches.delete(CACHE).catch(() => {});
+  } catch {
+    /* 무시 */
+  }
+}
+
 /** 방금 올린 사진은 다시 받지 않게 바로 넣어 둔다 */
 export function rememberPhoto(id: string, b: Blob) {
   urls.set(id, Promise.resolve(URL.createObjectURL(b)));
   void toDisk(id, b);
 }
 
-/**
- * 사진 주소를 돌려준다. 이 기기에 없으면 fetchMany 로 받아 온다.
- * 짧은 시간에 들어온 요청은 묶어서 한 번에 받는다(서버 한 번에 1~3초라서).
- */
-export function photoLoader(fetchMany: (ids: string[]) => Promise<Record<string, string>>, batch = 6) {
-  let queue: Array<{ id: string; resolve: (b: Blob | null) => void }> = [];
-  let timer: number | undefined;
-  let running = 0;
+/** 한꺼번에 받는 사진 수. 한 장씩 따로 받아 먼저 온 것부터 보인다(예전에는 여섯 장을 한 답에 담아 다 와야 보였다) */
+const LANES = 6;
 
-  const pump = () => {
-    while (running < 3 && queue.length) {
-      const part = queue.splice(0, batch);
-      running++;
-      fetchMany(part.map((x) => x.id))
-        .then((got) => part.forEach((x) => x.resolve(got[x.id] ? base64ToBlob(got[x.id]) : null)))
-        .catch(() => part.forEach((x) => x.resolve(null)))
-        .finally(() => {
-          running--;
-          pump();
-        });
+/** 사진 주소를 돌려준다. 이 기기에 없으면 fetchOne 으로 받아 온다. */
+export function photoLoader(fetchOne: (id: string) => Promise<Blob>) {
+  const queue: Array<() => void> = [];
+  let running = 0;
+  const lane = async (id: string) => {
+    if (running >= LANES) await new Promise<void>((go) => queue.push(go));
+    running++;
+    try {
+      return await fetchOne(id);
+    } finally {
+      running--;
+      queue.shift()?.();
     }
   };
-
-  const fetchOne = (id: string) =>
-    new Promise<Blob | null>((resolve) => {
-      queue.push({ id, resolve });
-      window.clearTimeout(timer);
-      timer = window.setTimeout(pump, 40);
-    });
 
   return (id: string): Promise<string> => {
     const hit = urls.get(id);
@@ -209,8 +225,7 @@ export function photoLoader(fetchMany: (ids: string[]) => Promise<Record<string,
     const p = (async () => {
       let b = await fromDisk(id);
       if (!b) {
-        b = await fetchOne(id);
-        if (!b) throw new Error('photo');
+        b = await lane(id);
         void toDisk(id, b);
       }
       return URL.createObjectURL(b);

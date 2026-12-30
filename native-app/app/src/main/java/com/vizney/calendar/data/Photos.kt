@@ -13,17 +13,18 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** 사진 일기 사진: 구글 드라이브 파일 id 로 받아 폰에 저장해 둔다. 올릴 때는 폰에서 줄인다(웹과 같은 크기). */
+/** 사진 일기 사진: 서버(R2)의 파일 id 로 받아 폰에 저장해 둔다. 올릴 때는 폰에서 줄인다(웹과 같은 크기). */
 object Photos {
     private lateinit var dir: File
     private val memory = object : LruCache<String, ImageBitmap>(48 * 1024 * 1024) {
@@ -31,7 +32,7 @@ object Photos {
     }
     private val waiting = HashMap<String, CompletableDeferred<ImageBitmap?>>()
     private val lock = Mutex()
-    private var flushing = false
+    private val lanes = Semaphore(6)
 
     fun init(context: Context) {
         dir = File(context.filesDir, "photos").apply { mkdirs() }
@@ -50,11 +51,13 @@ object Photos {
             }
         }
         val wait = lock.withLock {
-            waiting[id] ?: CompletableDeferred<ImageBitmap?>().also {
-                waiting[id] = it
-                if (!flushing) {
-                    flushing = true
-                    Repo.scope.launch { delay(60); flush() }
+            waiting[id] ?: CompletableDeferred<ImageBitmap?>().also { w ->
+                waiting[id] = w
+                Repo.scope.launch {
+                    val bmp = lanes.withPermit { receive(id, file) }
+                    if (bmp != null) memory.put(id, bmp)
+                    lock.withLock { waiting.remove(id) }
+                    w.complete(bmp)
                 }
             }
         }
@@ -69,28 +72,24 @@ object Photos {
         return File(dir, "$id.jpg").takeIf { it.exists() }
     }
 
-    /** 기다리는 사진을 12장씩 묶어 서버에서 받는다 */
-    private suspend fun flush() {
-        while (true) {
-            val batch = lock.withLock {
-                val ids = waiting.keys.take(12)
-                if (ids.isEmpty()) flushing = false
-                ids
+    /** 사진 파일을 그대로 받는다(여섯 장씩 나란히). 서버에 이 길이 없으면 예전처럼 글자(base64)로 */
+    private suspend fun receive(id: String, file: File): ImageBitmap? {
+        val tmp = File(dir, "$id.part")
+        return try {
+            try {
+                Repo.fetchPhoto(id, tmp)
+            } catch (e: ApiError) {
+                if (e.code != "bad_request") throw e
+                val b64 = Repo.fetchPhotos(listOf(id))[id] ?: return null
+                withContext(Dispatchers.IO) { tmp.writeBytes(Base64.decode(b64, Base64.DEFAULT)) }
             }
-            if (batch.isEmpty()) return
-            val got = runCatching { Repo.fetchPhotos(batch) }.getOrDefault(emptyMap())
-            for (id in batch) {
-                val b64 = got[id]
-                val bmp = b64?.let {
-                    withContext(Dispatchers.IO) {
-                        val bytes = Base64.decode(it, Base64.DEFAULT)
-                        File(dir, "$id.jpg").writeBytes(bytes)
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                    }
-                }
-                if (bmp != null) memory.put(id, bmp)
-                lock.withLock { waiting.remove(id) }?.complete(bmp)
+            withContext(Dispatchers.IO) {
+                tmp.renameTo(file)
+                BitmapFactory.decodeFile(file.path)?.asImageBitmap()
             }
+        } catch (e: ApiError) {
+            withContext(Dispatchers.IO) { tmp.delete() }
+            null
         }
     }
 

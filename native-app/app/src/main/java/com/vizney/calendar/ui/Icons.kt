@@ -65,6 +65,7 @@ object Ic {
     )
     val calendar = line("calendar", 1.9f, rrect(3.5f, 5f, 17f, 15f, 2.5f), "M3.5 10h17M8 3v4M16 3v4")
     val photo = line("photo", 1.8f, rrect(3.5f, 4f, 17f, 16f, 2.5f), circle(9f, 9.5f, 1.6f), "M20 16l-5-5-8 9")
+    val pin = line("pin", 1.8f, "M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z", circle(12f, 10f, 2.3f))
     val bell = line("bell", 1.8f, "M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16z", "M10 20.5a2 2 0 0 0 4 0")
     val plus = line("plus", 2.4f, "M12 5v14M5 12h14")
 

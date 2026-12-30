@@ -157,7 +157,7 @@ fun CalendarScreen() {
     val p = LocalPalette.current
     val snap by Repo.data.collectAsState()
     val s = snap ?: return
-    val today = Dates.today()
+    val today = Nav.today
     val pager = rememberPagerState(initialPage = pageOf(Nav.selected)) { PAGES }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Nav.jumpTo) {
@@ -660,6 +660,11 @@ private fun DaySheet(
         val last = listState.layoutInfo.totalItemsCount - 1
         if (last >= 0) listState.animateScrollToItem(last)
     }
+    // 반복 일정을 밀어서 지울 때는 어디까지 지울지 먼저 고른다
+    var askRemove by remember(date) { mutableStateOf<Occurrence?>(null) }
+    askRemove?.let { o ->
+        RemoveScopeDialog(o.event, o.date, onDismiss = { askRemove = null }) { askRemove = null; Repo.removeEvent(o.event.id, o.date, it) }
+    }
     var drag by remember { mutableStateOf(0f) }
     val open = Nav.sheetOpen
     // 홈 화면 위젯의 할 일 '+' 로 열렸으면 '할 일 추가' 칸에 바로 커서를 둔다(시트가 펼쳐져 칸이 생긴 뒤에)
@@ -731,7 +736,7 @@ private fun DaySheet(
         }
         // 일정도 왼쪽으로 밀면 지운다(아래 '되돌리기'로 살린다)
         items(occs, key = { it.key }) { o ->
-            SwipeToDelete(Modifier.animateItem(), onDelete = { Repo.deleteEventUndoable(o.event.id) }) { OccRow(o, date, s, commentsBy[o.event.id] ?: 0) }
+            SwipeToDelete(Modifier.animateItem(), onDelete = { if (o.event.repeat == "none") Repo.deleteEventUndoable(o.event.id) else askRemove = o }) { OccRow(o, date, s, commentsBy[o.event.id] ?: 0) }
         }
         // 기본 달력(탭 달력)에는 할 일이 없다
         if (tabCat != null) {

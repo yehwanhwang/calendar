@@ -138,9 +138,15 @@ fun CoupleStartScreen(a: AuthState.NeedCouple) {
     val multi by Repo.multi.collectAsState()
     // 예전 서버(캘린더 하나)에 이미 두 사람이 있으면 더 들어갈 수 없다
     val closed = !multi && a.taken.size >= 2
-    var step by remember { mutableStateOf(Start.Choose) }
+    // 초대 링크로 앱을 열었으면 코드를 채운 채 들어가기부터
+    var step by remember { mutableStateOf(if (Nav.inviteCode.isNotEmpty()) Start.Join else Start.Choose) }
     var name by remember { mutableStateOf(a.name) }
-    var code by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf(Nav.inviteCode) }
+    LaunchedEffect(Nav.inviteCode) {
+        if (Nav.inviteCode.isEmpty()) return@LaunchedEffect
+        code = Nav.inviteCode; step = Start.Join
+        Nav.inviteCode = ""
+    }
     var busy by remember { mutableStateOf(false) }
     BackHandler(enabled = step == Start.Join) { step = Start.Choose }
     // 짝이 그사이 예전 캘린더를 되돌렸는지 등을 앱을 다시 열지 않아도 알 수 있게 가끔 묻는다
@@ -283,7 +289,7 @@ private fun EndedCard(e: Ended, busy: Boolean, act: (suspend () -> Unit) -> Unit
 }
 
 /** 내보낸 JSON 을 파일로 만들어 공유 창으로 (드라이브·메일 등에 저장) */
-private fun shareExport(context: Context, jsonText: String) {
+fun shareExport(context: Context, jsonText: String) {
     val dir = java.io.File(context.cacheDir, "export").apply { mkdirs() }
     val f = java.io.File(dir, "calendar-export.json")
     f.writeText(jsonText)

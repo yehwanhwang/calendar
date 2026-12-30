@@ -1,5 +1,5 @@
 import type { CalEvent, Occurrence } from './types';
-import { addDays, addMonths, diffDays, isValidDate, parts, weekday, ymd } from './dates';
+import { addDays, addMonths, diffDays, isValidDate, parts, toDayNum, weekday, ymd } from './dates';
 import { lunarToSolar, solarToLunar } from './lunar';
 
 function overlaps(start: string, end: string, rangeStart: string, rangeEnd: string): boolean {
@@ -14,8 +14,11 @@ function occ(event: CalEvent, date: string, span: number): Occurrence {
 export function expandEvent(event: CalEvent, rangeStart: string, rangeEnd: string): Occurrence[] {
   const span = Math.max(0, diffDays(event.endDate, event.startDate));
   const out: Occurrence[] = [];
+  const skip = event.skipDates?.length ? new Set(event.skipDates) : null;
+  const until = event.repeat !== 'none' ? (event.repeatUntil ?? null) : null;
+  if (until && addDays(until, span) < rangeStart) return out;
   const push = (date: string) => {
-    if (date < event.startDate) return;
+    if (date < event.startDate || (until && date > until) || skip?.has(date)) return;
     const end = addDays(date, span);
     if (overlaps(date, end, rangeStart, rangeEnd)) out.push(occ(event, date, span));
   };
@@ -28,9 +31,12 @@ export function expandEvent(event: CalEvent, rangeStart: string, rangeEnd: strin
     case 'weekly': {
       const days = event.repeat === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : event.repeatDays.length ? event.repeatDays : [weekday(event.startDate)];
       const from = addDays(rangeStart, -span) > event.startDate ? addDays(rangeStart, -span) : event.startDate;
+      // 격주: 시작한 주(일요일부터)를 첫 주로 세어 every 주마다
+      const every = event.repeat === 'weekly' ? Math.max(1, event.repeatEvery ?? 1) : 1;
+      const week0 = toDayNum(event.startDate) - weekday(event.startDate);
       let wd = weekday(from);
       for (let d = from; d <= rangeEnd; d = addDays(d, 1), wd = (wd + 1) % 7) {
-        if (days.includes(wd)) push(d);
+        if (days.includes(wd) && (every === 1 || Math.floor((toDayNum(d) - week0) / 7) % every === 0)) push(d);
       }
       break;
     }
@@ -112,3 +118,9 @@ export function occurrenceAt(event: CalEvent, date: string | null): Occurrence {
   const span = Math.max(0, diffDays(event.endDate, event.startDate));
   return occ(event, event.startDate, span);
 }
+
+/** 반복 일정에서 이 회차만 뺀 모습(되풀이는 그대로) */
+export const withoutDate = (event: CalEvent, date: string): CalEvent => ({ ...event, skipDates: [...new Set([...(event.skipDates ?? []), date])].sort() });
+
+/** 이 회차부터 뒤를 모두 끝낸 모습. 첫 회차면 null(통째로 지우면 된다) */
+export const endBefore = (event: CalEvent, date: string): CalEvent | null => (date <= event.startDate ? null : { ...event, repeatUntil: addDays(date, -1) });

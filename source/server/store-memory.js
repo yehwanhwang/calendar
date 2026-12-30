@@ -1,4 +1,4 @@
-// 테스트와 개발 서버용 저장소: 시트 대신 메모리에 둔다 (규칙은 같은 core.js).
+// 테스트와 개발 서버용 저장소: 일꾼의 SQLite(cloudflare/sql-store.js) 대신 메모리에 둔다.
 export function memoryStore(db = { rev: 0, tables: {} }) {
   let writeRev = null;
   const t = (name) => {
@@ -12,6 +12,11 @@ export function memoryStore(db = { rev: 0, tables: {} }) {
   return {
     db,
     rows: (name) => [...t(name).values()].map((r) => ({ ...r, data: r.data == null ? null : JSON.parse(JSON.stringify(r.data)) })),
+    since: (name, n) => [...t(name).values()].filter((r) => r.rev > n).map((r) => ({ ...r, data: r.data == null ? null : JSON.parse(JSON.stringify(r.data)) })),
+    lastRev: (name) => [...t(name).values()].reduce((m, r) => Math.max(m, r.rev), 0),
+    vacuum(keep) {
+      for (const name of Object.keys(db.tables)) if (!keep.includes(name)) for (const [id, r] of t(name)) if (r.deleted) t(name).delete(id);
+    },
     get: (name, id) => {
       const r = t(name).get(id);
       return r ? { ...r, data: r.data == null ? null : JSON.parse(JSON.stringify(r.data)) } : null;

@@ -187,7 +187,7 @@ describe('쉬는 날 계산', () => {
     const req = profilePrompt({ events: evs, categories: cats, today: '2026-12-12', names: { a: '예빵', b: '지수' } });
     const text = req.content[0].text;
     expect(text).toContain('2026-12-07 월 종일 [함께] 도봉산 등산 @도봉산역');
-    expect(text).toContain('[예빵] 혼자 영화');
+    expect(text).toContain('[A] 혼자 영화');
     expect(text).toContain('[함께] 쉼: 휴무');
     expect(text).not.toContain('비밀 메모');
     expect(req.system).toContain('선물 제안도 하지 마');
@@ -347,7 +347,7 @@ describe('둘의 쉬는 날 서버 함수', () => {
     await s.call('setAiConsent', a, { on: true });
     const r = (await s.call('askFreeTime', a, { q: '이번 달 데이트 언제 할까?' })).data;
     expect(r).toMatchObject({ ai: true, answer: '12월 14일(월)에 둘 다 쉬어요.', picks: [{ date: '2026-12-14', idea: '연남동 산책' }] });
-    expect(seen[0].model).toBe('claude-opus-5-5');
+    expect(seen[0].model).toBe('claude-opus-5-6');
     const text = seen[0].messages[0].content[0].text;
     expect(text).toContain('사는 곳: 서울 마포');
     expect(text).toContain('- 2026-12-14 월');

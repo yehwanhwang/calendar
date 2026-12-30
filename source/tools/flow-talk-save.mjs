@@ -25,7 +25,7 @@ const tap = async (label) => {
 await page.goto(base + '#/', { waitUntil: 'networkidle0' });
 await wait(700);
 // AI 말과 상대 말이 있는 예시 일정(중미산 등산)
-const id = await page.evaluate(() => JSON.parse(localStorage.getItem('couple-calendar-demo-v11')).events.find((e) => e.title.includes('중미산')).id);
+const id = await page.evaluate(() => JSON.parse(localStorage.getItem('couple-calendar-demo-v12')).events.find((e) => e.title.includes('중미산')).id);
 await page.goto(`${base}#/event/${id}`, { waitUntil: 'networkidle0' });
 await wait(700);
 const bubble = await page.$('li.bot .bubble');

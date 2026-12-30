@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
@@ -88,17 +89,28 @@ import com.vizney.calendar.domain.PdfFile
 import com.vizney.calendar.domain.PhotoFile
 import com.vizney.calendar.domain.Lunar
 import com.vizney.calendar.domain.Recurrence
+import com.vizney.calendar.domain.Remind
+import com.vizney.calendar.domain.RepeatEdit
 import com.vizney.calendar.domain.VideoFile
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
 import com.vizney.calendar.ui.theme.categoryColor
 import kotlinx.coroutines.delay
 
-fun repeatText(e: CalEvent): String? = when (e.repeat) {
-    "none" -> null
-    "weekly" -> "매주 " + e.repeatDays.ifEmpty { listOf(Dates.weekday(e.startDate)) }.sorted().joinToString("·") { Dates.WEEKDAYS[it] }
-    "lunar_yearly" -> "매년 " + (if (e.lunarMonth != null && e.lunarDay != null) Lunar.format(e.lunarMonth, e.lunarDay, e.lunarLeap) else "음력")
-    else -> Labels.REPEAT[e.repeat]
+/** '매주 월·수 반복', '2주마다 금 반복 · 3월 31일까지'. 반복이 없으면 null */
+fun repeatText(e: CalEvent): String? = when {
+    e.repeat == "none" -> null
+    e.repeat == "lunar_yearly" && e.lunarMonth != null && e.lunarDay != null -> RepeatEdit.text(e).replace(Labels.REPEAT["lunar_yearly"].orEmpty(), "매년 " + Lunar.format(e.lunarMonth, e.lunarDay, e.lunarLeap))
+    else -> RepeatEdit.text(e)
+}
+
+/** 장소를 지도에서 연다: 지도 링크를 붙여 넣었으면 그 링크, 아니면 폰의 지도 앱(없으면 네이버 지도 웹) */
+private fun openPlace(context: android.content.Context, place: String) {
+    val link = Regex("https?://\\S+").find(place)?.value
+    val q = android.net.Uri.encode(place.trim())
+    fun view(url: String) = runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }.isSuccess
+    if (link != null) { view(link); return }
+    if (!view("geo:0,0?q=$q")) view("https://map.naver.com/p/search/$q")
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -109,9 +121,17 @@ fun EventScreen(screen: Screen.Event) {
     val s = snap ?: return
     val e = s.events[screen.id]
     if (e == null) {
+        // 알림을 눌러 막 열었으면 아직 받아 오기 전일 수 있다: 한 번 받아 본 뒤에 없다고 한다
+        val syncing by Repo.syncing.collectAsState()
+        var looked by remember(screen.id) { mutableStateOf(false) }
+        LaunchedEffect(screen.id) {
+            try { Repo.pull() } catch (x: kotlinx.coroutines.CancellationException) { throw x } catch (x: Exception) { }
+            delay(1_000)
+            looked = true
+        }
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             TopBar({ Nav.pop() })
-            Empty("지워졌거나 찾을 수 없어요.")
+            Empty(if (looked && !syncing) "지워졌거나 찾을 수 없어요." else "일정을 받아 오고 있어요…")
         }
         return
     }
@@ -121,7 +141,10 @@ fun EventScreen(screen: Screen.Event) {
     val alone = rememberAlone(s)
     val aiOn = s.me?.prefs?.aiConsent != null
     val comments = remember(s.comments, e.id) { s.comments.values.filter { it.eventId == e.id }.sortedBy { it.createdAt } }
-    var draft by remember { mutableStateOf("") }
+    var draft by rememberSaveable(e.id) { mutableStateOf("") }
+    // 반복 일정은 어디까지 고칠지·지울지 먼저 고른다
+    var askEdit by remember { mutableStateOf(false) }
+    var askRemove by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf<Comment?>(null) }
     var attaching by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<Pair<List<DiaryPhoto>, Int>?>(null) }
@@ -174,9 +197,9 @@ fun EventScreen(screen: Screen.Event) {
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         TopBar({ Nav.pop() }) {
             Pill("복사") { Nav.startCopy(e.id, occ.date, s.tabOf(e.categoryId)) }
-            Pill("편집", filled = true) { Nav.push(Screen.Editor(id = e.id, date = occ.date)) }
+            Pill("편집", filled = true) { if (e.repeat == "none") Nav.push(Screen.Editor(id = e.id, date = occ.date)) else askEdit = true }
             // 확인 창 없이 바로 지우고, 달력 아래 '되돌리기'로 살린다
-            Pill("삭제", danger = true) { Repo.deleteEventUndoable(e.id); Nav.goHome(occ.date, s.tabOf(e.categoryId)) }
+            Pill("삭제", danger = true) { if (e.repeat != "none") askRemove = true else { Repo.deleteEventUndoable(e.id); Nav.goHome(occ.date, s.tabOf(e.categoryId)) } }
             Spacer(Modifier.width(6.dp))
         }
         // 일정 요약은 위에 고정하고, 아래 대화만 넘긴다. 누르면 메모·준비물이 펼쳐진다.
@@ -239,6 +262,15 @@ fun EventScreen(screen: Screen.Event) {
     }
 
     viewing?.let { (photos, i) -> PhotoViewer(photos, i) { viewing = null } }
+    if (askEdit) ChoiceDialog("반복되는 일정이에요. 어디까지 고칠까요?", listOf(true to "이 날만", false to "반복 전체"), onDismiss = { askEdit = false }) { one ->
+        askEdit = false
+        Nav.push(Screen.Editor(id = e.id, date = occ.date, one = occ.date.takeIf { one }))
+    }
+    if (askRemove) RemoveScopeDialog(e, occ.date, onDismiss = { askRemove = false }) {
+        askRemove = false
+        Repo.removeEvent(e.id, occ.date, it)
+        Nav.goHome(occ.date, s.tabOf(e.categoryId))
+    }
     watching?.let { id -> s.comments[id]?.video?.let { VideoViewer(it) { watching = null } } }
 
     // 입력 칸 왼쪽 + 를 누르면: 사진·동영상과 PDF 중에 고른다
@@ -299,6 +331,8 @@ private fun EventSummary(
 ) {
     val p = LocalPalette.current
     val rep = repeatText(e)
+    val remind = Remind.label(e)
+    val context = LocalContext.current
     // 접힌 요약의 '+ 준비물'을 누르면 펼치면서 바로 적게 커서를 둔다
     var focusAdd by remember(e.id) { mutableStateOf(false) }
     var adding by remember(e.id) { mutableStateOf(false) }
@@ -351,7 +385,11 @@ private fun EventSummary(
                 if (dur.isNotBlank()) Text("  $dur", style = T.small, color = p.muted)
             }
             if (!expanded) {
-                Row(Modifier.fillMaxWidth().padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                  // 칩이 많으면 옆으로 민다('자세히'는 늘 보이게)
+                  Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (e.place.isNotBlank()) SummaryChip { Icon(Ic.pin, null, tint = p.ink, modifier = Modifier.size(13.dp)); Text(e.place, style = T.small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp)) }
+                    if (remind.isNotEmpty()) SummaryChip { Icon(Ic.bell, null, tint = p.ink, modifier = Modifier.size(13.dp)); Text(remind, style = T.small, maxLines = 1) }
                     if (rep != null) SummaryChip { Icon(Ic.repeat, null, tint = p.ink, modifier = Modifier.size(13.dp)); Text(rep, style = T.small, maxLines = 1) }
                     if (e.memo.isNotBlank()) SummaryChip { Icon(Ic.note, null, tint = p.ink, modifier = Modifier.size(13.dp)); Text("메모", style = T.small) }
                     if (e.checklist.isNotEmpty()) SummaryChip {
@@ -361,8 +399,8 @@ private fun EventSummary(
                         Icon(Ic.plus, null, tint = p.ink, modifier = Modifier.size(13.dp))
                         Text("준비물", style = T.sans(12.sp, FontWeight.Bold))
                     }
-                    Spacer(Modifier.weight(1f))
-                    Text("자세히", style = T.small, color = p.muted)
+                  }
+                    Text("자세히", style = T.small, color = p.muted, modifier = Modifier.padding(start = 8.dp))
                     Icon(Ic.chevron, null, tint = p.muted, modifier = Modifier.size(14.dp).rotate(90f))
                 }
             }
@@ -372,6 +410,13 @@ private fun EventSummary(
                 Modifier.weight(1f, fill = false).padding(start = 24.dp, end = 20.dp, top = 6.dp).heightIn(max = 320.dp).verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (e.place.isNotBlank()) DetailRow(Ic.pin) {
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "지도 보기") { openPlace(context, e.place) }, verticalAlignment = Alignment.CenterVertically) {
+                        Text(e.place, style = T.body, modifier = Modifier.weight(1f))
+                        Text("지도 보기", style = T.sans(12.sp, FontWeight.Bold), modifier = Modifier.padding(start = 10.dp))
+                    }
+                }
+                if (remind.isNotEmpty()) DetailRow(Ic.bell) { Text("$remind 알림", style = T.body) }
                 if (rep != null) DetailRow(Ic.repeat) { Text(rep, style = T.body) }
                 if (e.memo.isNotBlank()) DetailRow(Ic.note) { Text(e.memo, style = T.body.copy(lineHeight = 22.sp)) }
                 Column {

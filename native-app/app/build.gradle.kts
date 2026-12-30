@@ -43,9 +43,9 @@ android {
 
     buildTypes {
         release {
-            // 처음 몇 번은 줄이기(R8)를 끄고 낸다: 폰에서 확인하기 전까지 안전하게
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // 안 쓰는 라이브러리 코드를 뺀다(R8). 우리 코드와 카카오 SDK 는 그대로 두고 이름도 바꾸지 않는다(proguard-rules.pro)
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (System.getenv("KEYSTORE_FILE") != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
@@ -64,6 +64,8 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // 날짜·시각은 폰 시계를 따르므로 검사는 늘 한국 시간으로
+        unitTests.all { it.systemProperty("user.timezone", "Asia/Seoul") }
     }
 }
 

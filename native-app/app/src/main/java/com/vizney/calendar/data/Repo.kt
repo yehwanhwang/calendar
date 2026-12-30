@@ -17,6 +17,10 @@ import com.vizney.calendar.domain.Lunar
 import com.vizney.calendar.domain.CalTab
 import com.vizney.calendar.domain.CalTabs
 import com.vizney.calendar.domain.Notify
+import com.vizney.calendar.domain.JobStore
+import com.vizney.calendar.domain.OutJob
+import com.vizney.calendar.domain.Outbox
+import com.vizney.calendar.domain.RepeatEdit
 import com.vizney.calendar.domain.Member
 import com.vizney.calendar.domain.MemberPrefs
 import com.vizney.calendar.domain.Memo
@@ -46,6 +50,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -173,6 +178,7 @@ sealed interface AuthState {
 object Repo {
     private lateinit var prefs: SharedPreferences
     private lateinit var cacheFile: File
+    private lateinit var outDir: File
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _auth = MutableStateFlow<AuthState>(AuthState.Loading)
@@ -212,6 +218,7 @@ object Repo {
     fun init(context: Context) {
         prefs = context.getSharedPreferences("couple", Context.MODE_PRIVATE)
         cacheFile = File(context.filesDir, "cache.json")
+        outDir = File(context.filesDir, "outbox").apply { mkdirs() }
         session = prefs.getString("session", null)?.let { runCatching { json.decodeFromString(Session.serializer(), it) }.getOrNull() }
         _multi.value = prefs.getBoolean("multi", false)
         Photos.init(context)
@@ -222,6 +229,9 @@ object Repo {
         val s = session ?: run { _auth.value = AuthState.LoggedOut; return }
         // 사본은 일기·대화까지 다 들어 있어 크다. 화면 쪽에서 읽으면 그동안 앱도 위젯도 멈춰 있다
         val saved = withContext(Dispatchers.IO) { readCache(s.userId) }
+        val left = withContext(Dispatchers.IO) { jobs.all() }
+        if (session?.token != s.token) return
+        box.resume(left, s.userId)
         if (saved?.me != null) {
             // 사본이 있으면 서버(1~3초)를 기다리지 않고 바로 연다. 확인은 뒤에서.
             _data.value = saved
@@ -273,18 +283,19 @@ object Repo {
             if (member == null) {
                 // 짝 해제 등으로 캘린더가 없어졌으면 옛 사본도 지운다(다른 커플에 들어가도 섞이지 않게)
                 cacheFile.delete()
+                box.clear()
                 _auth.value = AuthState.NeedCouple(session?.name.orEmpty(), taken)
                 _data.value = null
                 return
             }
             if (_auth.value != AuthState.Ready) {
-                _data.value = readCache(member.userId) ?: Snapshot(member.userId)
+                _data.value = withContext(Dispatchers.IO) { readCache(member.userId) } ?: Snapshot(member.userId)
                 _auth.value = AuthState.Ready
                 pull()
             }
         } catch (e: ApiError) {
             if (firstTime) {
-                val saved = session?.let { readCache(it.userId) }
+                val saved = session?.let { withContext(Dispatchers.IO) { readCache(it.userId) } }
                 if (e.code == "network" && saved != null) {
                     _data.value = saved
                     _auth.value = AuthState.Ready
@@ -313,6 +324,7 @@ object Repo {
         val s = Session(d["token"]!!.jsonPrimitive.content, user["id"]!!.jsonPrimitive.content, user["name"]?.jsonPrimitive?.contentOrNull.orEmpty())
         session = s
         prefs.edit().putString("session", json.encodeToString(Session.serializer(), s)).apply()
+        box.resume(withContext(Dispatchers.IO) { jobs.all() }, s.userId)
         checkMe(firstTime = true)
         Push.register()
     }
@@ -334,15 +346,22 @@ object Repo {
         enter(json.decodeFromJsonElement(Member.serializer(), d["member"]!!), created = false)
     }.await()
 
-    /** 짝에게 받은 초대 코드로 그 캘린더에 들어간다 */
-    suspend fun joinCouple(code: String, name: String) = scope.async {
+    /**
+     * 받은 초대 코드로 그 캘린더에 들어간다. 혼자 쓰던 캘린더가 있으면 solo 로 쓰던 것을 어떻게 할지:
+     * "bring"(가져가기) | "leave"(두고 가기. 서버가 보관해 두고 연결을 해제하면 다시 쓴다)
+     */
+    suspend fun joinCouple(code: String, name: String, solo: String? = null) = scope.async {
         tickets.clear()
+        commitAllDeletes()
+        box.idle() // 쓰던 캘린더에 못 보낸 것이 있으면 먼저
         val d = try {
-            rpc("joinCouple", buildJsonObject { put("code", com.vizney.calendar.Brand.normalizeInvite(code)); put("name", name) }).jsonObject
+            rpc("joinCouple", buildJsonObject { put("code", com.vizney.calendar.Brand.normalizeInvite(code)); put("name", name); if (solo != null) put("solo", solo) }).jsonObject
         } catch (e: ApiError) {
             if (e.code != "unknown_function") throw e
             return@async legacyJoin(name)
         }
+        // 혼자 쓰던 캘린더의 사본이 섞이지 않게 처음부터 다시 받는다
+        box.clear()
         noteMulti()
         readCouple(d["couple"])
         enter(json.decodeFromJsonElement(Member.serializer(), d["member"]!!), created = false)
@@ -420,14 +439,26 @@ object Repo {
         Push.register()
     }
 
-    suspend fun signOut() {
+    /** 아직 서버에 못 보낸 저장 수(로그아웃하면 사라진다) */
+    val unsent: Int get() = box.size
+
+    /** 로그아웃: 이 폰의 알림 주소도 서버에서 지워 더는 알림이 오지 않게 한다 */
+    suspend fun signOut() = scope.async {
+        commitAllDeletes()
+        withTimeoutOrNull(8_000) { box.idle() }
+        withTimeoutOrNull(8_000) { Push.token()?.let { t -> runCatching { rpc("removePush", buildJsonObject { put("fcmToken", t) }) } } }
+        box.clear()
         runCatching { rpc("logout") }
         dropSession()
-    }
+    }.await()
 
     private fun dropSession() {
         session = null
         tickets.clear()
+        trashed.values.forEach { it.job.cancel() }
+        trashed.clear()
+        held.clear()
+        box.forget() // 못 보낸 저장은 폰에 남겨 두고, 같은 사람이 다시 로그인하면 이어서 보낸다
         prefs.edit().remove("session").apply()
         cacheFile.delete()
         _data.value = null
@@ -465,7 +496,8 @@ object Repo {
         saveJob?.cancel()
         saveJob = scope.launch {
             delay(300)
-            val snap = _data.value ?: return@launch
+            // '되돌리기'를 기다리는 일정은 아직 서버에 있다: 사본에는 남겨 두어, 그대로 꺼져도 어긋나지 않게
+            val snap = _data.value?.let { s -> s.copy(events = s.events + trashed.values.associate { it.event.id to it.event }, comments = s.comments + trashed.values.flatMap { it.comments }.associateBy { it.id }) } ?: return@launch
             withContext(Dispatchers.IO) {
                 val tmp = File(cacheFile.path + ".tmp")
                 tmp.writeText(json.encodeToString(Snapshot.serializer(), snap))
@@ -482,7 +514,10 @@ object Repo {
     // ---- 동기화 ----
 
     private val pullLock = Mutex()
-    private val pending = HashMap<String, Int>()
+    /** 지운 뒤 '되돌리기'를 기다리는 줄 */
+    private val held = HashSet<String>()
+    /** 보내는 중이거나 붙잡아 둔 줄: 서버 사본이 덮지 않는다 */
+    private fun mine(key: String) = box.has(key) || key in held
 
     suspend fun pull() {
         if (session == null || _auth.value != AuthState.Ready) return
@@ -515,12 +550,12 @@ object Repo {
         (res["deleted"]?.jsonObject?.get(table) as? JsonArray)?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
 
     private fun <T> mergeTable(old: Map<String, T>, table: String, full: Boolean, changed: List<T>, removed: List<String>, key: (T) -> String): Map<String, T> {
-        val out = if (full) old.filterKeys { pending.containsKey("$table:$it") }.toMutableMap() else old.toMutableMap()
+        val out = if (full) old.filterKeys { mine("$table:$it") }.toMutableMap() else old.toMutableMap()
         for (r in changed) {
             val k = key(r)
-            if (!pending.containsKey("$table:$k")) out[k] = r
+            if (!mine("$table:$k")) out[k] = r
         }
-        for (id in removed) if (!pending.containsKey("$table:$id")) out.remove(id)
+        for (id in removed) if (!mine("$table:$id")) out.remove(id)
         return out
     }
 
@@ -544,41 +579,92 @@ object Repo {
 
     // ---- 뒤에서 보내기 ----
 
-    private val outbox = Mutex()
-
-    private fun send(keys: List<String>, fn: String, p: JsonObject, after: ((JsonElement) -> Unit)? = null) {
-        keys.forEach { pending[it] = (pending[it] ?: 0) + 1 }
-        scope.launch {
-            outbox.withLock {
-                try {
-                    val d = rpc(fn, p)
-                    // 그사이 같은 것을 또 바꿨으면(빠르게 여러 번 누름) 늦게 온 옛 답으로 화면을 되돌리지 않는다
-                    if (keys.all { (pending[it] ?: 0) <= 1 }) after?.invoke(d)
-                } catch (e: ApiError) {
-                    _errors.tryEmit("${e.message} 방금 바꾼 내용은 저장되지 않았어요.")
-                    edit { it.copy(rev = 0) } // 다음 동기화에서 전부 다시 받아 서버 내용으로 맞춘다
-                } finally {
-                    keys.forEach { k -> val n = (pending[k] ?: 1) - 1; if (n <= 0) pending.remove(k) else pending[k] = n }
-                }
+    /** 저장 하나에 파일 하나(outbox/{id}.json). 이름에 순서가 들어 있다 */
+    private val jobs = object : JobStore {
+        override fun all(): List<OutJob> = outDir.listFiles { f -> f.name.endsWith(".json") }.orEmpty().sortedBy { it.name }.mapNotNull { f ->
+            runCatching { json.decodeFromString(OutJob.serializer(), f.readText()) }.getOrElse { f.delete(); null }
+        }
+        override fun put(j: OutJob) {
+            runCatching {
+                val tmp = File(outDir, "${j.id}.tmp")
+                tmp.writeText(json.encodeToString(OutJob.serializer(), j))
+                tmp.renameTo(File(outDir, "${j.id}.json"))
             }
-            delay(400)
+        }
+        override fun del(id: String) { File(outDir, "$id.json").delete() }
+    }
+
+    private val box = Outbox(
+        scope, jobs,
+        run = { rpc(it.fn, it.p) },
+        codeOf = { (it as? ApiError)?.code ?: "server_error" },
+        done = { j, d, last ->
+            // 그사이 같은 것을 또 바꿨으면(빠르게 여러 번 누름) 늦게 온 옛 답으로 화면을 되돌리지 않는다
+            if (last) runCatching { answered(j.fn, d) }
+            pullSoon()
+        },
+        failed = { _, code ->
+            if (session != null) {
+                _errors.tryEmit("${errorText(code)} 방금 바꾼 내용은 저장되지 않았어요.")
+                edit { it.copy(rev = 0) } // 다음 동기화에서 전부 다시 받아 서버 내용으로 맞춘다
+                pullSoon()
+            }
+        },
+        waiting = { on ->
+            _errors.tryEmit(if (on) "인터넷이 끊겼어요. 바꾼 내용은 연결되면 저절로 저장돼요." else "밀려 있던 내용을 모두 저장했어요.")
+        },
+    )
+
+    /** 서버의 답(저장된 모습)을 사본에 넣는다 */
+    private fun answered(fn: String, d: JsonElement) {
+        if (d !is JsonObject) return
+        fun <T> row(ser: KSerializer<T>) = json.decodeFromJsonElement(ser, d)
+        when (fn) {
+            "saveEvent" -> row(CalEvent.serializer()).let { r -> edit { it.copy(events = it.events + (r.id to r)) } }
+            "saveCategory" -> row(Category.serializer()).let { r -> edit { it.copy(categories = it.categories + (r.id to r)) } }
+            "saveMemo" -> row(Memo.serializer()).let { r -> edit { it.copy(memos = it.memos + (r.id to r)) } }
+            "addComment", "toggleReaction" -> row(Comment.serializer()).let { r -> edit { it.copy(comments = it.comments + (r.id to r)) } }
+            "saveDiary", "likeDiary", "commentDiary", "deleteDiaryComment" -> row(DiaryPost.serializer()).let { r -> edit { it.copy(diary = it.diary + (r.id to r)) } }
+        }
+    }
+
+    private var pullJob: Job? = null
+    private fun pullSoon() {
+        pullJob?.cancel()
+        pullJob = scope.launch { delay(400); scope.launch { pull() } }
+    }
+
+    /** 인터넷이 다시 연결됐다: 밀린 저장을 바로 보내고 바뀐 것을 받는다 */
+    fun online() {
+        // 연결을 알려 주는 곳은 다른 스레드다: 줄은 늘 scope 에서만 만진다
+        scope.launch {
+            if (session == null) return@launch
+            box.kick()
             pull()
         }
+    }
+
+    /** 사본은 이미 고쳤다. 서버에 차례대로 보낸다(domain/Outbox.kt) */
+    private fun send(keys: List<String>, fn: String, p: JsonObject) {
+        val uid = session?.userId ?: return
+        box.add(OutJob(Outbox.jobId(), uid, fn, p, keys))
     }
 
     private inline fun <reified T> enc(ser: KSerializer<T>, v: T) = json.encodeToJsonElement(ser, v)
 
     // ---- 일정 ----
 
-    fun saveEvent(e: CalEvent): CalEvent {
+    /**
+     * base = 고치기 시작할 때의 모습(편집 화면이 넘긴다. 없으면 지금 사본). 서버가 그 뒤 상대가 바꾼 것과 합쳐
+     * 서로의 준비물·체크가 지워지지 않는다. 합친 결과는 답으로 와서 사본에 들어간다.
+     */
+    fun saveEvent(e: CalEvent, base: CalEvent? = null): CalEvent {
         val prev = _data.value?.events?.get(e.id)
+        val from = base ?: prev
         val now = Dates.nowIso()
         val local = e.copy(createdBy = prev?.createdBy ?: myId, createdAt = prev?.createdAt?.ifBlank { null } ?: now, updatedBy = myId, updatedAt = now)
         edit { it.copy(events = it.events + (local.id to local)) }
-        send(listOf("events:${e.id}"), "saveEvent", buildJsonObject { put("event", enc(CalEvent.serializer(), local)) }) { d ->
-            val saved = json.decodeFromJsonElement(CalEvent.serializer(), d)
-            edit { it.copy(events = it.events + (saved.id to saved)) }
-        }
+        send(listOf("events:${e.id}"), "saveEvent", buildJsonObject { put("event", enc(CalEvent.serializer(), local)); put("base", if (from == null) JsonNull else enc(CalEvent.serializer(), from)) })
         return local
     }
 
@@ -592,6 +678,7 @@ object Repo {
                     id = Dates.newId(), startDate = d, endDate = Dates.addDays(d, span),
                     checklist = src.checklist.map { it.copy(id = Dates.newId(), done = false, doneBy = null) },
                     lunarMonth = null, lunarDay = null, lunarLeap = false,
+                    skipDates = emptyList(), repeatUntil = src.repeatUntil?.takeIf { it >= d },
                     sourceUid = null, createdBy = null, createdAt = "", updatedBy = null, updatedAt = "",
                 )),
             )
@@ -621,7 +708,7 @@ object Repo {
         val e = s.events[id] ?: return
         val comments = s.comments.values.filter { it.eventId == id }
         // 보내기 전까지 동기화가 지운 일정을 다시 그리지 않게 붙잡아 둔다
-        trashKeys(e, comments).forEach { pending[it] = (pending[it] ?: 0) + 1 }
+        held += trashKeys(e, comments)
         edit { it.copy(events = it.events - id, comments = it.comments - comments.map { c -> c.id }.toSet()) }
         // 안내가 늦게 뜨거나 놓쳐도 잠시 뒤에는 서버에 보낸다
         trashed[id] = Trashed(e, comments, scope.launch { delay(UNDO_MS); commitDelete(id) })
@@ -629,10 +716,29 @@ object Repo {
         _undo.tryEmit(id to msg)
     }
 
+    /** 반복 일정을 이 날만·이 날부터 뒤로·모두 지운다. 통째로 지울 때만 '되돌리기' 안내가 뜬다 */
+    fun removeEvent(id: String, date: String, scope: RepeatEdit.Scope) {
+        val e = _data.value?.events?.get(id) ?: return
+        val next = if (e.repeat == "none") null else RepeatEdit.remove(e, date, scope)
+        if (next == null) { deleteEventUndoable(id); return }
+        saveEvent(next)
+        _trimmed.tryEmit(e to next)
+    }
+
+    /** 방금 회차만 뺀 반복 일정(빼기 전, 뺀 뒤). 화면 아래 '되돌리기' 안내를 띄운다 */
+    private val _trimmed = MutableSharedFlow<Pair<CalEvent, CalEvent>>(extraBufferCapacity = 8)
+    val trimmed: SharedFlow<Pair<CalEvent, CalEvent>> = _trimmed
+
+    /** 뺀 회차를 되돌린다(그사이 바뀐 다른 것은 그대로) */
+    fun undoTrim(before: CalEvent) {
+        val now = _data.value?.events?.get(before.id) ?: return
+        saveEvent(now.copy(skipDates = before.skipDates, repeatUntil = before.repeatUntil))
+    }
+
     fun undoDelete(id: String) {
         val t = trashed.remove(id) ?: return
         t.job.cancel()
-        release(trashKeys(t.event, t.comments))
+        held -= trashKeys(t.event, t.comments).toSet()
         edit { s -> s.copy(events = s.events + (t.event.id to t.event), comments = s.comments + t.comments.associateBy { it.id }) }
     }
 
@@ -640,8 +746,9 @@ object Repo {
         val t = trashed.remove(id) ?: return
         t.job.cancel()
         val keys = trashKeys(t.event, t.comments)
-        release(keys)
+        held -= keys.toSet()
         send(keys, "deleteEvent", buildJsonObject { put("id", id) })
+        saveSoon()
     }
 
     // ---- 휴지통 (서버 features/trash.js) ----
@@ -649,8 +756,7 @@ object Repo {
     /** 지운 일정·메모·일기 목록. 기다리던 지우기·저장을 먼저 서버에 보낸 뒤 받는다. */
     suspend fun listTrash(): List<com.vizney.calendar.domain.TrashItem> {
         commitAllDeletes()
-        delay(100)
-        outbox.withLock { }
+        box.idle()
         return json.decodeFromJsonElement(com.vizney.calendar.domain.TrashList.serializer(), rpc("listTrash", JsonObject(emptyMap()))).items
     }
 
@@ -670,8 +776,6 @@ object Repo {
 
     private fun trashKeys(e: CalEvent, comments: List<Comment>) = listOf("events:${e.id}") + comments.map { "comments:${it.id}" }
 
-    private fun release(keys: List<String>) = keys.forEach { k -> val n = (pending[k] ?: 1) - 1; if (n <= 0) pending.remove(k) else pending[k] = n }
-
     // ---- 대화 ----
 
     fun addComment(eventId: String, body: String, photos: List<DiaryPhoto> = emptyList(), file: ChatFile? = null, video: ChatVideo? = null) {
@@ -682,10 +786,7 @@ object Repo {
             if (photos.isNotEmpty()) put("photos", JsonArray(photos.map { enc(DiaryPhoto.serializer(), it) }))
             if (file != null) put("file", enc(ChatFile.serializer(), file))
             if (video != null) put("video", enc(ChatVideo.serializer(), video))
-        }) { d ->
-            val saved = json.decodeFromJsonElement(Comment.serializer(), d)
-            edit { it.copy(comments = it.comments + (saved.id to saved)) }
-        }
+        })
     }
 
     /** AI 말의 준비물을 그 일정 준비물에 넣는다(이미 있는 이름은 건너뜀). 서버 addPrepItems */
@@ -709,29 +810,25 @@ object Repo {
 
     fun toggleReaction(commentId: String, emoji: String) {
         val uid = myId ?: return
+        val has = _data.value?.comments?.get(commentId)?.reactions?.any { it.userId == uid && it.emoji == emoji } ?: return
         edit { s ->
             val c = s.comments[commentId] ?: return@edit s
-            val has = c.reactions.any { it.userId == uid && it.emoji == emoji }
             val next = if (has) c.reactions.filterNot { it.userId == uid && it.emoji == emoji } else c.reactions + Reaction(uid, emoji)
             s.copy(comments = s.comments + (commentId to c.copy(reactions = next)))
         }
-        send(listOf("comments:$commentId"), "toggleReaction", buildJsonObject { put("commentId", commentId); put("emoji", emoji) }) { d ->
-            val saved = json.decodeFromJsonElement(Comment.serializer(), d)
-            edit { it.copy(comments = it.comments + (saved.id to saved)) }
-        }
+        send(listOf("comments:$commentId"), "toggleReaction", buildJsonObject { put("commentId", commentId); put("emoji", emoji); put("on", !has) })
     }
 
     // ---- 메모 ----
 
-    fun saveMemo(m: Memo) {
+    /** base = 고치기 시작할 때의 모습(saveEvent 와 같다) */
+    fun saveMemo(m: Memo, base: Memo? = null) {
         val prev = _data.value?.memos?.get(m.id)
+        val from = base ?: prev
         val now = Dates.nowIso()
         val local = m.copy(createdBy = prev?.createdBy ?: myId, createdAt = prev?.createdAt?.ifBlank { null } ?: now, updatedAt = now)
         edit { it.copy(memos = it.memos + (local.id to local)) }
-        send(listOf("memos:${m.id}"), "saveMemo", buildJsonObject { put("memo", enc(Memo.serializer(), local)) }) { d ->
-            val saved = json.decodeFromJsonElement(Memo.serializer(), d)
-            edit { it.copy(memos = it.memos + (saved.id to saved)) }
-        }
+        send(listOf("memos:${m.id}"), "saveMemo", buildJsonObject { put("memo", enc(Memo.serializer(), local)); put("base", if (from == null) JsonNull else enc(Memo.serializer(), from)) })
     }
 
     fun deleteMemo(id: String) {
@@ -743,10 +840,7 @@ object Repo {
 
     fun saveCategory(c: Category) {
         edit { it.copy(categories = it.categories + (c.id to c)) }
-        send(listOf("categories:${c.id}"), "saveCategory", buildJsonObject { put("category", enc(Category.serializer(), c)) }) { d ->
-            val saved = json.decodeFromJsonElement(Category.serializer(), d)
-            edit { it.copy(categories = it.categories + (saved.id to saved)) }
-        }
+        send(listOf("categories:${c.id}"), "saveCategory", buildJsonObject { put("category", enc(Category.serializer(), c)) })
     }
 
     fun deleteCategory(id: String, moveTo: String) {
@@ -912,9 +1006,9 @@ object Repo {
         _auth.first { it != AuthState.Loading }
     }
 
-    /** 보내던 것·받던 것·폰에 적던 것이 끝날 때까지 기다린다(위젯은 이게 끝나면 앱이 꺼질 수 있다) */
+    /** 보내던 것·받던 것·폰에 적던 것이 끝날 때까지 기다린다(위젯은 이게 끝나면 앱이 꺼질 수 있다). 인터넷이 없어 못 보낸 것은 폰에 남아 다음에 간다 */
     suspend fun settle() {
-        do delay(100) while (pending.isNotEmpty() || pullLock.isLocked || saveJob?.isActive == true)
+        do delay(100) while (box.busy || pullLock.isLocked || saveJob?.isActive == true)
     }
 
     // ---- 사진 일기 ----
@@ -1029,6 +1123,9 @@ object Repo {
         runCatching { rpc("dropPhotos", buildJsonObject { put("ids", JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) })) }) }
     }
 
+    /** 사진 하나를 파일로 받는다. 서버에 이 길이 없으면(bad_request) fetchPhotos 로 */
+    suspend fun fetchPhoto(id: String, into: File) = withSession { Api.fetchPhoto(id, it, into) }
+
     suspend fun fetchPhotos(ids: List<String>): Map<String, String> {
         val d = rpc("photos", buildJsonObject { put("ids", JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) })) })
         return (d as? JsonObject)?.mapValues { it.value.jsonPrimitive.content }.orEmpty()
@@ -1042,12 +1139,7 @@ object Repo {
             createdBy = prev?.createdBy ?: myId, createdAt = prev?.createdAt?.ifBlank { null } ?: now, updatedAt = now,
         )
         edit { it.copy(diary = it.diary + (local.id to local)) }
-        send(listOf("diary:${post.id}"), "saveDiary", buildJsonObject { put("post", enc(DiaryPost.serializer(), local)) }, ::putDiary)
-    }
-
-    private fun putDiary(d: JsonElement) {
-        val saved = json.decodeFromJsonElement(DiaryPost.serializer(), d)
-        edit { it.copy(diary = it.diary + (saved.id to saved)) }
+        send(listOf("diary:${post.id}"), "saveDiary", buildJsonObject { put("post", enc(DiaryPost.serializer(), local)) })
     }
 
     fun deleteDiary(id: String) {
@@ -1057,19 +1149,20 @@ object Repo {
 
     fun likeDiary(id: String) {
         val uid = myId ?: return
-        edit { s -> s.diary[id]?.let { d -> s.copy(diary = s.diary + (id to d.copy(likes = if (uid in d.likes) d.likes - uid else d.likes + uid))) } ?: s }
-        send(listOf("diary:$id"), "likeDiary", buildJsonObject { put("id", id) }, ::putDiary)
+        val on = uid !in (_data.value?.diary?.get(id)?.likes ?: return)
+        edit { s -> s.diary[id]?.let { d -> s.copy(diary = s.diary + (id to d.copy(likes = if (on) d.likes + uid else d.likes - uid))) } ?: s }
+        send(listOf("diary:$id"), "likeDiary", buildJsonObject { put("id", id); put("on", on) })
     }
 
     fun commentDiary(id: String, body: String) {
         val cid = Dates.newId()
         edit { s -> s.diary[id]?.let { d -> s.copy(diary = s.diary + (id to d.copy(comments = d.comments + DiaryComment(cid, myId, body, Dates.nowIso())))) } ?: s }
-        send(listOf("diary:$id"), "commentDiary", buildJsonObject { put("id", id); put("commentId", cid); put("body", body) }, ::putDiary)
+        send(listOf("diary:$id"), "commentDiary", buildJsonObject { put("id", id); put("commentId", cid); put("body", body) })
     }
 
     fun deleteDiaryComment(id: String, commentId: String) {
         edit { s -> s.diary[id]?.let { d -> s.copy(diary = s.diary + (id to d.copy(comments = d.comments.filterNot { it.id == commentId }))) } ?: s }
-        send(listOf("diary:$id"), "deleteDiaryComment", buildJsonObject { put("id", id); put("commentId", commentId) }, ::putDiary)
+        send(listOf("diary:$id"), "deleteDiaryComment", buildJsonObject { put("id", id); put("commentId", commentId) })
     }
 
     // ---- 알림 ----

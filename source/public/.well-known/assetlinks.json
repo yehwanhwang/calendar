@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.vizney.calendar",
+      "sha256_cert_fingerprints": ["24:82:2C:F4:CB:97:B2:E1:AE:4D:2C:20:DF:CF:2B:06:51:34:D6:4E:68:63:30:73:CA:AA:6C:37:BD:C2:66:4B"]
+    }
+  }
+]

@@ -3,6 +3,7 @@ import { go, useStore } from '../store';
 import { Icon, type IconName } from './ui';
 import { isNativeApp } from '../lib/native';
 import { isAndroid } from '../lib/device';
+import { downloadBackup } from '../lib/backup';
 import { APP_DOWNLOAD_URL, BRAND_NAME, BRAND_TAGLINE, INVITE_LENGTH, LEGAL_PAGES_LIVE, PRIVACY_URL, TERMS_URL, clearPendingInvite, dayLabel, normalizeInvite, pendingInvite } from '../lib/brand';
 import { givenName } from '../lib/names';
 
@@ -50,6 +51,12 @@ export function LoginView() {
         >
           {busy ? '로그인하는 중…' : '카카오로 시작하기'}
         </button>
+        {/* 카카오톡에서 크롬으로 넘어온 초대: 앱이 깔려 있으면 코드를 들고 앱으로 */}
+        {invited && isAndroid() && !isNativeApp() && (
+          <a className="tint-btn wide" href={`intent://calendar.vizney.com/invite/?invite=${pendingInvite()}#Intent;scheme=https;package=com.vizney.calendar;S.browser_fallback_url=${encodeURIComponent(APP_DOWNLOAD_URL)};end`}>
+            앱으로 들어가기
+          </a>
+        )}
         {isAndroid() && !isNativeApp() && (
           <a className="tint-btn wide" href={APP_DOWNLOAD_URL}>
             안드로이드 앱 받기
@@ -97,15 +104,7 @@ export function JoinView() {
     }
   };
 
-  const download = async () => {
-    const data = await repo.exportData();
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'calendar-export.json';
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
+  const download = () => downloadBackup(repo);
 
   const nameInput = (
     <>

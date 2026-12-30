@@ -7,8 +7,10 @@ object Recurrence {
     fun expand(event: CalEvent, rangeStart: String, rangeEnd: String): List<Occurrence> {
         val span = maxOf(0L, Dates.diffDays(event.endDate, event.startDate))
         val out = ArrayList<Occurrence>()
+        val until = if (event.repeat != "none") event.repeatUntil else null
+        if (until != null && Dates.addDays(until, span) < rangeStart) return out
         fun push(date: String) {
-            if (date < event.startDate) return
+            if (date < event.startDate || (until != null && date > until) || date in event.skipDates) return
             val end = Dates.addDays(date, span)
             if (overlaps(date, end, rangeStart, rangeEnd)) out.add(Occurrence(event, date, end))
         }
@@ -18,9 +20,12 @@ object Recurrence {
                 else event.repeatDays.ifEmpty { listOf(Dates.weekday(event.startDate)) }
                 val back = Dates.addDays(rangeStart, -span)
                 var d = if (back > event.startDate) back else event.startDate
+                // 격주: 시작한 주(일요일부터)를 첫 주로 세어 every 주마다
+                val every = if (event.repeat == "weekly") maxOf(1, event.repeatEvery) else 1
+                val week0 = Dates.dayNum(event.startDate) - Dates.weekday(event.startDate)
                 var wd = Dates.weekday(d)
                 while (d <= rangeEnd) {
-                    if (wd in days) push(d)
+                    if (wd in days && (every == 1 || (Dates.dayNum(d) - week0) / 7 % every == 0L)) push(d)
                     d = Dates.addDays(d, 1)
                     wd = (wd + 1) % 7
                 }

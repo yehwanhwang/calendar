@@ -1,5 +1,6 @@
 // 일정 대화에 동영상: + → 사진·동영상 → 나눠 올리기(끊긴 조각만 다시) → 첫 장면·길이 → 재생·건너뛰기 → 지우기
 //   node tools/flow-video.mjs [화면 폴더] [캡처 폴더]   (ffmpeg 필요. 크롬이 H.264 를 못 틀 때를 위해 webm 을 쓴다)
+import { readCache } from './common.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -38,14 +39,13 @@ try {
   await p.waitForSelector('.tabbar', { timeout: 15000 });
   await wait(800);
   const id = 'event-video-0001';
-  const saved = await p.evaluate(async (eid) => {
+  const categoryId = Object.values((await readCache(p)).categories).find((c) => c.kind === 'event').id;
+  const saved = await p.evaluate(async (eid, categoryId) => {
     const { token } = JSON.parse(localStorage.getItem('couple.session'));
-    const cache = JSON.parse(localStorage.getItem('couple.cache.v1'));
-    const categoryId = Object.values(cache.categories).find((c) => c.kind === 'event').id;
     const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
     const event = { id: eid, title: '제주 여행', categoryId, startDate: day, endDate: day, startTime: null, endTime: null, repeat: 'none', repeatDays: [], memo: '', checklist: [] };
     return (await fetch('/api', { method: 'POST', body: JSON.stringify({ fn: 'saveEvent', p: { event }, token }) })).json();
-  }, id);
+  }, id, categoryId);
   check('일정 준비', saved.ok, saved.error ?? '');
   await p.reload({ waitUntil: 'networkidle0' });
   await wait(800);

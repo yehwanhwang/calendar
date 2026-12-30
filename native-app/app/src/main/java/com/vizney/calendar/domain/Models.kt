@@ -44,6 +44,12 @@ data class CalEvent(
     /** none | daily | weekly | monthly | yearly | lunar_yearly */
     val repeat: String = "none",
     val repeatDays: List<Int> = emptyList(),
+    /** 매주 반복을 몇 주마다(2 = 격주) */
+    val repeatEvery: Int = 1,
+    /** 반복이 끝나는 날(이날까지 시작하는 회차만). null 이면 계속 */
+    val repeatUntil: String? = null,
+    /** 하루만 뺀 회차의 시작일들 */
+    val skipDates: List<String> = emptyList(),
     val lunarMonth: Int? = null,
     val lunarDay: Int? = null,
     val lunarLeap: Boolean = false,
@@ -56,6 +62,10 @@ data class CalEvent(
     val annFor: String? = null,
     /** 하트를 켠, 매년 돌아오지 않는 일정: 달력 위 띠에 D-day 로 보인다(기념일과 달리 알림은 없다) */
     val starred: Boolean = false,
+    /** 장소. 누르면 지도가 열린다 */
+    val place: String = "",
+    /** 시작 몇 분 전에 알릴지(하루 종일이면 그날 오전 9시 기준). null 이면 알리지 않는다 (domain/Remind.kt) */
+    val remind: Int? = null,
     val memo: String = "",
     val checklist: List<ChecklistItem> = emptyList(),
     val sourceUid: String? = null,
@@ -145,9 +155,8 @@ data class DiaryPost(
 data class MemberPrefs(
     val hidden: List<String> = emptyList(),
     val seenAt: String? = null,
-    /** 둘의 쉬는 날: 데이트 제안에 쓰는 사는 곳, 주간 알림(서버 setOffPattern 이 저장, savePrefs 는 건드리지 않음) */
+    /** 둘의 쉬는 날: 함께 할 일 제안에 쓰는 사는 곳(서버 setOffPattern 이 저장, savePrefs 는 건드리지 않음) */
     val dateRegion: String? = null,
-    val weeklyNudge: Boolean = true,
     /** AI 에 동의한 때(ISO). 없으면 꺼짐 */
     val aiConsent: String? = null,
     /** 탭 달력(출근·생리…)에 넣은 날과 날짜 스티커(서버 features/cal-tabs.js 가 저장) */

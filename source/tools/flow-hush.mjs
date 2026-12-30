@@ -32,8 +32,9 @@ try {
   const api = (fn, body) =>
     p.evaluate(async (f, b) => {
       const { token } = JSON.parse(localStorage.getItem('couple.session'));
-      if (b.event) b.event.categoryId = Object.values(JSON.parse(localStorage.getItem('couple.cache.v1')).categories).find((c) => c.kind === 'event').id;
-      return (await fetch('/api', { method: 'POST', body: JSON.stringify({ fn: f, p: b, token }) })).json();
+      const call = async (fn, p) => (await fetch('/api', { method: 'POST', body: JSON.stringify({ fn, p, token }) })).json();
+      if (b.event) b.event.categoryId = (await call('exportData', {})).data.categories.find((c) => c.kind === 'event').id;
+      return call(f, b);
     }, fn, body);
   const day = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
   const id = 'event-hush-0001';

@@ -1,37 +1,21 @@
 // 내 컴퓨터에서 돌려 보기: 화면(dist)과 서버 규칙(메모리 저장)을 한 주소에서.
-// 기본은 새 서버(여러 커플: server/directory.js + couple.js). --legacy 면 옛 서버(server/core.js, 한 부부).
 // 카카오 대신 테스트 사용자를 고르는 화면이 뜬다. 끄면 데이터도 사라진다.
-//   node scripts/dev-server.mjs [포트] [화면 폴더] [--legacy] [--slow] [--seoul]   --seoul 이면 사진을 서울에서 받는 흉내(/storage, 멈추기는 /__seoul?down=1)
+//   npm run serve   또는   npx vite-node --script scripts/dev-server.mjs [포트] [화면 폴더] [--slow] [--seoul]
+//   서버 규칙이 화면과 같이 쓰는 src/lib/*.ts 를 가져와서 node 로 바로는 안 뜬다(vite-node 로 띄운다).
+//   --seoul 이면 사진을 서울에서 받는 흉내(/storage, 멈추기는 /__seoul?down=1), /__down?on=1 이면 서버가 끊긴 흉내
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
-import { createApp } from '../server/core.js';
-import { memoryStore } from '../server/store-memory.js';
 import { memoryService } from '../server/memory-service.js';
 import { fakeSupabase } from '../server/fake-supabase.js';
 
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const port2 = Number(args[0] || 8787);
 const root = path.resolve(args[1] || 'dist');
-const legacy = process.argv.includes('--legacy');
 const port = port2;
 const site = `http://localhost:${port}/`;
-const db = { rev: 0, tables: {} };
 const props = { KAKAO_REST_KEY: 'DEV', SITE_URL: site };
 const pushes = [];
-// 사진 일기 사진: 구글 드라이브 대신 메모리에
-const photoStore = new Map();
-const photos = {
-  save: (b64) => {
-    const id = `dev${crypto.randomBytes(9).toString('base64url')}`;
-    photoStore.set(id, b64);
-    return id;
-  },
-  read: (ids) => Object.fromEntries(ids.filter((i) => photoStore.has(i)).map((i) => [i, photoStore.get(i)])),
-  trash: (ids) => ids.forEach((i) => photoStore.delete(i)),
-};
-
 const fakeFetch = (r) => {
   if (r.url === 'https://kauth.kakao.com/oauth/token') return { code: 200, text: JSON.stringify({ access_token: `at-${r.payload.code}` }) };
   // 앱 로그인(카카오 SDK 토큰) 흉내: 앱 ID 는 실제 캘린더 앱과 같게
@@ -43,22 +27,8 @@ const fakeFetch = (r) => {
   return { code: 404, text: '' };
 };
 
-const env = () => ({
-  store: memoryStore(db),
-  lock: (fn) => fn(),
-  now: () => Date.now(),
-  random: (n) => crypto.randomBytes(n),
-  prop: (k) => props[k] ?? null,
-  fetch: fakeFetch,
-  fetchAll: (reqs) => reqs.map((r) => (pushes.push(r), { code: 201 })),
-  // 앱 알림(FCM) 흉내: 실제로 보내지 않고 /__pushes 에 쌓는다
-  fcmAccess: () => ({ accessToken: 'dev-fcm', projectId: 'dev-project' }),
-  photos,
-  log: (m) => console.log('[server]', m),
-});
-
 const seoul = process.argv.includes('--seoul') ? fakeSupabase({ url: site.replace(/\/$/, '') }) : null;
-// 새 서버: 사진·알림은 메모리, 알림은 /__pushes 에 쌓는다
+// 사진·알림은 메모리, 알림은 /__pushes 에 쌓는다
 const fresh = memoryService({
   supabase: seoul,
   fetch: (r) => {
@@ -73,14 +43,21 @@ const fresh = memoryService({
   fcmAccess: async () => ({ accessToken: 'dev-fcm', projectId: 'dev-project' }),
   log: (m) => console.log('[server]', m),
 });
-const handle = async (body) => (legacy ? createApp(env()).handle(body) : fresh.call(body));
+const handle = async (body) => fresh.call(body);
 
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+/** 서버가 끊긴 흉내: 요청을 받자마자 연결을 끊는다 */
+let down = false;
 const slow = process.argv.includes('--slow');
 
 http
   .createServer((req, res) => {
     const u = new URL(req.url, site);
+    if (u.pathname === '/__down') {
+      down = u.searchParams.get('on') === '1';
+      return res.end(String(down));
+    }
+    if (down && u.pathname.startsWith('/api')) return req.socket.destroy();
     if (req.method === 'POST' && u.pathname === '/api') {
       let body = '';
       req.setEncoding('utf8');
@@ -101,7 +78,7 @@ http
       return;
     }
     // 사진을 서울에서 받기: 주소 내주기·옮기기, 그리고 서울(Supabase) 흉내
-    if ((u.pathname.startsWith('/api/photo/seoul') && req.method === 'POST' && !legacy) || (seoul && u.pathname.startsWith('/storage/'))) {
+    if ((u.pathname.startsWith('/api/photo/seoul') && req.method === 'POST') || (seoul && u.pathname.startsWith('/storage/'))) {
       const parts = [];
       req.on('data', (c) => parts.push(c));
       req.on('end', async () => {
@@ -123,8 +100,8 @@ http
       res.end(JSON.stringify({ left: seoul.files.size, puts: seoul.calls.filter((c) => c.startsWith('PUT')).length }));
       return;
     }
-    // 새 서버의 사진 바로 올리기(--legacy 는 예전 서버라 없다 → 화면이 uploadPhoto 로 올린다)
-    if (req.method === 'POST' && u.pathname === '/api/photo' && !legacy) {
+    // 사진 바로 올리기
+    if (req.method === 'POST' && u.pathname === '/api/photo') {
       const parts = [];
       req.on('data', (c) => parts.push(c));
       req.on('end', async () => {
@@ -136,15 +113,17 @@ http
       });
       return;
     }
-    if (req.method === 'GET' && u.pathname.startsWith('/api/file/') && !legacy) {
-      void fresh.download(req.headers.authorization ?? null, u.pathname.slice('/api/file/'.length)).then((out) => {
-        res.writeHead(200, { 'Content-Type': out.ok ? 'application/pdf' : 'application/json' });
+    const file = /^\/api\/(file|photo)\/(.+)$/.exec(u.pathname);
+    if (req.method === 'GET' && file) {
+      const photo = file[1] === 'photo';
+      void fresh.download(req.headers.authorization ?? null, file[2], photo ? 'photoInfo' : 'fileInfo').then((out) => {
+        res.writeHead(200, { 'Content-Type': !out.ok ? 'application/json' : photo ? 'image/jpeg' : 'application/pdf' });
         res.end(out.ok ? out.body : JSON.stringify(out));
       });
       return;
     }
     // 동영상: 나눠 올리기·이어 보기
-    if (u.pathname.startsWith('/api/video') && !legacy) {
+    if (u.pathname.startsWith('/api/video')) {
       const url = u.pathname.slice('/api'.length) + u.search;
       const auth = req.headers.authorization ?? null;
       const json = (o) => {

@@ -13,7 +13,7 @@ data class EventDraft(
     val endTime: String? = null,
     val location: String = "",
     val categoryId: String? = null,
-    /** 장소·예약 번호 등. 장소가 있으면 첫 줄이 '장소: …' */
+    /** 예약 번호 등. 장소는 location 에 따로 온다(부를 때 place = true) */
     val memo: String = "",
     val checklist: List<String> = emptyList(),
 )
@@ -36,6 +36,7 @@ fun CalEvent.fillFrom(d: EventDraft, validCategory: (String) -> Boolean): CalEve
         startTime = st,
         endTime = et,
         categoryId = d.categoryId?.takeIf(validCategory) ?: categoryId,
+        place = d.location.trim().take(200),
         memo = d.memo.take(5000),
         checklist = d.checklist.map { ChecklistItem(Dates.newId(), it.take(200)) },
     )

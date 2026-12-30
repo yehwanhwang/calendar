@@ -1,12 +1,13 @@
 // 사진 올리기 확인: 느린 회선(왕복 150ms·업로드 10Mbps)에서 걸린 시간, 고른 순서, 끊겼을 때 이어 올리기, 뺀 사진 치우기
-//   node tools/flow-upload.mjs [화면 폴더] 사진1.jpg 사진2.jpg …     LEGACY=1 이면 사진 바로 올리기가 없는 예전 서버로, SEOUL=1 이면 서울에서 받는 길로
+//   node tools/flow-upload.mjs [화면 폴더] 사진1.jpg 사진2.jpg …     SEOUL=1 이면 서울에서 받는 길로
+import { readCache } from './common.mjs';
 import { spawn } from 'node:child_process';
 import puppeteer from 'puppeteer-core';
 
 const [dist = 'dist', ...pics] = process.argv.slice(2);
 const port = 8793;
 const base = `http://localhost:${port}/`;
-const srv = spawn('node', ['node_modules/vite-node/vite-node.mjs', '--script', 'scripts/dev-server.mjs', String(port), dist, ...(process.env.LEGACY ? ['--legacy'] : []), ...(process.env.SEOUL ? ['--seoul'] : [])], { cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'inherit'] });
+const srv = spawn('node', ['node_modules/vite-node/vite-node.mjs', '--script', 'scripts/dev-server.mjs', String(port), dist, ...(process.env.SEOUL ? ['--seoul'] : [])], { cwd: new URL('..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'inherit'] });
 await new Promise((r) => srv.stdout.once('data', r));
 const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'], headless: true });
 const check = (name, ok, extra = '') => console.log(`${ok ? 'PASS' : 'FAIL'} ${name}  ${extra}`);
@@ -42,7 +43,7 @@ try {
   const submit = () => p.evaluate(() => [...document.querySelectorAll('.sheet .tint-btn')].find((b) => b.textContent.trim() === '올리기').click());
   const closed = () => p.waitForFunction(() => !document.querySelector('.sheet'), { timeout: 120000 });
   /** 저장된 일기의 사진 가로 크기(순서 확인용)와 id */
-  const photosOf = (body) => p.evaluate((b) => Object.values(JSON.parse(localStorage.getItem('couple.cache.v1')).diary).find((d) => d.body === b)?.photos ?? [], body);
+  const photosOf = async (body) => Object.values((await readCache(p)).diary).find((d) => d.body === body)?.photos ?? [];
 
   // 1) 고르고 바로 올리기: 고른 때부터 끝날 때까지
   await open();
@@ -94,7 +95,7 @@ try {
     check('다시 누르면 이어서 올림', (await photosOf('이어서')).length === 2);
 
     // 5) 뺀 사진은 서버에서 치운다
-    if (!process.env.LEGACY) {
+    {
       await open();
       await choose([exif]);
       await wait(2500);

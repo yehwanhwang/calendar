@@ -65,6 +65,7 @@ import com.vizney.calendar.domain.Talk
 import com.vizney.calendar.domain.TalkItem
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -131,12 +132,28 @@ fun ActivityScreen() {
     val news = remember { mutableStateListOf<AiNews>() }
     val unfolded = remember { mutableStateMapOf<String, Boolean>() }
     var ready by remember { mutableStateOf<Boolean?>(null) }
-    var draft by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
+    var draft by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val scopeSeen = s.shownActivity.maxOfOrNull { it.createdAt }
+    /** 둘이 나눈 말을 다시 받는다. 보내는 중이거나 못 보낸 내 말은 그대로 둔다 */
+    suspend fun loadChat() {
         try {
             val list = (Repo.callFn("aiChat", buildJsonObject { put("shared", true) }) as? JsonObject)?.get("list") as? JsonArray
-            chat.clear(); list?.mapNotNull { chatOf(it) }?.let { chat.addAll(it) }
+            val got = list?.mapNotNull { chatOf(it) } ?: return
+            val local = chat.filter { m -> (m.sending || m.failed != null) && got.none { it.id == m.id } }
+            if (chat.toList() != got + local) { chat.clear(); chat.addAll(got + local) }
         } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+    }
+    // 켜 둔 채로도 상대가 AI 와 나눈 말이 보이게: 새 소식이 오면 바로, 아니면 30초마다(앱을 보고 있을 때만)
+    val life = LocalContext.current as? androidx.lifecycle.LifecycleOwner
+    LaunchedEffect(scopeSeen, life) {
+        life?.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                if (chat.none { it.sending }) loadChat()
+                kotlinx.coroutines.delay(30_000)
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
         try { ready = loadAiStatus().ready } catch (e: CancellationException) { throw e } catch (e: Exception) { }
         // 상대 소식 정리: 이번에 열기 전에 본 뒤로 쌓인 것만(정리하는 동안은 카드로 보이다가 바뀐다)
         try {

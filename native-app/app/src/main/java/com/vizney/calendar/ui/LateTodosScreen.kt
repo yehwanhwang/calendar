@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.vizney.calendar.data.Repo
-import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.TodoMove
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
@@ -42,7 +41,7 @@ fun LateTodosScreen() {
     val p = LocalPalette.current
     val snap by Repo.data.collectAsState()
     val s = snap ?: return
-    val today = Dates.today()
+    val today = Nav.today
     // 여기서 체크한 것은 나갈 때까지 그어진 채 둔다(잘못 눌렀으면 다시 눌러 되돌린다)
     var checked by remember { mutableStateOf(emptySet<String>()) }
     // 미루기 단추를 펼친 할 일
