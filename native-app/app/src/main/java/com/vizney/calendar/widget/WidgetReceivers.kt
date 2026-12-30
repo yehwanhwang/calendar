@@ -7,18 +7,19 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.widget.RemoteViews
 import android.widget.Toast
 import com.vizney.calendar.data.Repo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** 앱이 꺼져 있어도 일이 끝날 때까지(길어야 9초) 살려 둔다 */
+/** 앱이 꺼져 있어도 일이 끝날 때까지 살려 둔다. 먼저 처리되는 방송(FLAG_RECEIVER_FOREGROUND)은 10초 안에 끝내야 해서 길어야 8초 */
 private fun BroadcastReceiver.later(block: suspend () -> Unit) {
     val hold = goAsync()
     Repo.scope.launch {
         try {
-            withTimeoutOrNull(9_000) { block() }
+            withTimeoutOrNull(8_000) { Repo.awaitReady(); block() }
         } finally {
             hold?.finish()
         }
@@ -28,7 +29,7 @@ private fun BroadcastReceiver.later(block: suspend () -> Unit) {
 /** 두 위젯 공통: 놓을 때·30분마다(사본을 먼저 그리고 서버에서 바뀐 것을 받아 다시), 크기를 바꿀 때 */
 abstract class CalendarWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = later {
-        Widgets.refresh(context)
+        Widgets.refresh(context, force = true)
         Repo.scope.launch { Repo.pull() }
         Repo.settle()
         Widgets.refresh(context)
@@ -49,7 +50,7 @@ class WidgetTap : Activity() {
         super.onCreate(savedInstanceState)
         val url = intent.getStringExtra("url")
         if (url != null) startActivity(Widgets.openIntent(this, url))
-        else sendBroadcast(Intent(this, WidgetActions::class.java).setAction(WidgetActions.CHECK).putExtras(intent))
+        else sendBroadcast(Intent(this, WidgetActions::class.java).setAction(WidgetActions.CHECK).putExtras(intent).addFlags(Intent.FLAG_RECEIVER_FOREGROUND))
         finish()
     }
 }
@@ -61,14 +62,16 @@ class WidgetActions : BroadcastReceiver() {
             CHECK -> {
                 val event = intent.getStringExtra("event") ?: return
                 val item = intent.getStringExtra("item") ?: return
-                val done = intent.getBooleanExtra("done", true)
+                // 안드로이드 12 부터는 홈 화면의 체크 칸이 이미 바뀌어 있다: 그 값 그대로
+                val done = intent.getBooleanExtra(RemoteViews.EXTRA_CHECKED, intent.getBooleanExtra("done", true))
                 later {
                     // 앱 화면이 없어도 저장 실패를 알 수 있게
                     val errors = Repo.scope.launch { Repo.errors.collect { Toast.makeText(context.applicationContext, it, Toast.LENGTH_LONG).show() } }
                     try {
                         if (done) Widgets.justDone += item else Widgets.justDone -= item
                         Repo.setCheck(event, item, done)
-                        Widgets.refresh(context)
+                        // 누른 할 일 위젯만 바로. 달력 위젯은 뒤이어 바뀐 것이 있을 때만
+                        Widgets.refresh(context, force = true, months = false)
                         // 체크한 줄은 잠깐 그어진 채 두었다가 뺀다(그사이 다시 누르면 되돌아온다)
                         if (done) delay(LINGER)
                         Widgets.justDone -= item
@@ -90,7 +93,7 @@ class WidgetActions : BroadcastReceiver() {
     }
 
     companion object {
-        private const val LINGER = 2_500L
+        private const val LINGER = 1_500L
         const val CHECK = "com.vizney.calendar.widget.CHECK"
         const val TURN = "com.vizney.calendar.widget.TURN"
         const val REDRAW = "com.vizney.calendar.widget.REDRAW"

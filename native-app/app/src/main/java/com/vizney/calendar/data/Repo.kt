@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -219,7 +220,8 @@ object Repo {
 
     private suspend fun start() {
         val s = session ?: run { _auth.value = AuthState.LoggedOut; return }
-        val saved = readCache(s.userId)
+        // 사본은 일기·대화까지 다 들어 있어 크다. 화면 쪽에서 읽으면 그동안 앱도 위젯도 멈춰 있다
+        val saved = withContext(Dispatchers.IO) { readCache(s.userId) }
         if (saved?.me != null) {
             // 사본이 있으면 서버(1~3초)를 기다리지 않고 바로 연다. 확인은 뒤에서.
             _data.value = saved
@@ -897,6 +899,11 @@ object Repo {
     fun setCheck(eventId: String, itemId: String, done: Boolean) {
         val e = _data.value?.events?.get(eventId) ?: return
         if (e.checklist.any { it.id == itemId && it.done != done }) toggleCheck(eventId, itemId)
+    }
+
+    /** 앱이 막 켜졌으면 폰의 사본을 다 읽을 때까지 기다린다(위젯에서 누른 것이 사라지지 않게) */
+    suspend fun awaitReady() {
+        _auth.first { it != AuthState.Loading }
     }
 
     /** 보내던 것·받던 것·폰에 적던 것이 끝날 때까지 기다린다(위젯은 이게 끝나면 앱이 꺼질 수 있다) */

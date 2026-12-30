@@ -16,6 +16,7 @@ import android.text.style.RelativeSizeSpan
 import android.text.style.StrikethroughSpan
 import android.view.View
 import android.widget.RemoteViews
+import androidx.annotation.RequiresApi
 import androidx.compose.ui.graphics.toArgb
 import com.vizney.calendar.MainActivity
 import com.vizney.calendar.R
@@ -58,10 +59,19 @@ object Widgets {
     private fun ids(context: Context, cls: Class<*>): IntArray =
         AppWidgetManager.getInstance(context)?.getAppWidgetIds(ComponentName(context, cls)) ?: IntArray(0)
 
-    suspend fun refresh(context: Context) = withContext(Dispatchers.Default) {
-        val months = ids(context, MonthWidget::class.java)
+    /** 위젯마다 마지막으로 그린 내용. 달라진 것이 없으면 홈 화면에 다시 보내지 않는다(보낼 때마다 홈 화면이 통째로 다시 그려 버벅인다) */
+    private val drawn = ConcurrentHashMap<Int, Any>()
+
+    private fun AppWidgetManager.draw(id: Int, key: Any, force: Boolean, views: () -> RemoteViews) {
+        if (!force && drawn[id] == key) return
+        runCatching { updateAppWidget(id, views()) }.onSuccess { drawn[id] = key }.onFailure { drawn.remove(id) }
+    }
+
+    /** force = 같은 내용이어도 보낸다. months = 달력 위젯도 */
+    suspend fun refresh(context: Context, force: Boolean = false, months: Boolean = true) = withContext(Dispatchers.Default) {
+        val monthIds = if (months) ids(context, MonthWidget::class.java) else IntArray(0)
         val todos = ids(context, TodoWidget::class.java)
-        if (months.isEmpty() && todos.isEmpty()) return@withContext
+        if (monthIds.isEmpty() && todos.isEmpty()) return@withContext
         // 나란히 그리다가 옛 내용이 나중에 덮이지 않게 한 번에 하나씩, 그릴 때의 최신 값으로
         drawing.withLock {
             val auth = Repo.auth.value
@@ -69,8 +79,17 @@ object Widgets {
             val s = Repo.data.value.takeIf { auth == AuthState.Ready }
             val m = AppWidgetManager.getInstance(context)
             val today = Dates.today()
-            for (id in months) runCatching { m.updateAppWidget(id, month(context, s, shownMonth(context, id, today), today, height(context, m, id), id)) }
-            for (id in todos) runCatching { m.updateAppWidget(id, todo(context, s, today)) }
+            // 가벼운 할 일부터. 달력은 칸이 많아 그리는 데 오래 걸린다
+            if (todos.isNotEmpty()) {
+                val rows = s?.let { WidgetData.todos(it, today, justDone) }
+                for (id in todos) m.draw(id, listOf(rows, today), force) { todo(context, rows, today) }
+            }
+            for (id in monthIds) {
+                val shown = shownMonth(context, id, today)
+                val grid = s?.let { WidgetData.month(it, shown, today, height(context, m, id)) }
+                val key = listOf(grid?.key(), shown, today, s?.categories?.mapValues { it.value.color }, isDark(context))
+                m.draw(id, key, force) { month(context, s, grid, shown, today, id) }
+            }
         }
         redrawAtMidnight(context)
     }
@@ -96,6 +115,7 @@ object Widgets {
     }
 
     fun forget(context: Context, ids: IntArray) {
+        ids.forEach { drawn.remove(it) }
         prefs(context).edit().apply { ids.forEach { remove("m$it") } }.apply()
     }
 
@@ -109,7 +129,8 @@ object Widgets {
     )
 
     private fun act(context: Context, action: String, key: String, fill: Intent.() -> Unit = {}): PendingIntent = PendingIntent.getBroadcast(
-        context, 0, Intent(context, WidgetActions::class.java).setAction(action).setData(Uri.fromParts("widget", key, null)).apply(fill), KEEP,
+        context, 0, Intent(context, WidgetActions::class.java).setAction(action).setData(Uri.fromParts("widget", key, null))
+            .addFlags(Intent.FLAG_RECEIVER_FOREGROUND).apply(fill), KEEP,
     )
 
     /** 자정이 지나면 오늘 표시와 할 일의 날짜(어제·오늘·내일)를 바꾼다. 화면이 꺼져 있으면 켤 때 그린다(폰을 깨우지 않음) */
@@ -145,17 +166,17 @@ object Widgets {
 
     private val AUTH_TEXT = "앱을 열어 로그인하면 여기에 보여요"
 
-    fun month(context: Context, s: Snapshot?, month: YearMonth, today: String, height: Int, id: Int): RemoteViews {
+    fun month(context: Context, s: Snapshot?, grid: MonthGrid?, month: YearMonth, today: String, id: Int): RemoteViews {
         val v = RemoteViews(context.packageName, R.layout.widget_month)
         val year = if (month.year != Dates.parse(today).year) " ${month.year}" else ""
         v.setTextViewText(R.id.title, big("${month.monthValue}", "월$year", 0.58f))
         val home = open(context, "./#/")
         v.setOnClickPendingIntent(R.id.title, home)
-        val on = if (s != null) View.VISIBLE else View.GONE
+        val on = if (s != null && grid != null) View.VISIBLE else View.GONE
         for (x in intArrayOf(R.id.prev, R.id.next, R.id.add, R.id.weekdays, R.id.weeks)) v.setViewVisibility(x, on)
-        v.setViewVisibility(R.id.empty, if (s == null) View.VISIBLE else View.GONE)
+        v.setViewVisibility(R.id.empty, if (s == null || grid == null) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.back_today, View.GONE)
-        if (s == null) {
+        if (s == null || grid == null) {
             v.setTextViewText(R.id.empty, AUTH_TEXT)
             v.setOnClickPendingIntent(R.id.empty, home)
             return v
@@ -168,7 +189,7 @@ object Widgets {
         v.setOnClickPendingIntent(R.id.next, turn(1))
         v.setOnClickPendingIntent(R.id.add, open(context, "./#/new?d=${if (now) today else month.atDay(1)}"))
         v.removeAllViews(R.id.weeks)
-        for (w in WidgetData.month(s, month, today, height).weeks) v.addView(R.id.weeks, week(context, s, w))
+        for (w in grid.weeks) v.addView(R.id.weeks, week(context, s, w))
         return v
     }
 
@@ -250,25 +271,25 @@ object Widgets {
     /** 방금 체크한 할 일. 잘못 눌렀으면 다시 눌러 되돌릴 수 있게 잠깐 그 자리에 남긴다(WidgetActions) */
     val justDone: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    fun todo(context: Context, s: Snapshot?, today: String): RemoteViews {
+    /** list = null 이면 로그인 전 */
+    fun todo(context: Context, list: List<TodoRow>?, today: String): RemoteViews {
         val v = RemoteViews(context.packageName, R.layout.widget_todo)
-        val rows = s?.let { WidgetData.todos(it, today, justDone) }.orEmpty()
-        v.setOnClickPendingIntent(R.id.title, open(context, if (s == null) "./#/" else "./#/day?d=$today"))
+        val rows = list.orEmpty()
+        v.setOnClickPendingIntent(R.id.title, open(context, if (list == null) "./#/" else "./#/day?d=$today"))
         val add = open(context, "./#/todo")
         v.setOnClickPendingIntent(R.id.add, add)
-        v.setViewVisibility(R.id.add, if (s == null) View.GONE else View.VISIBLE)
+        v.setViewVisibility(R.id.add, if (list == null) View.GONE else View.VISIBLE)
         v.setViewVisibility(R.id.empty, if (rows.isEmpty()) View.VISIBLE else View.GONE)
-        v.setTextViewText(R.id.empty, if (s == null) AUTH_TEXT else "남은 할 일이 없어요")
-        v.setOnClickPendingIntent(R.id.empty, if (s == null) open(context, "./#/") else add)
+        v.setTextViewText(R.id.empty, if (list == null) AUTH_TEXT else "남은 할 일이 없어요")
+        v.setOnClickPendingIntent(R.id.empty, if (list == null) open(context, "./#/") else add)
         // 안드로이드 12 부터는 넘겨 보는 목록, 그 전에는 들어가는 만큼만
         val scroll = Build.VERSION.SDK_INT >= 31
         v.setViewVisibility(R.id.list, if (rows.isNotEmpty() && scroll) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.rows, if (rows.isNotEmpty() && !scroll) View.VISIBLE else View.GONE)
         if (scroll) {
-            val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(2)
+            val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
             rows.take(100).forEach { r ->
-                items.addItem(r.itemId.hashCode().toLong(), row(context, r, today).apply {
-                    setOnClickFillInIntent(R.id.check, check(r))
+                items.addItem(r.itemId.hashCode().toLong(), row31(context, r, today).apply {
                     setOnClickFillInIntent(R.id.open, Intent().putExtra("url", url(r)))
                 })
             }
@@ -302,11 +323,36 @@ object Widgets {
         Intent(context, MainActivity::class.java).setData(Uri.fromParts("widget", url, null)).putExtra("url", url)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
+    private fun dateText(r: TodoRow, today: String): String {
+        val day = WidgetData.dayText(r.date, today)
+        return if (r.from.isNullOrBlank()) day else "$day · ${r.from}"
+    }
+
+    private fun strike(text: String) = SpannableStringBuilder(text).apply { setSpan(StrikethroughSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+
+    /**
+     * 안드로이드 12 부터의 줄(layout-v31): 동그라미가 진짜 체크 칸이라 누르는 순간 홈 화면이 바로 체크해 보인다(우리 앱이 켜지기를 기다리지 않는다).
+     * 목록은 넘길 때 줄을 돌려쓰므로 색·그림을 늘 다 정한다(안 그러면 '어제'의 빨강이 다른 줄에 남는다)
+     */
+    @RequiresApi(31)
+    private fun row31(context: Context, r: TodoRow, today: String): RemoteViews {
+        val v = RemoteViews(context.packageName, R.layout.widget_todo_row)
+        val late = r.late && !r.done
+        v.setCompoundButtonChecked(R.id.check, r.done)
+        v.setOnCheckedChangeResponse(R.id.check, RemoteViews.RemoteResponse.fromFillInIntent(check(r)))
+        v.setContentDescription(R.id.check, r.text)
+        v.setTextViewText(R.id.text, if (r.done) strike(r.text) else r.text)
+        v.textColor(context, R.id.text, if (r.done) R.color.widget_muted else R.color.widget_ink)
+        v.setTextViewText(R.id.date, dateText(r, today))
+        v.textColor(context, R.id.date, if (late) R.color.widget_red else R.color.widget_muted)
+        v.setImageViewResource(R.id.clock, if (late) R.drawable.widget_clock_late else R.drawable.widget_clock)
+        return v
+    }
+
     private fun row(context: Context, r: TodoRow, today: String): RemoteViews {
         val v = RemoteViews(context.packageName, if (r.done) R.layout.widget_todo_row_done else R.layout.widget_todo_row)
-        v.setTextViewText(R.id.text, if (r.done) SpannableStringBuilder(r.text).apply { setSpan(StrikethroughSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) } else r.text)
-        val day = WidgetData.dayText(r.date, today)
-        v.setTextViewText(R.id.date, if (r.from.isNullOrBlank()) day else "$day · ${r.from}")
+        v.setTextViewText(R.id.text, if (r.done) strike(r.text) else r.text)
+        v.setTextViewText(R.id.date, dateText(r, today))
         if (r.late && !r.done) {
             v.textColor(context, R.id.date, R.color.widget_red)
             v.setImageViewResource(R.id.clock, R.drawable.widget_clock_late)

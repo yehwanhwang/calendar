@@ -101,6 +101,15 @@ class WidgetDataTest {
         assertEquals(listOf("어제 것", "세탁소", "장보기"), WidgetData.todos(s, today, setOf("세탁소")).filter { it.from == null }.map { it.text }.take(3))
     }
 
+    /** 보이는 것이 같으면 홈 화면에 다시 보내지 않는다(Widgets.refresh) */
+    @Test fun sameContentHasTheSameKey() {
+        fun s(title: String, done: Boolean) = snap(*Array(5) { ev("e$it", today) }, ev(title, today), ev("t", today, cat = "todo", items = listOf(item("a", done))))
+        val key = month(s("저녁", false)).key()
+        assertEquals(key, month(s("저녁", false)).key())
+        assertTrue(key != month(s("점심", false), 500).key())
+        assertTrue(key != month(s("저녁", true)).key())
+    }
+
     @Test fun dayTexts() {
         assertEquals(
             listOf("12월 28일 (월)", "어제", "오늘", "내일", "2027년 1월 4일 (월)"),
