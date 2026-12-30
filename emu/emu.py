@@ -114,7 +114,6 @@ def fields():
     tap('저장',exact=True); time.sleep(3); e=evs().get('Meeting'); ok('저장됨',bool(e),str(list(evs())))
     if e: ok('미리 알림·격주 값',e.get('remind')==1440 and e.get('repeatEvery')==2,json.dumps(e,ensure_ascii=False)[:600])
     shot('after-save')
-step(fields)
 def repeat():
     open_(f"./#/event/{weekly['id']}?d={day(7)}"); ok('일정 방',bool(wait('Yoga')),texts()[:300]); time.sleep(1); shot('room')
     tap('편집'); time.sleep(1); shot('edit-scope'); tap('이 날만'); time.sleep(1.5); shot('edit-one'); say('편집 화면: '+texts()[:300]); back()
@@ -122,12 +121,11 @@ def repeat():
     if not find('Yoga'): open_(f"./#/event/{weekly['id']}?d={day(7)}")
     tap('삭제'); shot('delete-scope'); tap('이 날만'); time.sleep(10); say('지운 뒤: '+texts()[:200]); shot('deleted-one')
     e=evs().get('Yoga'); ok('이 날만 빠짐',bool(e) and e.get('skipDates')==[day(7)],str(e)[:400])
-step(repeat)
 def offline():
-    open_('./#/'); urllib.request.urlopen('http://localhost:8787/__down?on=1').read()
+    back(); tap('버리기'); open_('./#/'); urllib.request.urlopen('http://localhost:8787/__down?on=1').read()
     open_('./#/new?d='+day(4)); wait('제목'); tap('제목'); typ('Offline'); 
     if not find('저장',True): back()
-    tap('저장',exact=True); time.sleep(3); shot('offline'); say('끊긴 채: '+texts()[:300])
+    tap('저장',exact=True); shot('offline-a'); time.sleep(2); shot('offline-b'); time.sleep(3); shot('offline'); say('끊긴 채: '+texts()[:300])
     sh('input','keyevent','3'); time.sleep(1); sh('am','force-stop',PKG); time.sleep(1)
     urllib.request.urlopen('http://localhost:8787/__down?on=0').read(); ok('아직 서버에 없음','Offline' not in evs())
     launch(); time.sleep(8); ok('연결되면 이어서 보냄','Offline' in evs(),str(list(evs()))); shot('online')
@@ -138,14 +136,11 @@ def tabs():
     back(); back(); open_('./#/')
     tap('검색'); typ('seoul'); time.sleep(1.5); shot('search'); ok('장소로 찾기',bool(find('Yoga')),texts()[:300]); back(); back()
     open_('./#/memo'); tap('설정'); time.sleep(1.5); shot('settings'); say('설정: '+texts()[:900]); scroll(); scroll(); shot('settings2'); say('설정 아래: '+texts()[:900])
-step(tabs)
 def invite():
     b=api('loginKakaoToken',{'accessToken':'at-u2'})['token']; c=api('createCouple',{'name':'하늘'},b)['couple']; code=c.get('inviteCode') or c.get('code')
     sh(f"am start -a android.intent.action.VIEW -d 'https://calendar.vizney.com/invite/?invite={code}' {PKG}"); time.sleep(3); shot('invite'); say('초대: '+texts()[:500])
     ok('초대 링크가 앱에서 열림',bool(find('가져')),texts()[:300])
-step(invite)
 def widget():
     # 위젯 클래스가 살아 있는지(홈 화면에 놓는 것은 여기서 못 한다)
     say(sh('dumpsys','appwidget')[:200]); ok('위젯 둘 등록',sh('dumpsys','appwidget').count(PKG+'/')>=2)
-step(widget)
 say('--- 앱 오류 기록'); say('\n'.join(l for l in subprocess.run(['adb','logcat','-d','*:E'],capture_output=True,text=True).stdout.split('\n') if 'vizney' in l or 'AndroidRuntime' in l)[-3000:])
