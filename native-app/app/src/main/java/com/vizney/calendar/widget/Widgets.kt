@@ -82,7 +82,8 @@ object Widgets {
             // 가벼운 할 일부터. 달력은 칸이 많아 그리는 데 오래 걸린다
             if (todos.isNotEmpty()) {
                 val rows = s?.let { WidgetData.todos(it, today, justDone) }
-                for (id in todos) m.draw(id, listOf(rows, today), force) { todo(context, rows, today) }
+                val old = s?.let { WidgetData.oldTodos(it, today).size } ?: 0
+                for (id in todos) m.draw(id, listOf(rows, old, today), force) { todo(context, rows, today, old) }
             }
             for (id in monthIds) {
                 val shown = shownMonth(context, id, today)
@@ -274,8 +275,8 @@ object Widgets {
     /** 위젯에서 체크를 누른 횟수(화면 스레드에서만 바꾼다). 잇달아 누르고 있는지 본다 */
     var taps = 0
 
-    /** list = null 이면 로그인 전 */
-    fun todo(context: Context, list: List<TodoRow>?, today: String): RemoteViews {
+    /** list = null 이면 로그인 전. old = 어제보다 오래된 할 일 수(맨 아래 한 줄로 접는다) */
+    fun todo(context: Context, list: List<TodoRow>?, today: String, old: Int = 0): RemoteViews {
         val v = RemoteViews(context.packageName, R.layout.widget_todo)
         val rows = list.orEmpty()
         v.setOnClickPendingIntent(R.id.title, open(context, if (list == null) "./#/" else "./#/day?d=$today"))
@@ -285,6 +286,11 @@ object Widgets {
         v.setViewVisibility(R.id.empty, if (rows.isEmpty()) View.VISIBLE else View.GONE)
         v.setTextViewText(R.id.empty, if (list == null) AUTH_TEXT else "남은 할 일이 없어요")
         v.setOnClickPendingIntent(R.id.empty, if (list == null) open(context, "./#/") else add)
+        v.setViewVisibility(R.id.old, if (old > 0) View.VISIBLE else View.GONE)
+        if (old > 0) {
+            v.setTextViewText(R.id.old_text, "지난 할 일 ${old}개")
+            v.setOnClickPendingIntent(R.id.old, open(context, "./#/late"))
+        }
         // 안드로이드 12 부터는 넘겨 보는 목록, 그 전에는 들어가는 만큼만
         val scroll = Build.VERSION.SDK_INT >= 31
         v.setViewVisibility(R.id.list, if (rows.isNotEmpty() && scroll) View.VISIBLE else View.GONE)

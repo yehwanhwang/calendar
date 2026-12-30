@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.vizney.calendar.data.json
 import com.vizney.calendar.domain.Dates
+import com.vizney.calendar.domain.Notify
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
@@ -64,12 +65,26 @@ sealed interface Screen {
     /** 설정 → 휴지통 */
     @Serializable
     data object Trash : Screen
+    /** 어제보다 오래된 할 일(할 일 위젯의 '지난 할 일 n개') */
+    @Serializable
+    data object LateTodos : Screen
 }
 
 object Nav {
     /** 오늘. 앱을 켜 둔 채 자정이 지나면 바뀐다(MainActivity 가 보고 있는 동안 확인한다) */
     var today by mutableStateOf(Dates.today())
         private set
+
+    /** 앱이 화면에 보이는 동안(MainActivity 가 켜고 끈다). 폰을 끄거나 다른 앱으로 가면 false */
+    @Volatile var visible = false
+
+    /** 지금 보고 있는 대화(일정 방·일기 글)에 온 알림인지: 띄우지 않는다 */
+    fun watching(tag: String?): Boolean {
+        if (!visible) return false
+        val top = stack.lastOrNull()
+        return Notify.watching(tag, (top as? Screen.Event)?.id, (top as? Screen.DiaryPost)?.id)
+    }
+
     var tab by mutableStateOf(Tab.Calendar)
     val stack = mutableStateListOf<Screen>()
     /** 달력에서 고른 날 */
@@ -233,6 +248,8 @@ object Nav {
                 if (parts[0] == "new") { sheetOpen = false; push(Screen.Editor(date = d)) }
                 addTodo = parts[0] == "todo"
             }
+            // 할 일 위젯의 '지난 할 일 n개'
+            "late" -> { endCopy(); stack.clear(); tab = Tab.Calendar; push(Screen.LateTodos) }
             "diary", "album" -> { stack.clear(); tab = Tab.Diary }
             "memo" -> { stack.clear(); tab = Tab.Memo }
             "activity" -> { stack.clear(); tab = Tab.Activity }
