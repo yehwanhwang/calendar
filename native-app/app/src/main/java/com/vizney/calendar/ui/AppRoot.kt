@@ -65,6 +65,7 @@ import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.TodoMove
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -99,7 +100,12 @@ fun AppRoot() {
     }
     Box(Modifier.fillMaxSize().background(p.bg)) {
         when (val a = auth) {
-            AuthState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = p.ink, strokeWidth = 2.dp) }
+            AuthState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                // 사본을 읽는 잠깐 동안 원이 번쩍이지 않게, 오래 걸릴 때만 보인다
+                var slow by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { delay(700); slow = true }
+                if (slow) CircularProgressIndicator(color = p.ink, strokeWidth = 2.dp)
+            }
             AuthState.LoggedOut -> LoginScreen()
             is AuthState.NeedCouple -> CoupleStartScreen(a)
             AuthState.Ready -> Main()

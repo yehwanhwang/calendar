@@ -30,7 +30,10 @@ data class DayCell(
 
 data class WeekRow(val days: List<DayCell>, val layout: WeekLayout, val lanes: Int)
 
-data class MonthGrid(val month: YearMonth, val weeks: List<WeekRow>)
+data class MonthGrid(val month: YearMonth, val weeks: List<WeekRow>) {
+    /** 화면에 보이는 것이 같으면 같은 값(more 는 배열이라 그대로는 비교되지 않는다) */
+    fun key(): Any = weeks.map { listOf(it.days, it.lanes, it.layout.bars, it.layout.more.toList()) }
+}
 
 /** 할 일 위젯 한 줄. from = 준비물이면 그 일정 이름, late = 날이 지난 것 */
 data class TodoRow(val eventId: String, val itemId: String, val text: String, val done: Boolean, val date: String, val from: String?, val late: Boolean)

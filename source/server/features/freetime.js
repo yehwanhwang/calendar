@@ -9,8 +9,7 @@
 //   setMarks({ add?, remove?, set?, name?, work? }) → member   옛 앱의 달력 표시: 밑줄 친 날(add·remove. 지금은 탭 달력 'work' 로 보이고, 그 달력의 '쉬는 날 찾기에 쓰기'가 켜져 있으면 일하는 날로 본다)과 날짜 스티커(set: {날짜: [이모지]}), 생리 기록(periodAdd·periodRemove)
 //   freeDays({ from, to }) → { days, missing, patterns:{a,b}, profile }   둘 다 쉬는 날(최대 400일)
 //   askFreeTime({ q }) → { answer, picks:[{date, idea}], days, ai }     "이번 달 둘 다 쉬는 날 언제야?"
-// 서버만 부르는 함수(cron, 목 20시 KST)
-//   weeklyDateSuggest() → { sent }                         프로필을 새로 만들고, 다음 주 둘 다 쉬는 날이 있으면 둘에게 맞춘 제안과 함께 알림
+// 매주 '다음 주 둘 다 쉬는 날' 알림(weeklyDateSuggest)은 2026-12-30 사용자가 "이 알림 하지마"라고 해 없앴다. 화면은 그대로.
 import { busyDays } from '../../src/lib/calTabs.ts';
 import {
   applyMarks,
@@ -19,12 +18,10 @@ import {
   withMarks,
   effectivePatterns,
   holidaysBetween,
-  weeklyNudge,
   plainAnswer,
   plainProfile,
   profilePrompt,
   cleanProfile,
-  profileIdea,
   scopeDays,
   askRange,
   askPrompt,
@@ -32,15 +29,22 @@ import {
 } from '../freetime.js';
 import { showNamesIn } from '../aiNames.js';
 import { aiEnvFor, aiJson, requireAiConsent } from '../ai.js';
-import { addDays, todayKST } from '../../src/lib/dates.ts';
+import { todayKST } from '../../src/lib/dates.ts';
 import { AppError } from '../errors.js';
 
 /** AI 를 못 쓸 때 계산만으로 답하는 오류들 */
 const SOFT_AI_ERRORS = new Set(['ai_not_configured', 'ai_limit', 'ai_busy', 'ai_refused', 'ai_failed', 'ai_consent_required']);
 const PROFILE_DAYS = 7;
 
-/** 다른 기능(기념일 등)이 둘의 활동 프로필을 읽을 때: { likes, ideas, people, summary, source, updatedAt } | null */
-export const readProfile = (ctx) => ctx.data('freetime', 'profile');
+/**
+ * 다른 기능(기념일 등)이 둘의 활동 프로필을 읽을 때: { likes, ideas, people, summary, source, updatedAt } | null
+ * 프로필은 '둘 다 쉬는 날' 화면을 열 때만 새로 만들므로, 오래된 것(철 지난 제안)은 없는 것으로 본다.
+ */
+const STALE_DAYS = 30;
+export const readProfile = (ctx) => {
+  const p = ctx.data('freetime', 'profile');
+  return p && ctx.env.now() - Date.parse(p.updatedAt) < STALE_DAYS * 86400000 ? p : null;
+};
 
 export default (ctx) => {
   const { env, live, store, text } = ctx;
@@ -63,16 +67,16 @@ export default (ctx) => {
   }
 
   /** 프로필이 없거나 오래됐으면 새로 만든다. AI 를 못 쓰면 일정 제목 횟수로. */
-  async function ensureProfile({ force = false, upcoming = [] } = {}) {
-    const old = readProfile(ctx);
-    if (!force && old && env.now() - Date.parse(old.updatedAt) < PROFILE_DAYS * 86400000) return old;
+  async function ensureProfile() {
+    const old = ctx.data('freetime', 'profile');
+    if (old && env.now() - Date.parse(old.updatedAt) < PROFILE_DAYS * 86400000) return old;
     const r = byRole();
     const t = today();
     let profile = plainProfile(events(), categories(), t);
     // 둘의 일정을 함께 보내므로 두 사람 다 AI에 동의했을 때만
     if (r.a?.prefs?.aiConsent && r.b?.prefs?.aiConsent) {
       try {
-        const raw = await aiJson(aiEnvFor(ctx), profilePrompt({ events: events(), categories: categories(), today: t, names: names(r), upcoming }));
+        const raw = await aiJson(aiEnvFor(ctx), profilePrompt({ events: events(), categories: categories(), today: t, names: names(r) }));
         profile = cleanProfile(showNamesIn(raw, names(r)));
       } catch (e) {
         if (!(e instanceof AppError) || !SOFT_AI_ERRORS.has(e.code)) throw e;
@@ -137,35 +141,6 @@ export default (ctx) => {
           if (!(e instanceof AppError) || !SOFT_AI_ERRORS.has(e.code)) throw e;
           return { ...base, answer: plainAnswer(scopeDays(result, q, t), nm), picks: [], ai: false, reason: e.code };
         }
-      },
-    },
-
-    internal: {
-      /** 매주 목요일 저녁: 프로필을 새로 만들고, 다음 주 둘 다 쉬는 날이 있으면 둘에게 맞춘 제안과 함께 알림(같은 주는 한 번만). */
-      weeklyDateSuggest: async () => {
-        const t = today();
-        const first = compute(t, addDays(t, 14));
-        if (!first.r.a || !first.r.b) return { sent: 0 };
-        const profile = await ensureProfile({ force: true, upcoming: first.result.days.map((d) => d.date) });
-        const { r, result } = compute(t, addDays(t, 14), profile);
-        if (result.missing.length) return { sent: 0 };
-        const msg = weeklyNudge(result, t, profileIdea(profile, Math.floor(env.now() / (7 * 86400000))));
-        if (!msg) return { sent: 0 };
-        const key = `weekly-${msg.date}`;
-        if (ctx.data('freetime', key)) return { sent: 0 };
-        let sent = 0;
-        env.lock(() => {
-          // queuePush(보낸 사람, …) 는 그 사람의 짝에게 간다
-          for (const [from, to] of [[r.a, r.b], [r.b, r.a]]) {
-            if (to.prefs?.weeklyNudge === false) continue;
-            ctx.queuePush(from, { title: msg.title, body: msg.body, url: `./#${msg.url}`, tag: key }, 'suggest');
-            sent++;
-          }
-          store.put('freetime', key, { id: key, sentAt: ctx.nowIso() }, key);
-          store.flush();
-        });
-        await ctx.sendPushes();
-        return { sent };
       },
     },
   };

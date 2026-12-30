@@ -10,7 +10,7 @@ export const NOTIFY_ITEMS: Array<{ key: NotifyGroup; label: string; sub: string 
   { key: 'event', label: '일정', sub: '추가하거나 바꾸거나 지울 때' },
   { key: 'talk', label: '대화·사진 일기', sub: '일정 방 대화, 일기 글·하트·댓글' },
   { key: 'todo', label: '할 일 체크', sub: '할 일·체크리스트를 추가하거나 체크할 때' },
-  { key: 'suggest', label: '브리핑·기념일·쉬는 날', sub: '아침 브리핑, 기념일 2주 전·당일, 둘 다 쉬는 날' },
+  { key: 'suggest', label: '브리핑·기념일', sub: '아침 브리핑, 기념일 2주 전·당일' },
 ];
 
 /** 혼자 쓸 때 오는 알림은 AI 가 남긴 말과 아침 브리핑·기념일뿐이라 그 둘만 고른다(같은 묶음 키. 앱 Notify.SOLO_ITEMS 와 같게) */

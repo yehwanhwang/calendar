@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 할 일 위젯의 체크 칸(안드로이드 12 부터, layout-v31/widget_todo_row.xml). 자리는 layout/widget_todo_row.xml 의 동그라미와 같다 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true">
+        <layer-list>
+            <item android:drawable="@drawable/widget_box_done" android:left="18dp" android:top="6dp" android:width="20dp" android:height="20dp" />
+            <item android:drawable="@drawable/widget_check" android:left="22dp" android:top="10dp" android:width="12dp" android:height="12dp" />
+        </layer-list>
+    </item>
+    <item>
+        <layer-list>
+            <item android:drawable="@drawable/widget_box" android:left="18dp" android:top="6dp" android:width="20dp" android:height="20dp" />
+        </layer-list>
+    </item>
+</selector>

@@ -255,18 +255,17 @@ const clamp = (v: string) => Math.min(28, Math.max(1, Number(v) || 1));
 function OffPatternSheet({ now, onClose, onSaved }: { now: OffPattern | null; onClose: () => void; onSaved: () => void }) {
   const { me, repo, reload, showToast } = useStore();
   const today = useToday();
-  const prefs = (me?.prefs ?? {}) as { dateRegion?: string | null; weeklyNudge?: boolean };
+  const prefs = (me?.prefs ?? {}) as { dateRegion?: string | null };
   const [shift, setShift] = useState(!!now?.cycle);
   const [days, setDays] = useState<number[]>(now?.weekdays ?? []);
   const [cycle, setCycle] = useState(now?.cycle ?? { start: today, work: 4, off: 2 });
   const [holidays, setHolidays] = useState(now?.holidays ?? true);
-  const [weekly, setWeekly] = useState(prefs.weeklyNudge ?? true);
   const [region, setRegion] = useState(prefs.dateRegion ?? '');
   const [busy, setBusy] = useState(false);
   const send = async (pattern: unknown) => {
     setBusy(true);
     try {
-      await repo.ai('setOffPattern', { pattern, region: region.trim() || null, weekly });
+      await repo.ai('setOffPattern', { pattern, region: region.trim() || null });
       await reload('members');
       showToast(pattern ? '쉬는 날을 고쳤어요.' : '다시 일정을 보고 알아서 파악할게요.');
       onSaved();
@@ -330,13 +329,6 @@ function OffPatternSheet({ now, onClose, onSaved }: { now: OffPattern | null; on
           <label className="row">
             <span className="k">공휴일에도 쉬어요</span>
             <Switch label="공휴일에도 쉬어요" checked={holidays} onChange={setHolidays} />
-          </label>
-          <label className="row">
-            <span className="k two-line">
-              다음 주 쉬는 날 알림
-              <span className="sub">목요일 저녁에 알려 줘요</span>
-            </span>
-            <Switch label="다음 주 쉬는 날 알림" checked={weekly} onChange={setWeekly} />
           </label>
           <label className="row">
             <input value={region} maxLength={40} placeholder="함께 갈 동네 (선택) 예: 서울 마포" aria-label="함께 갈 동네" onChange={(e) => setRegion(e.target.value)} />

@@ -155,9 +155,8 @@ data class DiaryPost(
 data class MemberPrefs(
     val hidden: List<String> = emptyList(),
     val seenAt: String? = null,
-    /** 둘의 쉬는 날: 데이트 제안에 쓰는 사는 곳, 주간 알림(서버 setOffPattern 이 저장, savePrefs 는 건드리지 않음) */
+    /** 둘의 쉬는 날: 함께 할 일 제안에 쓰는 사는 곳(서버 setOffPattern 이 저장, savePrefs 는 건드리지 않음) */
     val dateRegion: String? = null,
-    val weeklyNudge: Boolean = true,
     /** AI 에 동의한 때(ISO). 없으면 꺼짐 */
     val aiConsent: String? = null,
     /** 탭 달력(출근·생리…)에 넣은 날과 날짜 스티커(서버 features/cal-tabs.js 가 저장) */
