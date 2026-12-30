@@ -1,0 +1,20 @@
+PASS 처음 화면 
+PASS 카카오 로그인 창에서 꺼지지 않음 
+PASS 달력이 열림 
+회전: 2400x1080 ap
+PASS 눕혀도 쓰던 글이 남음 
+PASS 다크로 바뀌어도 남음 
+PASS 앱이 내려감 
+PASS 폰이 앱을 내려도 쓰던 글이 돌아옴 
+PASS 나갈 때 묻기 
+PASS 계속 쓰면 그대로 
+끊긴 채: 1 | 월 | 2027 | 오늘 | 검색 | 설정 | 일 | 월 | 화 | 수 | 목 | 금 | 토 | 12월 27일 (일) | 27 | 12월 28일 (월) | 28 | 12월 29일 (화) | 29 | 12월 30일 (수), 일정 있음 | 30 | 12월 31일 (목), 일정 있음 | 31 | 1 | 1월 1일 (금), 일정 있음 | 1 | 1월 2일 (토), 일정 있음 | 2 | Trip | Yoga | 1월 3일 (일), 일정 있음 | 3 | 1월 4일 (월) | 4 | 1월 5일 (화) | 5 | 1월 6일 (수), 일정 
+PASS 아직 서버에 없음 
+PASS 연결되면 이어서 보냄 
+--- 앱 오류 기록
+12-30 21:48:16.243  3388  3388 E vizney.calendar: Not starting debugger since process cannot load the jdwp agent.
+12-30 21:48:36.390  4847  4847 E vizney.calendar: Not starting debugger since process cannot load the jdwp agent.
+12-30 21:49:07.290  4847  4847 E FrameTracker: force finish cuj, time out: J<IME_INSETS_ANIMATION::0@1@com.vizney.calendar>
+12-30 21:49:24.253  6079  6079 E vizney.calendar: Not starting debugger since process cannot load the jdwp agent.
+12-30 21:50:12.862  6079  6079 E FrameTracker: force finish cuj, time out: J<IME_INSETS_ANIMATION::0@1@com.vizney.calendar>
+12-30 21:50:19.666  7320  7320 E vizney.calendar: Not starting debugger since process cannot load the jdwp agent.

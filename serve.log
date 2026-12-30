@@ -1,0 +1,5 @@
+
+> couple-calendar@0.1.0 serve
+> vite-node --script scripts/dev-server.mjs 8787 dist
+
+http://localhost:8787/
