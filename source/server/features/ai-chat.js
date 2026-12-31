@@ -456,6 +456,8 @@ export default (ctx) => {
 
   /** 말 하나에 답한다(askAi 의 본문) */
   const asking = new Map();
+  /** 정리하는 중인 상대 소식(받는 사람마다 하나) */
+  const sorting = new Map();
   async function answer(p, who) {
     const me = ctx.requireMember(who);
     requireAiConsent(me);
@@ -551,6 +553,11 @@ export default (ctx) => {
         const out = () => ({ list: newsOf(me.userId).map((r) => ({ id: r.id, role: 'news', body: r.body, ids: r.ids, targets: r.targets ?? [], createdAt: r.createdAt })) });
         const partner = members().find((m) => m.userId !== me.userId);
         if (!partner || !me.prefs?.aiConsent || !hasAiKey(ctx, me)) return out();
+        // 정리하는 사이 또 열었으면(탭을 나갔다 오거나 다른 기기) 그 정리가 끝나기를 같이 기다린다
+        if (sorting.has(me.userId)) {
+          await sorting.get(me.userId);
+          return out();
+        }
         const since = isoOk(p?.since) ? new Date(Date.parse(p.since)).toISOString() : '';
         const list = pendingNews(me, partner, since);
         if (list.length < NEWS_MIN) return out();
@@ -565,6 +572,8 @@ export default (ctx) => {
           mine = true;
         });
         if (!mine) return out();
+        let done;
+        sorting.set(me.userId, new Promise((ok) => (done = ok)));
         try {
           const env = aiEnvFor(ctx, me);
           const res = await aiJson(env, {
@@ -598,6 +607,9 @@ export default (ctx) => {
             store.remove('aichat', nid);
             store.flush();
           });
+        } finally {
+          sorting.delete(me.userId);
+          done();
         }
         return out();
       },

@@ -31,6 +31,7 @@ export interface AiChatMsg {
 /** AI 가 정리한 상대 소식(서버 aiNews, 받는 사람에게만) */
 export interface AiNews {
   id: string;
+  /** 비어 있으면 아직 정리하는 중('•••') */
   body: string;
   /** 정리한 알림 id */
   ids: string[];
@@ -142,6 +143,26 @@ export function groupNews(list: Activity[]): Activity[][] {
     else out.push([a]);
   }
   return out;
+}
+
+const SORT_DAYS = 3;
+const SORT_MAX = 40;
+
+/**
+ * 상대 소식을 AI 가 정리하는 동안 카드 대신 보일 자리(body 가 빈 정리). 정리할 것이 없으면 null.
+ * 고르는 규칙은 서버 pendingNews 와 같다: 기준 시각·지난 정리 뒤, 3일 안, 두 개 이상.
+ */
+export function sortingNews(activity: Activity[], partner: { userId: string } | null | undefined, meRole: string | undefined, since: string, news: AiNews[], now = Date.now()): AiNews | null {
+  if (!partner) return null;
+  const floor = [since, ...news.map((n) => n.createdAt), new Date(now - SORT_DAYS * 86_400_000).toISOString()].reduce((m, v) => (v > m ? v : m), '');
+  const list = activity
+    .filter((a) => a.actorId === partner.userId && !a.kind.startsWith('ai_') && a.createdAt > floor)
+    .sort((x, y) => (x.createdAt < y.createdAt ? -1 : x.createdAt > y.createdAt ? 1 : 0))
+    .slice(-SORT_MAX);
+  if (list.length < 2) return null;
+  const last = list[list.length - 1];
+  // 서버가 붙일 id 와 같게(정리가 오면 그 자리에서 글만 채워진다)
+  return { id: `news-${meRole}-${last.id}`, body: '', ids: list.map((a) => a.id), targets: [], createdAt: last.createdAt };
 }
 
 /**

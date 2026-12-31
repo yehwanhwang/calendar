@@ -1,8 +1,11 @@
 package com.vizney.calendar.domain
 
+import kotlinx.serialization.Serializable
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 
 /** 대화 탭(예전 이름 비서·알림)에서 AI 와 나눈 말(서버 features/ai-chat.js 의 aiChat). 2026-12-21부터 둘이 같이 본다(상대가 나눈 말도 온다) */
+@Serializable
 data class AiChatMsg(
     val id: String,
     /** "me"(사람이 한 말, 누가 했는지는 userId) | "ai"(그 답) */
@@ -25,10 +28,12 @@ data class AiChatMsg(
     fun isMine(meId: String?): Boolean = userId == null || userId == meId
 }
 
-/** AI 가 정리한 상대 소식(서버 aiNews, 받는 사람에게만). ids = 정리한 알림, targets = 단추로 보일 알림 */
+/** AI 가 정리한 상대 소식(서버 aiNews, 받는 사람에게만). ids = 정리한 알림, targets = 단추로 보일 알림. body 가 비면 아직 정리하는 중('•••') */
+@Serializable
 data class AiNews(val id: String, val body: String, val ids: List<String>, val targets: List<String>, val createdAt: String)
 
 /** AI 가 대화에서 넣은 일정·할 일 하나(서버 askAi 의 reply.added.items) */
+@Serializable
 data class AiAdded(
     /** "event" | "todo" | "mark" */
     val kind: String,
@@ -107,6 +112,19 @@ object Talk {
             else out += mutableListOf(a)
         }
         return out
+    }
+
+    /**
+     * 상대 소식을 AI 가 정리하는 동안 카드 대신 보일 자리(body 가 빈 정리). 정리할 것이 없으면 null.
+     * 고르는 규칙은 서버 pendingNews 와 같다: 기준 시각·지난 정리 뒤, 3일 안, 두 개 이상.
+     */
+    fun sorting(activity: List<Activity>, partnerId: String?, meRole: String?, since: String, news: List<AiNews>, now: Instant = Instant.now()): AiNews? {
+        if (partnerId == null) return null
+        val floor = (news.map { it.createdAt } + since + now.minus(3, ChronoUnit.DAYS).toString()).max()
+        val list = activity.filter { it.actorId == partnerId && !it.kind.startsWith("ai_") && it.createdAt > floor }.sortedBy { it.createdAt }.takeLast(40)
+        if (list.size < 2) return null
+        // 서버가 붙일 id 와 같게(정리가 오면 그 자리에서 글만 채워진다)
+        return AiNews("news-$meRole-${list.last().id}", "", list.map { it.id }, emptyList(), list.last().createdAt)
     }
 
     /**

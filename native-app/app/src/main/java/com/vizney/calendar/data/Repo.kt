@@ -222,6 +222,7 @@ object Repo {
         session = prefs.getString("session", null)?.let { runCatching { json.decodeFromString(Session.serializer(), it) }.getOrNull() }
         _multi.value = prefs.getBoolean("multi", false)
         Photos.init(context)
+        TalkBox.init(context)
         scope.launch { start() }
     }
 
@@ -233,6 +234,8 @@ object Repo {
         if (session?.token != s.token) return
         box.resume(left, s.userId)
         if (saved?.me != null) {
+            TalkBox.open(s.userId)
+            if (session?.token != s.token) return
             // 사본이 있으면 서버(1~3초)를 기다리지 않고 바로 연다. 확인은 뒤에서.
             _data.value = saved
             _auth.value = AuthState.Ready
@@ -283,6 +286,7 @@ object Repo {
             if (member == null) {
                 // 짝 해제 등으로 캘린더가 없어졌으면 옛 사본도 지운다(다른 커플에 들어가도 섞이지 않게)
                 cacheFile.delete()
+                TalkBox.clear()
                 box.clear()
                 _auth.value = AuthState.NeedCouple(session?.name.orEmpty(), taken)
                 _data.value = null
@@ -395,6 +399,7 @@ object Repo {
         epoch++
         // 서버에 다시 묻지 못해도(인터넷 끊김) 바로 시작 화면으로 나간다
         cacheFile.delete()
+        TalkBox.clear()
         _auth.value = AuthState.NeedCouple(session?.name.orEmpty(), emptyList())
         _data.value = null
         readCouple(JsonNull)
@@ -409,6 +414,7 @@ object Repo {
         val joined = d["joined"]?.jsonPrimitive?.contentOrNull == "true"
         _ended.value = null
         cacheFile.delete()
+        TalkBox.clear()
         epoch++
         checkMe(firstTime = true)
         _justCreated.value = !joined
@@ -432,6 +438,7 @@ object Repo {
 
     private suspend fun enter(m: Member, created: Boolean) {
         epoch++
+        TalkBox.clear()
         _data.value = Snapshot(m.userId, members = mapOf(m.userId to m))
         _justCreated.value = created
         _auth.value = AuthState.Ready
@@ -461,6 +468,7 @@ object Repo {
         box.forget() // 못 보낸 저장은 폰에 남겨 두고, 같은 사람이 다시 로그인하면 이어서 보낸다
         prefs.edit().remove("session").apply()
         cacheFile.delete()
+        TalkBox.clear()
         _data.value = null
         _invite.value = null
         _inviteExpires.value = null

@@ -22,6 +22,7 @@ import { videoPart, videoParts, videoType, type VideoFile } from './videoFile';
 import { lanes, UPLOAD_LANES, withRetry } from './uploads';
 import { Tickets, type Ticket } from './tickets';
 import { normalizeInvite } from './brand';
+import { talkBox } from './talkBox';
 
 const SESSION_KEY = 'couple.session';
 const STATE_KEY = 'couple.login';
@@ -153,6 +154,7 @@ async function readCache(userId: string): Promise<Cache | null> {
 function forgetCache() {
   window.clearTimeout(saveTimer);
   cache = null;
+  talkBox.clear();
   void disk.del(CACHE_KEY);
 }
 

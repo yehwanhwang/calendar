@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Activity } from './types';
-import { addedLabel, buildTalk, groupLabel, isMineMsg, targetsOf } from './talk';
+import { addedLabel, buildTalk, groupLabel, isMineMsg, targetsOf, sortingNews } from './talk';
 
 const act = (over: Partial<Activity>): Activity => ({ id: Math.random().toString(36).slice(2), kind: 'event_created', actorId: 'B', eventId: null, memoId: null, title: '', detail: '', eventDate: null, createdAt: '2026-12-19T12:00:00Z', ...over });
 
@@ -84,6 +84,27 @@ describe('알림 탭 대화 줄기', () => {
     expect(shape).toEqual(['day', 'news:old', 'new', 'chat:p1', 'chat:p1-r', 'digest:e1+e2,c1:e2,e1']);
     const d = list.find((x) => x.type === 'digest');
     expect(d?.type === 'digest' && d.count).toBe(3);
+  });
+
+  it('정리하는 동안은 카드 대신 빈 정리 하나로 보이고, 정리할 것이 둘보다 적으면 카드 그대로', () => {
+    const now = Date.parse('2026-12-21T12:00:00Z');
+    const list = [
+      act({ id: 'seen', kind: 'comment', createdAt: '2026-12-21T01:00:00Z' }),
+      act({ id: 'c1', kind: 'comment', createdAt: '2026-12-21T10:00:00Z' }),
+      act({ id: 'mine', actorId: 'A', createdAt: '2026-12-21T10:01:00Z' }),
+      act({ id: 'brief', kind: 'ai_brief', actorId: null, createdAt: '2026-12-21T10:02:00Z' }),
+      act({ id: 'c2', kind: 'comment', createdAt: '2026-12-21T10:03:00Z' }),
+    ];
+    const since = '2026-12-21T05:00:00Z';
+    const wait = sortingNews(list, { userId: 'B' }, 'a', since, [], now);
+    expect(wait).toEqual({ id: 'news-a-c2', body: '', ids: ['c1', 'c2'], targets: [], createdAt: '2026-12-21T10:03:00Z' });
+    const shape = buildTalk(list, [], 'A', since, '2026-12-21', [wait!]).map((x) => (x.type === 'news' ? `news:${x.list.map((a) => a.id)}` : x.key));
+    expect(shape).toEqual(['day-2026-12-21', 'news:seen', 'new', 'brief', 'n-news-a-c2']);
+    // 하나뿐, 이미 정리함, 3일이 지남, 상대가 없음
+    expect(sortingNews(list, { userId: 'B' }, 'a', '2026-12-21T10:00:00Z', [], now)).toBeNull();
+    expect(sortingNews(list, { userId: 'B' }, 'a', since, [{ id: 'n', body: '정리', ids: ['c1', 'c2'], targets: [], createdAt: '2026-12-21T10:03:00Z' }], now)).toBeNull();
+    expect(sortingNews(list, { userId: 'B' }, 'a', '', [], now + 4 * 86_400_000)).toBeNull();
+    expect(sortingNews(list, null, 'a', since, [], now)).toBeNull();
   });
 
   it('내가 AI 에게 한 말은 새 알림이 아니고, 옛 서버 말(userId 없음)은 내 말로 본다', () => {

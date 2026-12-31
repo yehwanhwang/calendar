@@ -257,6 +257,20 @@ describe('알림 탭의 AI 대화', () => {
     expect((await s.call('aiNews', a, {})).data.list).toHaveLength(1);
   });
 
+  it('정리하는 사이 다시 열면 또 정리하지 않고 그 정리를 같이 기다린다', async () => {
+    const s = setup();
+    const { a, b, cat } = await couple(s);
+    await s.call('setAiConsent', a, { on: true });
+    await s.call('saveEvent', b, { event: ev({ title: '요가', categoryId: cat }) });
+    await s.call('saveEvent', b, { event: ev({ title: '수영', categoryId: cat }) });
+    s.ai.length = 0;
+    s.queue.push(json({ text: '요가와 수영을 넣었어요.', targets: [1] }));
+    const [first, second] = await Promise.all([s.call('aiNews', a, {}), s.call('aiNews', a, { since: '2026-12-16T00:00:01Z' })]);
+    expect(first.data.list).toHaveLength(1);
+    expect(second.data.list).toEqual(first.data.list);
+    expect(s.ai).toHaveLength(1);
+  });
+
   it('지침이 그 뒤에 또 바뀌었으면 되돌리지 않는다', async () => {
     const s = setup();
     const { a } = await solo(s);
