@@ -40,6 +40,9 @@ data class MonthGrid(val month: YearMonth, val weeks: List<WeekRow>) {
 /** 할 일 위젯 한 줄. from = 준비물이면 그 일정 이름, late = 날이 지난 것 */
 data class TodoRow(val eventId: String, val itemId: String, val text: String, val done: Boolean, val date: String, val from: String?, val late: Boolean)
 
+/** 할 일 위젯의 묶음: 같은 날 할 일끼리, 준비물은 같은 일정끼리. 날짜와 일정 이름은 줄마다 쓰지 않고 head 에 한 번만 */
+data class TodoGroup(val head: String, val late: Boolean, val rows: List<TodoRow>)
+
 /** 디데이 위젯의 모양: 가장 가까운 날 하나를 크게(한 칸 높이면 숫자와 제목만) / 가로 한 줄 / 가까운 순 목록. 설정 없이 위젯 크기만 보고 정한다 */
 enum class DdayShape { ONE, SMALL, LINE, LIST }
 
@@ -112,6 +115,17 @@ object WidgetData {
             .flatMap { (d, list) -> list.map { TodoRow(it.event.id, it.item.id, it.item.text, it.item.done, d, it.event.title, false) } }
         return (mine + preps).filter { !it.done || it.itemId in keep }.sortedBy { it.date }
     }
+
+    /**
+     * 날짜와 일정 이름이 줄마다 되풀이되지 않게 묶는다(2026-12-31 사용자 "일정 제목이 너무 반복되어서 보기 안좋다").
+     * 할 일은 날짜마다 '내일', 준비물은 일정마다 '내일 · 등산'
+     */
+    fun groups(rows: List<TodoRow>, today: String): List<TodoGroup> =
+        rows.groupBy { if (it.from == null) it.date else "${it.date} ${it.eventId}" }.values.map { list ->
+            val r = list.first()
+            val day = dayText(r.date, today)
+            TodoGroup(if (r.from.isNullOrBlank()) day else "$day · ${r.from}", r.late, list)
+        }
 
     private fun myTodos(s: Snapshot, today: String): List<TodoRow> =
         s.visibleTodoLists.filter { it.createdBy == null || it.createdBy == s.userId }

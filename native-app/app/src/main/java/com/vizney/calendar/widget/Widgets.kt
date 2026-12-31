@@ -359,11 +359,17 @@ object Widgets {
         v.setViewVisibility(R.id.list, if (rows.isNotEmpty() && scroll) View.VISIBLE else View.GONE)
         v.setViewVisibility(R.id.rows, if (rows.isNotEmpty() && !scroll) View.VISIBLE else View.GONE)
         if (scroll) {
-            val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
-            rows.take(100).forEach { r ->
-                items.addItem(r.itemId.hashCode().toLong(), row31(context, r, today).apply {
-                    setOnClickFillInIntent(R.id.open, Intent().putExtra("url", url(r)))
+            val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(2)
+            WidgetData.groups(rows.take(100), today).forEach { g ->
+                val first = g.rows.first()
+                items.addItem("head ${first.date} ${first.eventId}".hashCode().toLong(), head(context, g).apply {
+                    setOnClickFillInIntent(R.id.open, Intent().putExtra("url", url(first)))
                 })
+                g.rows.forEach { r ->
+                    items.addItem(r.itemId.hashCode().toLong(), row31(context, r).apply {
+                        setOnClickFillInIntent(R.id.open, Intent().putExtra("url", url(r)))
+                    })
+                }
             }
             v.setRemoteAdapter(R.id.list, items.build())
             // 목록의 줄은 PendingIntent 하나를 같이 쓴다. 체크와 열기를 둘 다 하려고 보이지 않는 화면(WidgetTap)을 거친다.
@@ -375,11 +381,14 @@ object Widgets {
             ))
         } else {
             v.removeAllViews(R.id.rows)
-            rows.take(12).forEach { r ->
-                v.addView(R.id.rows, row(context, r, today).apply {
-                    setOnClickPendingIntent(R.id.check, act(context, WidgetActions.CHECK, r.itemId) { putExtras(check(r)) })
-                    setOnClickPendingIntent(R.id.open, open(context, url(r)))
-                })
+            WidgetData.groups(rows.take(12), today).forEach { g ->
+                v.addView(R.id.rows, head(context, g).apply { setOnClickPendingIntent(R.id.open, open(context, url(g.rows.first()))) })
+                g.rows.forEach { r ->
+                    v.addView(R.id.rows, row(context, r).apply {
+                        setOnClickPendingIntent(R.id.check, act(context, WidgetActions.CHECK, r.itemId) { putExtras(check(r)) })
+                        setOnClickPendingIntent(R.id.open, open(context, url(r)))
+                    })
+                }
             }
         }
         return v
@@ -395,40 +404,34 @@ object Widgets {
         Intent(context, MainActivity::class.java).setData(Uri.fromParts("widget", url, null)).putExtra("url", url)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
-    private fun dateText(r: TodoRow, today: String): String {
-        val day = WidgetData.dayText(r.date, today)
-        return if (r.from.isNullOrBlank()) day else "$day · ${r.from}"
+    /** 묶음 머리. 목록은 넘길 때 줄을 돌려쓰므로 색을 늘 정한다(안 그러면 '어제'의 빨강이 다른 머리에 남는다) */
+    private fun head(context: Context, g: TodoGroup): RemoteViews {
+        val v = RemoteViews(context.packageName, R.layout.widget_todo_head)
+        v.setTextViewText(R.id.open, g.head)
+        v.textColor(context, R.id.open, if (g.late) R.color.widget_red else R.color.widget_muted)
+        return v
     }
 
     private fun strike(text: String) = SpannableStringBuilder(text).apply { setSpan(StrikethroughSpan(), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
 
     /**
      * 안드로이드 12 부터의 줄(layout-v31): 동그라미가 진짜 체크 칸이라 누르는 순간 홈 화면이 바로 체크해 보인다(우리 앱이 켜지기를 기다리지 않는다).
-     * 목록은 넘길 때 줄을 돌려쓰므로 색·그림을 늘 다 정한다(안 그러면 '어제'의 빨강이 다른 줄에 남는다)
+     * 목록은 넘길 때 줄을 돌려쓰므로 색을 늘 정한다
      */
     @RequiresApi(31)
-    private fun row31(context: Context, r: TodoRow, today: String): RemoteViews {
+    private fun row31(context: Context, r: TodoRow): RemoteViews {
         val v = RemoteViews(context.packageName, R.layout.widget_todo_row)
-        val late = r.late && !r.done
         v.setCompoundButtonChecked(R.id.check, r.done)
         v.setOnCheckedChangeResponse(R.id.check, RemoteViews.RemoteResponse.fromFillInIntent(check(r)))
         v.setContentDescription(R.id.check, r.text)
-        v.setTextViewText(R.id.text, if (r.done) strike(r.text) else r.text)
-        v.textColor(context, R.id.text, if (r.done) R.color.widget_muted else R.color.widget_ink)
-        v.setTextViewText(R.id.date, dateText(r, today))
-        v.textColor(context, R.id.date, if (late) R.color.widget_red else R.color.widget_muted)
-        v.setImageViewResource(R.id.clock, if (late) R.drawable.widget_clock_late else R.drawable.widget_clock)
+        v.setTextViewText(R.id.open, if (r.done) strike(r.text) else r.text)
+        v.textColor(context, R.id.open, if (r.done) R.color.widget_muted else R.color.widget_ink)
         return v
     }
 
-    private fun row(context: Context, r: TodoRow, today: String): RemoteViews {
+    private fun row(context: Context, r: TodoRow): RemoteViews {
         val v = RemoteViews(context.packageName, if (r.done) R.layout.widget_todo_row_done else R.layout.widget_todo_row)
-        v.setTextViewText(R.id.text, if (r.done) strike(r.text) else r.text)
-        v.setTextViewText(R.id.date, dateText(r, today))
-        if (r.late && !r.done) {
-            v.textColor(context, R.id.date, R.color.widget_red)
-            v.setImageViewResource(R.id.clock, R.drawable.widget_clock_late)
-        }
+        v.setTextViewText(R.id.open, if (r.done) strike(r.text) else r.text)
         v.setContentDescription(R.id.check, r.text + if (r.done) ", 완료함" else ", 누르면 완료")
         return v
     }
