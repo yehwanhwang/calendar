@@ -26,7 +26,7 @@ private fun BroadcastReceiver.later(block: suspend () -> Unit) {
     }
 }
 
-/** 두 위젯 공통: 놓을 때·30분마다(사본을 먼저 그리고 서버에서 바뀐 것을 받아 다시), 크기를 바꿀 때 */
+/** 위젯 공통: 놓을 때·30분마다(사본을 먼저 그리고 서버에서 바뀐 것을 받아 다시), 크기를 바꿀 때 */
 abstract class CalendarWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = later {
         Widgets.refresh(context, force = true)
@@ -43,6 +43,8 @@ abstract class CalendarWidget : AppWidgetProvider() {
 class MonthWidget : CalendarWidget()
 
 class TodoWidget : CalendarWidget()
+
+class DdayWidget : CalendarWidget()
 
 /** 할 일 목록의 줄을 누르면 거치는, 화면이 없는 화면: 동그라미는 체크하고 끝, 글자는 앱을 연다 */
 class WidgetTap : Activity() {
@@ -71,8 +73,8 @@ class WidgetActions : BroadcastReceiver() {
                         val mine = ++Widgets.taps
                         if (done) Widgets.justDone += item else Widgets.justDone -= item
                         Repo.setCheck(event, item, done)
-                        // 누른 할 일 위젯만 바로. 달력 위젯은 뒤이어 바뀐 것이 있을 때만
-                        Widgets.refresh(context, force = true, months = false)
+                        // 누른 할 일 위젯만 바로. 다른 위젯은 뒤이어 바뀐 것이 있을 때만
+                        Widgets.refresh(context, force = true, todosOnly = true)
                         // 체크한 줄은 잠깐 그어진 채 두었다가 뺀다. 잇달아 누르는 동안에는 줄이 밀려 엉뚱한 것을 누르지 않게 마지막으로 누른 뒤에 한꺼번에
                         if (done) {
                             var seen = mine

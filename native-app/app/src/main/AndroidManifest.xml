@@ -78,7 +78,7 @@
             </intent-filter>
         </service>
 
-        <!-- 홈 화면 위젯: 달력, 할 일 (widget/) -->
+        <!-- 홈 화면 위젯: 달력, 할 일, 디데이 (widget/) -->
         <receiver android:name=".widget.MonthWidget" android:exported="true" android:label="@string/widget_month">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -90,6 +90,12 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_todo_info" />
+        </receiver>
+        <receiver android:name=".widget.DdayWidget" android:exported="true" android:label="@string/widget_dday">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_dday_info" />
         </receiver>
         <activity android:name=".widget.WidgetTap" android:exported="false" android:theme="@android:style/Theme.NoDisplay"
             android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true" />

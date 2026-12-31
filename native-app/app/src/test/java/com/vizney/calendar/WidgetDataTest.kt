@@ -7,6 +7,7 @@ import com.vizney.calendar.domain.ChecklistItem
 import com.vizney.calendar.domain.Marks
 import com.vizney.calendar.domain.Member
 import com.vizney.calendar.domain.MemberPrefs
+import com.vizney.calendar.widget.DdayShape
 import com.vizney.calendar.widget.WidgetData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -140,5 +141,26 @@ class WidgetDataTest {
         assertEquals(YearMonth.of(2027, 3), WidgetData.readMonth(saved, today))
         assertEquals(YearMonth.of(2026, 12), WidgetData.readMonth(saved, "2026-12-31"))
         assertEquals(YearMonth.of(2026, 12), WidgetData.readMonth(null, today))
+    }
+
+    private fun heart(id: String, date: String, cat: String = "both") = ev(id, date, cat = cat).copy(starred = true)
+
+    @Test fun ddaysLikeTheBand() {
+        val bday = { id: String -> ev(id, "1990-01-20").copy(isAnniversary = true, annKind = "birthday", repeat = "yearly") }
+        val s = snap(heart("제주", "2027-01-29"), heart("무주", "2027-01-09"), bday("나 생일"), bday("짝 생일"), heart("먼 날", "2027-06-01"), heart("지난 날", "2026-12-01"), heart("근무", "2027-01-02", cat = "work"), ev("보통", today))
+        assertEquals(listOf("무주" to "D-10", "둘의 생일" to "D-21", "제주" to "D-30"), WidgetData.ddays(s, today).map { it.label to it.ddayLabel })
+        // 한 달 안에 없으면 가장 가까운 하나만
+        assertEquals(listOf("먼 날"), WidgetData.ddays(snap(heart("먼 날", "2027-06-01"), heart("더 먼 날", "2027-08-01")), today).map { it.label })
+        assertEquals(0, WidgetData.ddays(snap(ev("보통", today)), today).size)
+    }
+
+    @Test fun ddayShapeFollowsTheSize() {
+        assertEquals(DdayShape.ONE, WidgetData.ddayShape(160, 170, 3))
+        assertEquals(DdayShape.SMALL, WidgetData.ddayShape(160, 80, 3))
+        assertEquals(DdayShape.LINE, WidgetData.ddayShape(340, 80, 3))
+        assertEquals(DdayShape.LIST, WidgetData.ddayShape(340, 170, 3))
+        assertEquals(DdayShape.ONE, WidgetData.ddayShape(340, 170, 1))
+        assertEquals(2, WidgetData.ddayRows(120))
+        assertEquals(3, WidgetData.ddayRows(175))
     }
 }

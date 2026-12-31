@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 디데이 위젯, 하나 크게(widget/Widgets.kt) -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_bg" android:clipToOutline="true">
+    <LinearLayout android:id="@+id/open" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="bottom"
+        android:paddingLeft="17dp" android:paddingRight="14dp" android:paddingTop="16dp" android:paddingBottom="14dp" android:background="?android:attr/selectableItemBackground">
+        <ImageView android:id="@+id/heart" android:layout_width="17dp" android:layout_height="17dp" android:src="@drawable/widget_heart" android:importantForAccessibility="no" />
+        <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+        <!-- 'D-365' 처럼 길면 너비에 맞춰 작아진다 -->
+        <TextView android:id="@+id/num" android:layout_width="match_parent" android:layout_height="46dp" android:gravity="bottom" android:maxLines="1" android:includeFontPadding="false"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="18dp" android:autoSizeMaxTextSize="40dp" android:autoSizeStepGranularity="1dp"
+            android:textStyle="bold" android:letterSpacing="-0.03" android:textColor="@color/widget_ink" />
+        <TextView android:id="@+id/text" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:maxLines="1" android:ellipsize="end"
+            android:textSize="15sp" android:textStyle="bold" android:textColor="@color/widget_ink" />
+        <TextView android:id="@+id/date" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end"
+            android:textSize="12sp" android:textColor="@color/widget_muted" />
+    </LinearLayout>
+</FrameLayout>
