@@ -1,6 +1,8 @@
 package com.vizney.calendar.widget
 
 import com.vizney.calendar.data.Snapshot
+import com.vizney.calendar.domain.Anniversaries
+import com.vizney.calendar.domain.Anniversary
 import com.vizney.calendar.domain.CalEvent
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.Holidays
@@ -37,6 +39,9 @@ data class MonthGrid(val month: YearMonth, val weeks: List<WeekRow>) {
 
 /** 할 일 위젯 한 줄. from = 준비물이면 그 일정 이름, late = 날이 지난 것 */
 data class TodoRow(val eventId: String, val itemId: String, val text: String, val done: Boolean, val date: String, val from: String?, val late: Boolean)
+
+/** 디데이 위젯의 모양: 가장 가까운 날 하나를 크게(한 칸 높이면 숫자와 제목만) / 가로 한 줄 / 가까운 순 목록. 설정 없이 위젯 크기만 보고 정한다 */
+enum class DdayShape { ONE, SMALL, LINE, LIST }
 
 /** 홈 화면 위젯에 그릴 것. 규칙은 일정 달력(ui/CalendarScreen.kt)과 같다. */
 object WidgetData {
@@ -120,6 +125,30 @@ object WidgetData {
      */
     fun oldTodos(s: Snapshot, today: String, keep: Set<String> = emptySet()): List<TodoRow> =
         myTodos(s, today).filter { isOld(it, today) && (!it.done || it.itemId in keep) }.sortedByDescending { it.date }
+
+    /**
+     * 디데이 위젯: 하트를 켠 일정을 가까운 순으로. 달력 위 띠와 같이 한 달 안에 든 것만 보이고(탭 달력 것은 뺀다),
+     * 한 달 안에 없으면 빈 위젯이 되지 않게 가장 가까운 하나만. 생리 예정은 홈 화면에 드러나지 않게 넣지 않는다
+     */
+    fun ddays(s: Snapshot, today: String): List<Anniversary> {
+        val tabs = s.categories.values.filter { it.tab }.map { it.id }.toSet()
+        val all = Anniversaries.joinTwins(Anniversaries.upcomingDays(s.events.values.filter { it.categoryId !in tabs }, today, 400))
+        return all.filter { it.dday <= Anniversaries.BAND_DAYS }.ifEmpty { all.take(1) }
+    }
+
+    /** 한 칸 높이거나 두 칸 너비면 목록이 들어갈 자리가 없다. 너비·높이는 dp */
+    fun ddayShape(width: Int, height: Int, count: Int): DdayShape = when {
+        width < WIDE -> if (height < TALL) DdayShape.SMALL else DdayShape.ONE
+        height < TALL -> DdayShape.LINE
+        count < 2 -> DdayShape.ONE
+        else -> DdayShape.LIST
+    }
+
+    private const val WIDE = 200
+    private const val TALL = 120
+
+    /** 목록에 들어가는 줄 수(layout/widget_dday_row.xml 의 54dp) */
+    fun ddayRows(height: Int) = ((height - 10) / 54).coerceIn(2, 10)
 
     /** 할 일 아래 날짜: 어제·오늘·내일, 그 밖은 '1월 4일 (월)'(올해가 아니면 연도도) */
     fun dayText(date: String, today: String): String = when (Dates.diffDays(date, today)) {

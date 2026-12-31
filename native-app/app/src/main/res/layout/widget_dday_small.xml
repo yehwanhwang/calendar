@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 디데이 위젯, 두 칸 너비에 한 칸 높이(widget/Widgets.kt): 숫자와 제목만 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_bg" android:clipToOutline="true">
+    <LinearLayout android:id="@+id/open" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical"
+        android:paddingLeft="17dp" android:paddingRight="14dp" android:background="?android:attr/selectableItemBackground">
+        <TextView android:id="@+id/num" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:includeFontPadding="false"
+            android:textSize="24dp" android:textStyle="bold" android:letterSpacing="-0.02" android:textColor="@color/widget_ink" />
+        <TextView android:id="@+id/text" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:maxLines="1" android:ellipsize="end"
+            android:textSize="13sp" android:textStyle="bold" android:textColor="@color/widget_ink" />
+        <TextView android:id="@+id/date" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
+    </LinearLayout>
+</FrameLayout>

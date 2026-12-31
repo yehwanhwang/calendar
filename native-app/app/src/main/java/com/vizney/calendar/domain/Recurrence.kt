@@ -217,6 +217,16 @@ object Anniversaries {
     /** 달력 위 띠·목록: 하트 켠 일정(기념일 + 기다리는 날)을 가까운 순으로 */
     fun upcomingDays(events: Collection<CalEvent>, today: String, withinDays: Long = 366): List<Anniversary> =
         (upcoming(events, today, withinDays) + starred(events, today, withinDays)).sortedWith(compareBy<Anniversary> { it.dday }.thenBy { it.label })
+
+    /** 두 사람 생일이 같은 날이면 '둘의 생일' 하나로(웹·서버 알림과 같은 이름). 달력 위 띠와 디데이 위젯이 같이 쓴다 */
+    fun joinTwins(list: List<Anniversary>): List<Anniversary> {
+        val out = ArrayList<Anniversary>()
+        for (a in list) {
+            val twin = if (a.kind == "birthday" && !a.star) out.indexOfFirst { it.kind == "birthday" && it.date == a.date } else -1
+            if (twin >= 0) out[twin] = out[twin].copy(label = "둘의 생일") else out += a
+        }
+        return out
+    }
 }
 
 /** 한 주에 놓인 막대 */

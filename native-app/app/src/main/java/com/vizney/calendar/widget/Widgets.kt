@@ -23,6 +23,7 @@ import com.vizney.calendar.R
 import com.vizney.calendar.data.AuthState
 import com.vizney.calendar.data.Repo
 import com.vizney.calendar.data.Snapshot
+import com.vizney.calendar.domain.Anniversary
 import com.vizney.calendar.domain.Bar
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.ui.theme.categoryColor
@@ -38,7 +39,7 @@ import java.time.YearMonth
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * 홈 화면 위젯 둘(2026-12-30 사용자 "위젯을 만들어보자. 달력이랑 투두리스트 있으면 좋겠어"): 달력, 할 일.
+ * 홈 화면 위젯 셋: 달력, 할 일(2026-12-30 사용자 "위젯을 만들어보자. 달력이랑 투두리스트 있으면 좋겠어"), 디데이(2026-12-31 "디데이 위젯 추가").
  * 폰의 사본(Repo.data)을 그대로 그린다. 앱에서 바뀌면 바로, 상대가 바꾼 것은 30분에 한 번(updatePeriodMillis) 받아 와서 다시 그린다.
  * 위젯은 홈 화면 앱이 그리므로 글꼴은 폰 글꼴이고, 색은 values·values-night 의 widget_* 를 따라 다크 모드가 저절로 된다.
  */
@@ -67,11 +68,12 @@ object Widgets {
         runCatching { updateAppWidget(id, views()) }.onSuccess { drawn[id] = key }.onFailure { drawn.remove(id) }
     }
 
-    /** force = 같은 내용이어도 보낸다. months = 달력 위젯도 */
-    suspend fun refresh(context: Context, force: Boolean = false, months: Boolean = true) = withContext(Dispatchers.Default) {
-        val monthIds = if (months) ids(context, MonthWidget::class.java) else IntArray(0)
+    /** force = 같은 내용이어도 보낸다. todosOnly = 할 일 위젯만 */
+    suspend fun refresh(context: Context, force: Boolean = false, todosOnly: Boolean = false) = withContext(Dispatchers.Default) {
+        val monthIds = if (todosOnly) IntArray(0) else ids(context, MonthWidget::class.java)
+        val ddays = if (todosOnly) IntArray(0) else ids(context, DdayWidget::class.java)
         val todos = ids(context, TodoWidget::class.java)
-        if (monthIds.isEmpty() && todos.isEmpty()) return@withContext
+        if (monthIds.isEmpty() && todos.isEmpty() && ddays.isEmpty()) return@withContext
         // 나란히 그리다가 옛 내용이 나중에 덮이지 않게 한 번에 하나씩, 그릴 때의 최신 값으로
         drawing.withLock {
             val auth = Repo.auth.value
@@ -84,6 +86,15 @@ object Widgets {
                 val rows = s?.let { WidgetData.todos(it, today, justDone) }
                 val old = s?.let { WidgetData.oldTodos(it, today).size } ?: 0
                 for (id in todos) m.draw(id, listOf(rows, old, today), force) { todo(context, rows, today, old) }
+            }
+            if (ddays.isNotEmpty()) {
+                val list = s?.let { WidgetData.ddays(it, today) }
+                val key = list?.map { listOf(it.key, it.label, it.dday, it.star) }
+                for (id in ddays) {
+                    val w = width(context, m, id)
+                    val h = height(context, m, id)
+                    m.draw(id, listOf(key, today, w, h), force) { dday(context, list, w, h) }
+                }
             }
             for (id in monthIds) {
                 val shown = shownMonth(context, id, today)
@@ -101,6 +112,14 @@ object Widgets {
         val land = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val h = o.getInt(if (land) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
         return if (h > 0) h else 380
+    }
+
+    /** 세로 화면에서의 위젯 너비(dp) */
+    private fun width(context: Context, m: AppWidgetManager, id: Int): Int {
+        val o = m.getAppWidgetOptions(id)
+        val land = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val w = o.getInt(if (land) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+        return if (w > 0) w else 160
     }
 
     // ---- 넘겨 보는 달 ----
@@ -265,6 +284,50 @@ object Widgets {
         if (b.contLeft) v.setViewVisibility(R.id.bar_edge, View.GONE)
         v.setTextViewText(R.id.bar_text, b.occ.event.title)
         return v
+    }
+
+    // ---- 디데이 ----
+
+    /** 하트를 켠 일정까지 남은 날. 위젯 크기에 따라 하나 크게·한 줄·목록(WidgetData.ddayShape). list = null 이면 로그인 전 */
+    fun dday(context: Context, list: List<Anniversary>?, width: Int, height: Int): RemoteViews {
+        if (list.isNullOrEmpty()) {
+            val v = RemoteViews(context.packageName, R.layout.widget_dday_empty)
+            v.setTextViewText(R.id.empty, if (list == null) AUTH_TEXT else "일정 제목 옆 하트를 켜면\n여기에 D-day 가 보여요")
+            v.setOnClickPendingIntent(R.id.empty, open(context, "./#/"))
+            return v
+        }
+        val shape = WidgetData.ddayShape(width, height, list.size)
+        if (shape != DdayShape.LIST) {
+            val v = RemoteViews(context.packageName, when (shape) {
+                DdayShape.LINE -> R.layout.widget_dday_line
+                DdayShape.SMALL -> R.layout.widget_dday_small
+                else -> R.layout.widget_dday_one
+            })
+            ddayText(context, v, list[0])
+            // 제목은 자리가 넉넉할 때만 두 줄
+            if (shape == DdayShape.ONE && height >= 160) v.setInt(R.id.text, "setMaxLines", 2)
+            return v
+        }
+        val v = RemoteViews(context.packageName, R.layout.widget_dday_list)
+        v.removeAllViews(R.id.rows)
+        list.take(WidgetData.ddayRows(height)).forEachIndexed { i, a ->
+            v.addView(R.id.rows, RemoteViews(context.packageName, R.layout.widget_dday_row).apply {
+                ddayText(context, this, a)
+                if (i == 0) setViewVisibility(R.id.line, View.INVISIBLE)
+            })
+        }
+        return v
+    }
+
+    /** 누르면 '다가오는 날' 목록의 줄과 같은 곳: 매년 돌아오는 기념일은 제안 화면, 그 밖은 그 일정 */
+    private fun ddayText(context: Context, v: RemoteViews, a: Anniversary) {
+        // 1년 안의 날이고 D-day 가 옆에 있어 연도는 쓰지 않는다(달력 위 띠와 같게)
+        val day = Dates.formatDay(a.date)
+        v.setTextViewText(R.id.num, a.ddayLabel)
+        v.setTextViewText(R.id.text, a.label)
+        v.setTextViewText(R.id.date, day)
+        v.setContentDescription(R.id.open, "${a.label}, ${a.ddayLabel}, $day")
+        v.setOnClickPendingIntent(R.id.open, open(context, if (a.star) "./#/event/${a.event.id}?d=${a.date}" else "./#/anniversary?e=${a.event.id}&d=${a.date}"))
     }
 
     // ---- 할 일 ----

@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vizney.calendar.domain.Anniversaries
 import com.vizney.calendar.domain.Anniversary
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.ui.theme.LocalPalette
@@ -140,15 +141,8 @@ private fun LabelAndDate(label: String, date: String, modifier: Modifier = Modif
     }
 }
 
-/** 띠에 보일 것: 두 사람 생일이 같은 날이면 '둘의 생일' 하나로(웹·서버 알림과 같은 이름) */
-fun bandItems(list: List<Anniversary>): List<Anniversary> {
-    val out = ArrayList<Anniversary>()
-    for (a in list) {
-        val twin = if (a.kind == "birthday" && !a.star) out.indexOfFirst { it.kind == "birthday" && it.date == a.date } else -1
-        if (twin >= 0) out[twin] = out[twin].copy(label = "둘의 생일") else out += a
-    }
-    return out.take(BAND_MAX)
-}
+/** 띠에 보일 것: 가까운 순으로 BAND_MAX 개 */
+fun bandItems(list: List<Anniversary>): List<Anniversary> = Anniversaries.joinTwins(list).take(BAND_MAX)
 
 /** 개발자 옵션에서 애니메이션을 끈 기기는 넘기지 않는다 */
 private fun animationsOn(ctx: android.content.Context): Boolean =
