@@ -8,7 +8,8 @@ import { useToday } from '../lib/useToday';
 import { isDemo } from '../lib/config';
 import { enablePush, pushState, type PushResult } from '../lib/push';
 import type { AiStatus } from '../lib/ai';
-import { addedLabel, buildTalk, groupLabel, isMineMsg, targetsOf, type AiAdded, type AiChatMsg, type AiNews } from '../lib/talk';
+import { addedLabel, buildTalk, groupLabel, isMineMsg, sortingNews, targetsOf, type AiAdded, type AiChatMsg, type AiNews } from '../lib/talk';
+import { talkBox, useTalkBox } from '../lib/talkBox';
 import { BotAvatar, Face } from './BotAvatar';
 import { Icon, Nav, SettingsButton } from './ui';
 
@@ -19,6 +20,9 @@ const PUSH_TEXT: Partial<Record<PushResult, string>> = {
   denied: '알림이 막혀 있어요. 폰 설정에서 이 앱의 알림을 허용해 주세요.',
   'not-ready': '이 앱은 아직 알림을 받을 수 없어요. 앱 새 버전을 받아 주세요.',
 };
+
+/** 사본이 없는 첫 방문에 나눈 말을 기다리는 시간. 넘으면 있는 것만으로 보인다 */
+const WAIT_MS = 2_500;
 
 function when(iso: string, today: string): string {
   const t = Date.parse(iso);
@@ -48,10 +52,14 @@ export function ActivityView() {
   const today = useToday();
   // 이번에 열었을 때 기준으로 '새 알림' 줄을 둔다
   const seenBefore = useRef(me?.prefs.seenAt ?? '');
-  const [chat, setChat] = useState<AiChatMsg[]>([]);
-  const [news, setNews] = useState<AiNews[]>([]);
+  // 나눈 말·정리는 화면 밖(talkBox)에 있어 다시 열면 지난번 모습 그대로 바로 보인다
+  if (me) talkBox.open(me.userId);
+  const { chat, news, ready, loaded, sorting } = useTalkBox();
+  const setChat = talkBox.setChat;
+  // 상대 소식을 정리하는 동안은 카드 대신 '•••' 로. 첫 그림부터 그래야 해서 부르기 전에도 정리 중으로 본다
+  const [asked, setAsked] = useState(false);
+  const sortSince = sorting ?? (asked ? null : seenBefore.current);
   const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
-  const [status, setStatus] = useState<AiStatus | null>(null);
   const [text, setText] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -61,31 +69,30 @@ export function ActivityView() {
     markActivitySeen();
   }, [activity, markActivitySeen]);
 
-  // 내가 AI 와 나눈 말·AI 를 부를 수 있는지는 열 때 한 번 받아 온다(옛 서버면 조용히 비운다)
+  // 내가 AI 와 나눈 말·AI 를 부를 수 있는지는 열 때마다 뒤에서 새로 받는다(옛 서버면 조용히 비운다)
   useEffect(() => {
-    let live = true;
+    const slow = window.setTimeout(talkBox.giveUp, WAIT_MS);
     repo
       .ai<{ list: AiChatMsg[] }>('aiChat', { shared: true })
-      .then((r) => live && setChat(r.list ?? []))
-      .catch(() => {});
+      .then((r) => talkBox.gotChat(r.list ?? []))
+      .catch(talkBox.giveUp);
     repo
       .ai<AiStatus>('aiStatus')
-      .then((st) => live && setStatus(st))
+      .then((st) => talkBox.setReady(st.ready))
       .catch(() => {});
-    // 상대 소식 정리: 이번에 열기 전에 본 뒤로 쌓인 것만(정리하는 동안은 카드로 보이다가 바뀐다)
-    repo
-      .ai<{ list: AiNews[] }>('aiNews', { since: seenBefore.current })
-      .then((r) => live && setNews(r.list ?? []))
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
+    // 상대 소식 정리: 이번에 열기 전에 본 뒤로 쌓인 것만
+    void talkBox.sort(seenBefore.current, (since) => repo.ai<{ list: AiNews[] }>('aiNews', { since }).then((r) => r.list ?? []));
+    setAsked(true);
+    return () => window.clearTimeout(slow);
   }, [repo]);
 
   const eventIds = useMemo(() => new Set(events.map((e) => e.id)), [events]);
   const memoIds = useMemo(() => new Set(memos.map((m) => m.id)), [memos]);
   const diaryIds = useMemo(() => new Set(diary.map((d) => d.id)), [diary]);
-  const items = useMemo(() => buildTalk(activity, chat, me?.userId, seenBefore.current, today, news), [activity, chat, me?.userId, today, news]);
+  const items = useMemo(() => {
+    const wait = aiOn && ready !== false && sortSince !== null ? sortingNews(activity, partner, me?.role, sortSince, news) : null;
+    return buildTalk(activity, chat, me?.userId, seenBefore.current, today, wait ? [...news, wait] : news);
+  }, [activity, chat, me?.userId, me?.role, partner, today, news, aiOn, ready, sortSince]);
   const waiting = chat.some((m) => m.sending);
 
   // 처음과 새 말이 붙을 때 맨 아래로(위로 올려 읽는 중이면 그대로)
@@ -163,7 +170,7 @@ export function ActivityView() {
   };
 
   // 입력 칸: AI 를 켜고 부를 키가 있어야 쓴다. 아니면 켜는 길 하나만
-  const canAsk = aiOn && status?.ready !== false;
+  const canAsk = aiOn && ready !== false;
   const hint = alone || !partner ? '브리핑에 답하거나 물어보기' : 'AI 에게 말하기 · 둘이 같이 봐요';
 
   const aiBubble = (a: Activity) => {
@@ -269,7 +276,7 @@ export function ActivityView() {
               <span className="author">
                 <b>{botName}</b> · {partner ? `${withNim(partner.name)} 소식` : '상대방 소식'}
               </span>
-              <div className="bubble">{n.body}</div>
+              <div className="bubble">{n.body || <span className="typing">•••</span>}</div>
               <span className="talk-under">
                 {targets.map((t) => (
                   <button type="button" key={t.id} className="talk-link" disabled={!linked(t)} onClick={() => open(t)}>
@@ -400,7 +407,7 @@ export function ActivityView() {
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
         }}
       >
-        {empty ? (
+        {!loaded ? null : empty ? (
           <p className="empty">
             {aiOn
               ? alone || !partner

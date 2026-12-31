@@ -333,6 +333,8 @@ export function seed(today = todayLocal()): DemoData {
 
 // 브라우저 저장소가 막힌 환경(미리보기 등)에서도 돌아가게 메모리로 물러선다
 let memory: DemoData | null = null;
+/** 미리보기에서 정리한 소식(실제 서버는 정리를 남겨 두고 늘 돌려준다) */
+let demoNews: unknown[] = [];
 
 function load(): DemoData {
   if (memory) return memory;
@@ -720,7 +722,7 @@ export const localRepo: Repo = {
       const data = load();
       const since = typeof p.since === 'string' ? p.since : '';
       const list = data.activity.filter((a) => a.actorId === PERSON_B && a.createdAt > since && !a.kind.startsWith('ai_')).sort((x, y) => (x.createdAt < y.createdAt ? -1 : 1));
-      if (list.length < 2) return { list: [] } as T;
+      if (list.length < 2) return { list: demoNews } as T;
       const say: Partial<Record<string, (a: Activity) => string>> = {
         event_created: (a) => `'${a.title}' 일정을 넣었어요`,
         event_updated: (a) => `'${a.title}' 일정을 바꿨어요`,
@@ -731,7 +733,9 @@ export const localRepo: Repo = {
       const lines = [...new Set(list.map((a) => say[a.kind]?.(a)).filter(Boolean))];
       const body = `${lines.join('. ')}.${list.some((a) => a.kind === 'reaction') ? ' 대화에 반응도 남겼어요.' : ''}`;
       const targets = list.filter((a) => a.eventId).slice(-2).map((a) => a.id);
-      return { list: [{ id: 'demo-news', role: 'news', body, ids: list.map((a) => a.id), targets, createdAt: list[list.length - 1].createdAt }] } as T;
+      await new Promise((ok) => setTimeout(ok, 900)); // 실제처럼 정리하는 데 잠깐 걸린다
+      demoNews = [{ id: 'demo-news', role: 'news', body, ids: list.map((a) => a.id), targets, createdAt: list[list.length - 1].createdAt }];
+      return { list: demoNews } as T;
     }
     if (fn === 'aiChat' || fn === 'askAi' || fn === 'undoAiGuide' || fn === 'undoAiAdd') {
       // 미리보기: 알림 탭 AI 대화를 이 기기에만 흉내 낸다(실제 서버는 AI 가 읽고 답하며 지침에 담는다). 둘이 같이 보는 대화라 하늘이 물은 말도 하나 둔다

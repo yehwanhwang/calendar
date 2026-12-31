@@ -51,7 +51,7 @@ npm run serve                  # dist + 진짜 서버 규칙(/api, 가짜 카카
 bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 등은 그대로) → 커밋하고 main 에 올리면 배포
 ```
 
-- 크롬으로 화면 흐름 보기(`node tools/이름.mjs dist 캡처폴더`, `/usr/bin/google-chrome`): `flow`(폰 화면 전체), `flow-wide`, `flow-tabs`, `flow-postpone`, `flow-pdf`, `flow-video`, `flow-upload`, `flow-talk-save`, `flow-hush`(보고 있는 방 알림), `e2e-sheet`(두 폰·초대), `e2e-share`(겹쳐 고치기·인터넷 끊김·혼자 쓰다 들어오기), `native-sim`. 예시 데이터 검사는 시계를 2026-12-18 로 고정해(`tools/common.mjs` 의 `TODAY`) 월말에도 돈다.
+- 크롬으로 화면 흐름 보기(`node tools/이름.mjs dist 캡처폴더`, `/usr/bin/google-chrome`): `flow`(폰 화면 전체), `flow-wide`, `flow-tabs`, `flow-postpone`, `flow-pdf`, `flow-video`, `flow-upload`, `flow-talk-save`, `flow-hush`(보고 있는 방 알림), `flow-talk-open`(대화 탭 열 때 옛 카드가 안 비치는지), `e2e-sheet`(두 폰·초대), `e2e-share`(겹쳐 고치기·인터넷 끊김·혼자 쓰다 들어오기), `native-sim`. 예시 데이터 검사는 시계를 2026-12-18 로 고정해(`tools/common.mjs` 의 `TODAY`) 월말에도 돈다.
 - `source/src/lib/` 의 규칙 파일은 서버도 가져다 쓴다. 그 파일만 고쳐도 서버가 다시 배포된다(`server.yml` 의 paths).
 - 커밋 author: `yehwanhwang <yehwanhwang@users.noreply.github.com>`.
 - 이 작업 환경에서 GitHub API 중 Actions·Pages·Secrets 는 막혀 있다. 빌드 결과는 `commits/{sha}/check-runs`, Releases API, `ci-logs` 브랜치로 본다.
@@ -306,6 +306,7 @@ bash scripts/deploy-site.sh    # dist 를 저장소 맨 위로 옮김(config.js 
 
 - **AI 대화를 둘이 같이 본다**(2026-12-21 사용자: "AI 같이 쓰는 데 대화를 한 쪽에서만 보니까 어색해", 시안 그림 프로젝트 파일 `ai-news/` Ⓒ). 둘이 쓰는 동안 남긴 말·답에 `shared: true` 를 붙이고 `aiChat({ shared: true })` 가 두 사람에게 준다(shared 를 안 보내는 옛 APK 에는 내 말만, 상대 말을 내 말처럼 그리지 않게)(각 줄 `userId` = 말한 사람, 답이면 물은 사람). 그 전에 '나만 보여요'로 남긴 말(shared 없음)과 혼자일 때 한 말은 계속 쓴 사람만 본다. 상대가 한 말은 왼쪽에 프사·이름(웹 `.talk-partner`, 앱 `ChatLine`), AI 답은 물은 사람에게 한다(`pairTone(role)`). '내 지침에 담았어요' 줄은 말한 사람에게만 내려보내고(지침은 사람마다), 넣은 일정·할 일의 '되돌리기'도 말한 사람만. 상대가 AI 와 말해도 폰 알림은 없고 '새 알림' 줄 뒤로 보인다.
 - **상대 소식을 AI 가 정리**(2026-12-21 사용자: "상대방이 바꾼 일정이나 댓글 등 기존의 알림 항목들도 AI가 설명해주는 방식, 너무 자잘하게 말고 적당히 정제해서", 시안 Ⓐ). 비서 탭을 열 때 화면이 `aiNews({ since: 열기 전 본 시각 })` 를 부른다. 서버는 그 뒤·지난 정리 뒤·3일 안의 상대 알림(받는 범위 안, `NEWS_LABEL` 종류)이 `NEWS_MIN`(2)개 이상이면 AI 가 1~3문장으로 정리(`kind: 'news'`, 주어 없이, 바뀐 날짜·시간과 남긴 말 위주, 체크·반응은 줄이거나 뺌, 바뀐 일정은 지금 값을 함께 보냄)하고 단추로 보일 알림(`targets`, 최대 3)을 고른다. aichat 표에 `role: 'news'`(받는 사람 것, 상대에게 안 보임, `upTo` = 정리한 마지막 알림 시각)로 남긴다. 상대가 남긴 말(댓글)은 상대도 AI 를 켰을 때만 그대로 보낸다. AI 를 껐거나 키가 없거나 하나뿐이면 정리하지 않고 지금처럼 카드. 화면은 정리한 알림을 줄기에서 빼고 '○○님 소식' 말풍선 + 단추 + '하나씩 보기 n'(펼치면 원래 카드, 같은 종류는 묶음)으로 보인다. 규칙 웹 `talk.ts` 의 `buildTalk(…, news)`·`groupNews`, 앱 `Talk.build(…, news)`·`TalkItem.Digest`. 댓글을 정리에서 빼려면(시안 Ⓑ) `NEWS_QUOTES = false`.
+- **열 때 화면이 바뀌지 않게**(2026-12-31 사용자 "대화탭에 들어가면 처음에 예전 알림 형태로 보였다가 합쳐져서 보기 불편해"): 나눈 말·정리는 화면 밖 사본에 두어(웹 `src/lib/talkBox.ts`, 앱 `data/TalkBox.kt` = `talk.json`, 로그아웃·연결 해제 때 지움) 다시 열면 지난번 모습 그대로 바로 보이고, 새 것은 뒤에서 받는다. 새 소식을 정리하는 동안은 카드 대신 그 자리에 '○○님 소식 •••'(`sortingNews`, 앱 `Talk.sorting`: 서버 `pendingNews` 와 같은 규칙. '하나씩 보기'는 이때도 됨), 정리를 못 하면 카드로. 사본이 없는 첫 방문은 나눈 말을 받을 때까지(최대 2.5초) 비워 둔다. 정리하는 사이 또 열면 서버도 새로 정리하지 않고 같이 기다린다. 묻고 답을 기다리는 동안 다른 탭에 가도 답을 받는다.
 
 ## 내 AI 키: 사람마다 Claude 또는 ChatGPT (2026-12-18)
 

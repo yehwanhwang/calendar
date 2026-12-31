@@ -35,7 +35,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vizney.calendar.data.Repo
 import com.vizney.calendar.data.Snapshot
+import com.vizney.calendar.data.TalkBox
 import com.vizney.calendar.domain.Activity
 import com.vizney.calendar.domain.AiAdded
 import com.vizney.calendar.domain.AiChatMsg
@@ -128,20 +128,26 @@ fun ActivityScreen() {
     val seen = remember { s.me?.prefs?.seenAt ?: "" }
     val alone = rememberAlone(s)
     val aiOn = s.me?.prefs?.aiConsent != null
-    val chat = remember { mutableStateListOf<AiChatMsg>() }
-    val news = remember { mutableStateListOf<AiNews>() }
+    // 나눈 말·정리는 화면 밖(TalkBox)에 있어 다시 열면 지난번 모습 그대로 바로 보인다
+    val chat = TalkBox.chat
+    val news = TalkBox.news
+    val ready = TalkBox.ready
     val unfolded = remember { mutableStateMapOf<String, Boolean>() }
-    var ready by remember { mutableStateOf<Boolean?>(null) }
+    // 상대 소식을 정리하는 동안은 카드 대신 '•••' 로. 첫 그림부터 그래야 해서 부르기 전에도 정리 중으로 본다
+    var asked by remember { mutableStateOf(false) }
+    val sortSince = TalkBox.sorting ?: if (asked) null else seen
     var draft by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val scopeSeen = s.shownActivity.maxOfOrNull { it.createdAt }
     /** 둘이 나눈 말을 다시 받는다. 보내는 중이거나 못 보낸 내 말은 그대로 둔다 */
     suspend fun loadChat() {
         try {
             val list = (Repo.callFn("aiChat", buildJsonObject { put("shared", true) }) as? JsonObject)?.get("list") as? JsonArray
-            val got = list?.mapNotNull { chatOf(it) } ?: return
+            val got = list?.mapNotNull { chatOf(it) } ?: run { TalkBox.loaded = true; return }
             val local = chat.filter { m -> (m.sending || m.failed != null) && got.none { it.id == m.id } }
             if (chat.toList() != got + local) { chat.clear(); chat.addAll(got + local) }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+            TalkBox.loaded = true
+            TalkBox.save()
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { TalkBox.loaded = true }
     }
     // 켜 둔 채로도 상대가 AI 와 나눈 말이 보이게: 새 소식이 오면 바로, 아니면 30초마다(앱을 보고 있을 때만)
     val life = LocalContext.current as? androidx.lifecycle.LifecycleOwner
@@ -154,16 +160,24 @@ fun ActivityScreen() {
         }
     }
     LaunchedEffect(Unit) {
-        try { ready = loadAiStatus().ready } catch (e: CancellationException) { throw e } catch (e: Exception) { }
-        // 상대 소식 정리: 이번에 열기 전에 본 뒤로 쌓인 것만(정리하는 동안은 카드로 보이다가 바뀐다)
-        try {
-            val list = (Repo.callFn("aiNews", buildJsonObject { put("since", seen) }) as? JsonObject)?.get("list") as? JsonArray
-            news.clear(); list?.mapNotNull { newsOf(it) }?.let { news.addAll(it) }
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+        launch { try { TalkBox.ready = loadAiStatus().ready } catch (e: CancellationException) { throw e } catch (e: Exception) { } }
+        // 사본이 없는 첫 방문에 인터넷이 느리면 있는 것만으로 보인다
+        launch { kotlinx.coroutines.delay(2_500); TalkBox.loaded = true }
+        // 상대 소식 정리: 이번에 열기 전에 본 뒤로 쌓인 것만
+        launch {
+            TalkBox.sort(seen) { since ->
+                ((Repo.callFn("aiNews", buildJsonObject { put("since", since) }) as? JsonObject)?.get("list") as? JsonArray)?.mapNotNull { newsOf(it) }
+            }
+            asked = true // 정리가 끝난 뒤에(그 전에 바꾸면 카드가 한 번 비친다)
+        }
     }
     val activity = remember(s.activity, s.me?.prefs?.notify) { s.shownActivity.sortedByDescending { it.createdAt }.take(200) }
     LaunchedEffect(activity.firstOrNull()?.id) { Repo.markActivitySeen() }
-    val items = remember(activity, chat.toList(), news.toList()) { Talk.build(activity, chat.toList(), s.userId, seen, news = news.toList()) }
+    val items = remember(activity, chat.toList(), news.toList(), s.partner?.userId, aiOn, ready, sortSince) {
+        val sorted = news.toList()
+        val wait = if (aiOn && ready != false && sortSince != null) Talk.sorting(activity, s.partner?.userId, s.me?.role, sortSince, sorted) else null
+        Talk.build(activity, chat.toList(), s.userId, seen, news = sorted + listOfNotNull(wait))
+    }
     val waiting = chat.any { it.sending }
     val list = rememberLazyListState()
     // 대화처럼 아래부터(reverseLayout: 0번 = 가장 새것). 새 말이 붙으면 맨 아래로
@@ -173,13 +187,15 @@ fun ActivityScreen() {
         val at = chat.firstOrNull { it.id == id }?.createdAt ?: Dates.nowIso()
         chat.removeAll { it.id == id }
         chat += AiChatMsg(id, "me", body, at, sending = true, userId = s.userId)
-        scope.launch {
+        // 답을 기다리는 동안 다른 탭에 가도 끊기지 않게 화면 밖에서 돈다
+        Repo.scope.launch {
             try {
                 val r = Repo.callFn("askAi", buildJsonObject { put("id", id); put("text", body) }) as? JsonObject
                 val mine = chatOf(r?.get("mine"))
                 val reply = chatOf(r?.get("reply"))
                 chat.removeAll { it.id == id || it.id == reply?.id }
                 listOfNotNull(mine, reply).let { chat.addAll(it) }
+                TalkBox.save()
                 // AI 가 일정·할 일을 넣었으면 달력에도 바로 보이게
                 if (reply?.added?.isNotEmpty() == true) Repo.pull()
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -192,7 +208,7 @@ fun ActivityScreen() {
         try {
             val r = chatOf((Repo.callFn("undoAiGuide", buildJsonObject { put("id", m.id) }) as? JsonObject)?.get("reply"))
             val i = chat.indexOfFirst { it.id == m.id }
-            if (r != null && i >= 0) chat[i] = r
+            if (r != null && i >= 0) { chat[i] = r; TalkBox.save() }
             Repo.emitError("담기 전 지침으로 되돌렸어요.")
         } catch (e: CancellationException) { throw e } catch (e: Exception) { Repo.emitError(e.message ?: "다시 해 주세요.") }
     }
@@ -201,7 +217,7 @@ fun ActivityScreen() {
         try {
             val r = chatOf((Repo.callFn("undoAiAdd", buildJsonObject { put("id", m.id) }) as? JsonObject)?.get("reply"))
             val i = chat.indexOfFirst { it.id == m.id }
-            if (r != null && i >= 0) chat[i] = r
+            if (r != null && i >= 0) { chat[i] = r; TalkBox.save() }
             Repo.pull()
             Repo.emitError("넣은 것을 뺐어요.")
         } catch (e: CancellationException) { throw e } catch (e: Exception) { Repo.emitError(e.message ?: "다시 해 주세요.") }
@@ -210,7 +226,7 @@ fun ActivityScreen() {
     Column(Modifier.fillMaxSize()) {
         TabHeader("대화")
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (items.isEmpty()) {
+            if (!TalkBox.loaded) Unit else if (items.isEmpty()) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         when {
@@ -427,7 +443,7 @@ private fun Digest(d: TalkItem.Digest, s: Snapshot, expanded: Boolean, onToggle:
     val p = LocalPalette.current
     Column(Modifier.fillMaxWidth()) {
         AiLine(s, first = true, label = "${s.partnerCall} 소식") {
-            Bubble(d.n.body)
+            if (d.n.body.isEmpty()) Bubble("•••", muted = true) else Bubble(d.n.body)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (t in d.targets) LinkChip(t.title.ifBlank { "제목 없음" }, enabled = linked(t, s)) { open(t, s) }
                 Text(timeOf(d.n.createdAt), style = T.sans(11.sp), color = p.muted, modifier = Modifier.align(Alignment.CenterVertically))
