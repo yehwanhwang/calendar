@@ -102,6 +102,21 @@ class WidgetDataTest {
         assertEquals(listOf("어제 것", "세탁소", "장보기"), WidgetData.todos(s, today, setOf("세탁소")).filter { it.from == null }.map { it.text }.take(3))
     }
 
+    /** 날짜와 일정 이름은 묶음 머리에 한 번만 */
+    @Test fun todosAreGroupedUnderOneHead() {
+        val s = snap(
+            ev("t0", "2026-12-29", cat = "todo", items = listOf(item("어제 것"))),
+            ev("t", "2026-12-31", cat = "todo", items = listOf(item("장보기"), item("세탁소"))),
+            ev("온천", "2026-12-31", items = listOf(item("아이젠"), item("수건"))),
+            ev("저녁", "2026-12-31", items = listOf(item("선물"))),
+            ev("산행", "2027-01-03", items = listOf(item("핫팩"), item("고글"))),
+        )
+        val g = WidgetData.groups(WidgetData.todos(s, today), today)
+        assertEquals(listOf("어제", "내일", "내일 · 온천", "내일 · 저녁", "2027년 1월 3일 (일) · 산행"), g.map { it.head })
+        assertEquals(listOf(listOf("어제 것"), listOf("장보기", "세탁소"), listOf("아이젠", "수건"), listOf("선물"), listOf("핫팩", "고글")), g.map { x -> x.rows.map { it.text } })
+        assertEquals(listOf("어제"), g.filter { it.late }.map { it.head })
+    }
+
     /** 어제 것까지는 그대로, 더 오래된 것은 '지난 할 일 n개' 한 줄로 접는다 */
     @Test fun oldTodosAreFolded() {
         val s = snap(
