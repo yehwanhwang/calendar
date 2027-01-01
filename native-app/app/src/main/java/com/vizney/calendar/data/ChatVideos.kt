@@ -25,6 +25,7 @@ import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
+import com.vizney.calendar.domain.AiAttach
 import com.vizney.calendar.domain.Dates
 import com.vizney.calendar.domain.DiaryPhoto
 import com.vizney.calendar.domain.VideoFile
@@ -33,6 +34,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -214,6 +216,29 @@ object ChatVideos {
             throw e
         } catch (e: Exception) {
             throw Refused(UNREADABLE)
+        } finally {
+            m.release()
+        }
+    }
+
+    /** AI 에게 보일 장면 몇 장(시간 순)과 길이. 한 장씩 뽑아 바로 줄인다(큰 동영상도 메모리를 덜 쓰게) */
+    suspend fun scenes(app: Context, uri: Uri): Pair<Long, List<Photos.Prepared>> = withContext(Dispatchers.IO) {
+        val m = MediaMetadataRetriever()
+        try {
+            m.setDataSource(app, uri)
+            val ms = m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val out = AiAttach.sceneTimes(ms).mapNotNull { t ->
+                ensureActive()
+                m.getFrameAtTime(t * 1000, MediaMetadataRetriever.OPTION_CLOSEST)?.let { Photos.prepareFrame(it) }
+            }
+            if (out.isEmpty()) throw ChatPdfs.Refused(UNREADABLE)
+            ms to out
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ChatPdfs.Refused) {
+            throw e
+        } catch (e: Exception) {
+            throw ChatPdfs.Refused(UNREADABLE)
         } finally {
             m.release()
         }

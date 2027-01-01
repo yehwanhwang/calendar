@@ -99,6 +99,7 @@ object TalkBox {
     /** 로그아웃·연결 해제: 사본도 지운다 */
     fun clear() {
         reset()
+        AskDraft.clear()
         file.delete()
     }
 }

@@ -24,6 +24,10 @@ data class AiChatMsg(
     /** 말한 사람(답이면 물은 사람). 옛 서버는 없다(= 나) */
     val userId: String? = null,
     val shared: Boolean = false,
+    /** 사람이 붙여 보낸 사진·동영상 장면·PDF(2027-01-01) */
+    val attached: AiAttached = AiAttached(),
+    /** 글 없이 붙이기만 한 말(body 는 '사진 2장'처럼 옛 앱이 보일 글이라 그리지 않는다) */
+    val bare: Boolean = false,
 ) {
     fun isMine(meId: String?): Boolean = userId == null || userId == meId
 }

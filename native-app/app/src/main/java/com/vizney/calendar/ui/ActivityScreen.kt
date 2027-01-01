@@ -1,12 +1,16 @@
 package com.vizney.calendar.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -23,13 +27,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,8 +49,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -52,22 +62,33 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vizney.calendar.data.AskDraft
+import com.vizney.calendar.data.ChatPdfs
 import com.vizney.calendar.data.Repo
 import com.vizney.calendar.data.Snapshot
 import com.vizney.calendar.data.TalkBox
+import com.vizney.calendar.data.json
 import com.vizney.calendar.domain.Activity
 import com.vizney.calendar.domain.AiAdded
+import com.vizney.calendar.domain.AiAttach
+import com.vizney.calendar.domain.AiAttached
 import com.vizney.calendar.domain.AiChatMsg
+import com.vizney.calendar.domain.AiClip
 import com.vizney.calendar.domain.AiNews
+import com.vizney.calendar.domain.ChatFile
 import com.vizney.calendar.domain.Dates
+import com.vizney.calendar.domain.DiaryPhoto
 import com.vizney.calendar.domain.Labels
+import com.vizney.calendar.domain.PdfFile
 import com.vizney.calendar.domain.Talk
 import com.vizney.calendar.domain.TalkItem
+import com.vizney.calendar.domain.VideoFile
 import com.vizney.calendar.ui.theme.LocalPalette
 import com.vizney.calendar.ui.theme.T
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -84,7 +105,16 @@ import java.util.UUID
 // 아래 입력 칸에서 AI 에게 답하거나 묻는다(서버 askAi, 나에게만 보인다). 앞으로도 지킬 말은 AI 가 내 지침에 담고 '되돌리기'를 보인다.
 // 말 속에 날짜가 정해진 약속·할 일이 있으면 AI 가 일정·할 일로 바로 넣고 답 아래에 보인다(누르면 그 일정·날짜, '되돌리기' = undoAiAdd).
 // 2026-12-21: AI 대화는 둘이 같이 본다(상대가 한 말은 왼쪽에 프사·이름, 되돌리기·지침 줄은 말한 사람만).
+// 2027-01-01: 입력 칸 왼쪽 + 로 사진·동영상·PDF 를 붙여 부탁한다(data/AskDraft.kt). AI 가 읽고 일정·할 일로 넣는다.
 // 상대가 한 일이 둘 이상 쌓였으면 열 때 AI 가 정리한 말풍선 하나로(서버 aiNews), 원래 카드는 '하나씩 보기'로 펼친다.
+
+private fun attachedOf(o: JsonObject): AiAttached = runCatching {
+    AiAttached(
+        photos = o["photos"]?.let { json.decodeFromJsonElement(ListSerializer(DiaryPhoto.serializer()), it) }.orEmpty(),
+        clip = o["clip"]?.let { json.decodeFromJsonElement(AiClip.serializer(), it) }?.takeIf { it.photos.isNotEmpty() },
+        files = o["files"]?.let { json.decodeFromJsonElement(ListSerializer(ChatFile.serializer()), it) }.orEmpty(),
+    )
+}.getOrDefault(AiAttached())
 
 private fun chatOf(e: JsonElement?): AiChatMsg? {
     val o = e as? JsonObject ?: return null
@@ -108,6 +138,8 @@ private fun chatOf(e: JsonElement?): AiChatMsg? {
         guideUndone = (g?.get("undone") as? JsonPrimitive)?.booleanOrNull ?: false,
         added = added,
         addedUndone = (ad?.get("undone") as? JsonPrimitive)?.booleanOrNull ?: false,
+        attached = attachedOf(o),
+        bare = (o["bare"] as? JsonPrimitive)?.booleanOrNull ?: false,
     )
 }
 
@@ -118,6 +150,7 @@ private fun newsOf(e: JsonElement?): AiNews? {
     return AiNews(id = str("id") ?: return null, body = str("body") ?: return null, ids = ids("ids"), targets = ids("targets"), createdAt = str("createdAt") ?: return null)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActivityScreen() {
     val p = LocalPalette.current
@@ -183,14 +216,19 @@ fun ActivityScreen() {
     // 대화처럼 아래부터(reverseLayout: 0번 = 가장 새것). 새 말이 붙으면 맨 아래로
     LaunchedEffect(items.size, waiting) { if (items.isNotEmpty()) list.animateScrollToItem(0) }
 
-    fun ask(id: String, body: String) {
+    fun ask(id: String, body: String, att: AiAttached = AiAttached()) {
         val at = chat.firstOrNull { it.id == id }?.createdAt ?: Dates.nowIso()
         chat.removeAll { it.id == id }
-        chat += AiChatMsg(id, "me", body, at, sending = true, userId = s.userId)
+        chat += AiChatMsg(id, "me", body.ifEmpty { att.text }, at, sending = true, userId = s.userId, attached = att, bare = body.isEmpty())
         // 답을 기다리는 동안 다른 탭에 가도 끊기지 않게 화면 밖에서 돈다
         Repo.scope.launch {
             try {
-                val r = Repo.callFn("askAi", buildJsonObject { put("id", id); put("text", body) }) as? JsonObject
+                val r = Repo.callFn("askAi", buildJsonObject {
+                    put("id", id); put("text", body)
+                    if (att.photos.isNotEmpty()) put("photos", json.encodeToJsonElement(ListSerializer(DiaryPhoto.serializer()), att.photos))
+                    att.clip?.let { put("clip", json.encodeToJsonElement(AiClip.serializer(), it)) }
+                    if (att.files.isNotEmpty()) put("files", json.encodeToJsonElement(ListSerializer(ChatFile.serializer()), att.files))
+                }) as? JsonObject
                 val mine = chatOf(r?.get("mine"))
                 val reply = chatOf(r?.get("reply"))
                 chat.removeAll { it.id == id || it.id == reply?.id }
@@ -223,6 +261,20 @@ fun ActivityScreen() {
         } catch (e: CancellationException) { throw e } catch (e: Exception) { Repo.emitError(e.message ?: "다시 해 주세요.") }
     }
 
+    val context = LocalContext.current
+    var attaching by remember { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf<Pair<List<DiaryPhoto>, Int>?>(null) }
+    val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(AiAttach.PHOTOS)) { uris -> AskDraft.addMedia(context, uris) }
+    val pickPdfs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> AskDraft.addPdfs(context, uris) }
+    viewing?.let { (photos, i) -> PhotoViewer(photos, i) { viewing = null } }
+    if (attaching) ModalBottomSheet(onDismissRequest = { attaching = false }, containerColor = p.bg) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 32.dp)) {
+            SheetAction(Ic.photo, "사진·동영상") { attaching = false; pickMedia.launch(orderedPhotos(AiAttach.PHOTOS, videos = true)) }
+            SheetAction(Ic.file, "PDF") { attaching = false; pickPdfs.launch(arrayOf("application/pdf")) }
+            Text("동영상은 장면만 읽어요. 소리는 듣지 못해요.", style = T.small, color = p.muted, modifier = Modifier.padding(start = 8.dp, top = 8.dp))
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         TabHeader("대화")
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -239,7 +291,7 @@ fun ActivityScreen() {
                     )
                 }
             } else LazyColumn(Modifier.fillMaxSize(), state = list, reverseLayout = true, contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)) {
-                if (waiting) item(key = "typing") { AiLine(s, first = true, label = null) { Bubble("•••", muted = true) } }
+                if (waiting) item(key = "typing") { AiLine(s, first = true, label = null) { Bubble(if (chat.any { it.sending && !it.attached.isEmpty }) "읽고 있어요 •••" else "•••", muted = true) } }
                 items(items.asReversed(), key = { it.key }) { it ->
                     when (it) {
                         is TalkItem.Day -> Text(it.label, style = T.sans(12.sp), color = p.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp))
@@ -247,7 +299,7 @@ fun ActivityScreen() {
                         is TalkItem.Ai -> AiActivity(it.a, s)
                         is TalkItem.Ann -> AnnCard(it.a, s)
                         is TalkItem.News -> NewsCard(it.list, s)
-                        is TalkItem.Chat -> ChatLine(it.m, s, onRetry = { ask(it.m.id, it.m.body) }, onUndo = { undo(it.m) }, onUndoAdd = { undoAdd(it.m) })
+                        is TalkItem.Chat -> ChatLine(it.m, s, onRetry = { ask(it.m.id, if (it.m.bare) "" else it.m.body, it.m.attached) }, onPhoto = { photos, i -> viewing = photos to i }, onUndo = { undo(it.m) }, onUndoAdd = { undoAdd(it.m) })
                         is TalkItem.Digest -> Digest(it, s, expanded = unfolded[it.n.id] == true) { unfolded[it.n.id] = unfolded[it.n.id] != true }
                     }
                 }
@@ -256,7 +308,14 @@ fun ActivityScreen() {
         // 입력 칸: AI 를 켜고 부를 키가 있어야 쓴다. 아니면 켜는 길 하나만
         if (aiOn && ready != false) {
             Divider()
+            val picked = AskDraft.items
+            if (picked.isNotEmpty()) AskTray(picked)
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier.size(46.dp).clip(CircleShape).border(1.5.dp, p.ink, CircleShape)
+                        .clickable(onClickLabel = "사진·동영상·PDF 붙이기") { attaching = true; Repo.warmUploads() },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Ic.plus, "사진·동영상·PDF 붙이기", tint = p.ink, modifier = Modifier.size(22.dp)) }
                 BasicTextField(
                     draft, { if (it.length <= 500) draft = it },
                     textStyle = T.body.copy(color = p.ink),
@@ -264,12 +323,12 @@ fun ActivityScreen() {
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                     maxLines = 5,
                     modifier = Modifier.weight(1f).heightIn(min = 46.dp).clip(RoundedCornerShape(23.dp)).border(1.5.dp, p.ink, RoundedCornerShape(23.dp)).padding(horizontal = 18.dp, vertical = 12.dp),
-                    decorationBox = { inner -> Box { if (draft.isEmpty()) Text(if (alone || s.partner == null) "브리핑에 답하거나 물어보기" else "AI 에게 말하기 · 둘이 같이 봐요", style = T.body, color = p.muted, maxLines = 1); inner() } },
+                    decorationBox = { inner -> Box { if (draft.isEmpty()) Text(if (picked.isNotEmpty()) "예: 일정에 넣어 줘" else if (alone || s.partner == null) "브리핑에 답하거나 물어보기" else "AI 에게 말하기 · 둘이 같이 봐요", style = T.body, color = p.muted, maxLines = 1); inner() } },
                 )
-                val can = draft.isNotBlank() && !waiting
+                val can = (draft.isNotBlank() || picked.isNotEmpty()) && !waiting && !AskDraft.busy
                 Box(
                     Modifier.size(46.dp).clip(CircleShape).background(if (can) p.ink else p.faint)
-                        .clickable(enabled = can, onClickLabel = "보내기") { val t = draft.trim(); draft = ""; ask(UUID.randomUUID().toString(), t) },
+                        .clickable(enabled = can, onClickLabel = "보내기") { val t = draft.trim(); draft = ""; ask(UUID.randomUUID().toString(), t, AskDraft.take()) },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Ic.send, "보내기", tint = p.onInk, modifier = Modifier.size(20.dp)) }
             }
@@ -460,9 +519,72 @@ private fun Digest(d: TalkItem.Digest, s: Snapshot, expanded: Boolean, onToggle:
     }
 }
 
+/** 사진 위 구석의 작은 글('0:42', '동영상 0:42 · 장면 6장') */
+@Composable
+private fun BoxScope.ClipTag(text: String) {
+    Text(
+        text, style = T.sans(11.sp), color = Color.White, maxLines = 1,
+        modifier = Modifier.align(Alignment.BottomStart).padding(4.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x9E000000)).padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+/** 입력 칸 위에 모아 둔 사진·동영상·PDF. 누르면 뺀다 */
+@Composable
+private fun AskTray(list: List<AskDraft.Item>) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(12.dp)
+    LazyRow(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(list, key = { it.key }) { d ->
+            val busy = d.done == null
+            val what = when (d.kind) { AskDraft.Kind.Photo -> "사진"; AskDraft.Kind.Video -> "동영상"; AskDraft.Kind.Pdf -> d.name }
+            Box(
+                Modifier.height(64.dp).width(if (d.kind == AskDraft.Kind.Pdf) 200.dp else 64.dp).clip(shape).border(1.dp, p.line, shape).background(p.soft)
+                    .clickable(onClickLabel = "$what 빼기") { AskDraft.remove(d.key) },
+            ) {
+                if (d.kind == AskDraft.Kind.Pdf) Row(Modifier.fillMaxSize().padding(start = 12.dp, end = 28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Ic.file, null, tint = p.ink, modifier = Modifier.size(20.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(d.name, style = T.sans(13.sp, FontWeight.SemiBold), color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (busy) "올리는 중" else PdfFile.size(d.size), style = T.sans(11.sp), color = p.muted)
+                    }
+                } else {
+                    val dim = Modifier.fillMaxSize().alpha(if (busy) 0.4f else 1f)
+                    d.uri?.let { UriImage(it, dim) }
+                    d.poster?.let { Image(it, null, dim, contentScale = ContentScale.Crop) }
+                    if (d.kind == AskDraft.Kind.Video) ClipTag(if (d.ms > 0) VideoFile.time(d.ms) else "동영상")
+                    if (busy) Text("•••", style = T.sans(12.sp), color = p.ink, modifier = Modifier.align(Alignment.Center))
+                }
+                Box(Modifier.align(Alignment.TopEnd).padding(3.dp).size(20.dp).clip(CircleShape).background(p.ink), contentAlignment = Alignment.Center) {
+                    Icon(Ic.close, "$what 빼기", tint = p.onInk, modifier = Modifier.size(12.dp))
+                }
+            }
+        }
+    }
+}
+
+/** 보낸 말에 붙은 것: 사진(누르면 크게), 동영상 장면, PDF(누르면 폰의 PDF 앱) */
+@Composable
+private fun AttachedView(a: AiAttached, onPhoto: (List<DiaryPhoto>, Int) -> Unit) {
+    if (a.isEmpty) return
+    val context = LocalContext.current
+    val opening by ChatPdfs.opening.collectAsState()
+    if (a.photos.isNotEmpty()) PhotoGrid(a.photos.size, ratioOf = { a.photos[it].w.toFloat() / a.photos[it].h.coerceAtLeast(1) }) { i, mod ->
+        DriveImage(a.photos[i].t, mod.clickable(onClickLabel = "크게 보기") { onPhoto(a.photos, i) }, alignment = Alignment.TopCenter)
+    }
+    a.clip?.let { c ->
+        PhotoGrid(1, ratioOf = { c.photos[0].w.toFloat() / c.photos[0].h.coerceAtLeast(1) }) { _, mod ->
+            Box(mod.clickable(onClickLabel = "장면 크게 보기") { onPhoto(c.photos, 0) }) {
+                DriveImage(c.photos[0].t, Modifier.fillMaxSize(), alignment = Alignment.TopCenter)
+                ClipTag("동영상 ${VideoFile.time(c.ms)} · 장면 ${c.photos.size}장")
+            }
+        }
+    }
+    for (f in a.files) PdfCard(f.name, if (opening == f.id) "여는 중" else "PDF · ${PdfFile.size(f.size)}", Modifier.clickable(onClickLabel = "PDF 열기") { ChatPdfs.open(context, f) })
+}
+
 /** 대화 탭에서 AI 와 나눈 말(둘이 같이 본다). 상대가 한 말은 왼쪽에 프사·이름 */
 @Composable
-private fun ChatLine(m: AiChatMsg, s: Snapshot, onRetry: () -> Unit, onUndo: () -> Unit, onUndoAdd: () -> Unit) {
+private fun ChatLine(m: AiChatMsg, s: Snapshot, onRetry: () -> Unit, onPhoto: (List<DiaryPhoto>, Int) -> Unit, onUndo: () -> Unit, onUndoAdd: () -> Unit) {
     val p = LocalPalette.current
     val mine = m.isMine(s.userId)
     if (m.role == "me" && !mine) {
@@ -471,7 +593,8 @@ private fun ChatLine(m: AiChatMsg, s: Snapshot, onRetry: () -> Unit, onUndo: () 
             Spacer(Modifier.width(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(s.nameOf(m.userId), style = T.sans(12.sp, FontWeight.Bold), color = p.ink, modifier = Modifier.padding(horizontal = 4.dp))
-                Bubble(m.body)
+                AttachedView(m.attached, onPhoto)
+                if (!m.bare) Bubble(m.body)
                 Text(timeOf(m.createdAt), style = T.sans(11.sp), color = p.muted, modifier = Modifier.padding(horizontal = 4.dp))
             }
         }
@@ -479,7 +602,8 @@ private fun ChatLine(m: AiChatMsg, s: Snapshot, onRetry: () -> Unit, onUndo: () 
     }
     if (m.role == "me") {
         Column(Modifier.fillMaxWidth().padding(start = 56.dp, end = 16.dp, top = 8.dp, bottom = 3.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Bubble(m.body, mine = true)
+            AttachedView(m.attached, onPhoto)
+            if (!m.bare) Bubble(m.body, mine = true)
             if (m.failed != null) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(m.failed, style = T.sans(11.sp), color = p.red, modifier = Modifier.weight(1f, fill = false))
                 Text("다시 보내기", style = T.sans(12.sp, FontWeight.Bold), color = p.ink, textDecoration = TextDecoration.Underline,

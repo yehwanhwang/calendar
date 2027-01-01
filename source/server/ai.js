@@ -38,10 +38,15 @@ const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 const modelOf = (small) => (small ? { model: AI_MODEL_SMALL } : { model: AI_MODEL, betas: [FALLBACK_BETA], fallbacks: 'default' });
 /** 웹 검색은 여러 번 찾아 1분을 넘기도 한다. 짧게 끊고 처음부터 다시 하면 같은 값을 두 번 내므로 길게, 한 번만 */
 const SEARCH_TIMEOUT = { timeout: 180000, maxRetries: 0 };
+/** 사진·PDF 를 읽는 답은 오래 걸린다 */
+const MEDIA_TIMEOUT = { timeout: 150000, maxRetries: 0 };
+const hasMedia = (content) => content.some((b) => b.type === 'image' || b.type === 'document');
+/** 붙인 것이 있는데 AI 가 요청을 받지 않았다(암호가 걸린 PDF, 쪽수가 너무 많은 PDF, 깨진 파일) */
+const badFile = (status, content) => (status === 400 || status === 413) && hasMedia(content);
 
 /** 화면이 보여 줄 공통 동의 문구 (각 기능이 따로 쓰지 않는다) */
 export const AI_CONSENT_TEXT =
-  'AI를 켜면, 요청한 내용(붙여 넣은 문자·캡처 사진)과 일정·탭 달력(생리 기록은 빼고) 요약·메모·일정 대화가 답을 만들기 위해 키를 넣은 AI(Claude 또는 ChatGPT)로 보내지고, 날씨·길 상황은 웹에서 찾아봐요. API로 보낸 내용은 답을 만드는 데만 쓰이고 학습에 쓰이지 않아요. 설정에서 언제든 끌 수 있어요.';
+  'AI를 켜면, 요청한 내용(붙여 넣은 문자, 보낸 사진·PDF·동영상 장면)과 일정·탭 달력(생리 기록은 빼고) 요약·메모·일정 대화가 답을 만들기 위해 키를 넣은 AI(Claude 또는 ChatGPT)로 보내지고, 날씨·길 상황은 웹에서 찾아봐요. API로 보낸 내용은 답을 만드는 데만 쓰이고 학습에 쓰이지 않아요. 설정에서 언제든 끌 수 있어요.';
 
 /** couple.js 의 handle 이 오류 코드로 돌려주도록 같은 AppError 를 쓴다 */
 export { AppError as AiError };
@@ -136,7 +141,7 @@ function clientFor(aiEnv) {
  * @param aiEnv 위 설명
  * @param opts.kind     로그·횟수 기록용 이름 (예: 'eventDraft', 'freeTime.weekly', 'anniversary.ideas')
  * @param opts.system   시스템 프롬프트(고정 문구를 앞에, 오늘 날짜처럼 바뀌는 값은 content 에)
- * @param opts.content  사용자 메시지 블록 배열 ({type:'text'} / {type:'image', source:{type:'base64',...}})
+ * @param opts.content  사용자 메시지 블록 배열 ({type:'text'} / {type:'image' | 'document'(PDF, title), source:{type:'base64',...}})
  * @param opts.schema   JSON 스키마 (additionalProperties:false, required 포함)
  * @param opts.effort   'low' | 'medium' | 'high' (기본 low)
  * @param opts.maxTokens 기본 8000
@@ -186,7 +191,7 @@ export async function aiJson(aiEnv, opts) {
         system: system,
         output_config: { effort, format: { type: 'json_schema', schema } },
         messages: [{ role: 'user', content }],
-      });
+      }, ...(hasMedia(content) ? [MEDIA_TIMEOUT] : []));
     res = await ask();
     // 드물게 답이 정한 모양을 벗어나 서버가 멈춘다. 그 답은 버리고 한 번만 다시 묻는다
     if (res.stop_reason === 'schema_enforcement_failed') res = await ask();
@@ -195,6 +200,7 @@ export async function aiJson(aiEnv, opts) {
     aiEnv.log?.(`AI 호출 실패 kind=${kind} status=${status} ${e?.message ?? e}`);
     if (status === 401 || status === 403) fail('ai_not_configured');
     if (status === 429 || status === 529) fail('ai_busy');
+    if (badFile(status, content)) fail('ai_bad_file');
     fail('ai_failed');
   }
   if (res.stop_reason === 'refusal') {
@@ -325,6 +331,7 @@ export function strictOk(schema) {
 function openAiContent(content) {
   return content.map((b) => {
     if (b.type === 'image') return { type: 'input_image', image_url: `data:${b.source.media_type};base64,${b.source.data}` };
+    if (b.type === 'document') return { type: 'input_file', filename: b.title || 'document.pdf', file_data: `data:${b.source.media_type};base64,${b.source.data}` };
     return { type: 'input_text', text: String(b.text ?? '') };
   });
 }
@@ -362,6 +369,7 @@ async function openAiCall(aiEnv, { kind, instructions, content, effort, maxToken
     aiEnv.log?.(`AI 호출 실패 kind=${kind} openai status=${status}`);
     if (status === 401 || status === 403) fail('ai_not_configured');
     if (status === 429 || status >= 500) fail('ai_busy');
+    if (badFile(status, content)) fail('ai_bad_file');
     fail('ai_failed');
   }
   let res;
