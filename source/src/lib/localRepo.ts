@@ -1,4 +1,5 @@
 // 미리보기용 저장소: 예시 데이터로 시작하고, 이 기기의 브라우저에만 저장한다.
+import { attachText, type AiAttached } from './aiAttach';
 import type { Activity, CalEvent, Category, Comment, DiaryPost, Member, Memo, Role, TrashItem } from './types';
 import type { AuthUser, Repo, Table } from './repo';
 import { addDays, newId, todayLocal, weekday } from './dates';
@@ -762,13 +763,15 @@ export const localRepo: Repo = {
       await new Promise((ok) => setTimeout(ok, 900));
       const lasting = /앞으로|다음부터|항상|늘|짧게|빼|말고/.test(body);
       const me = load().me;
-      const mine = { id: String(p.id), role: 'me' as const, userId: me, shared: true, body, createdAt: stamp() };
+      const got = p as unknown as AiAttached;
+      const what = attachText(got);
+      const mine = { id: String(p.id), role: 'me' as const, userId: me, shared: true, body: body || what, ...(body ? {} : { bare: true }), ...(got.photos ? { photos: got.photos } : {}), ...(got.clip ? { clip: got.clip } : {}), ...(got.files ? { files: got.files } : {}), createdAt: stamp() };
       const reply = {
         id: `${String(p.id)}-r`,
         role: 'ai' as const,
         userId: me,
         shared: true,
-        body: lasting ? '알겠어요. 다음 브리핑부터 그렇게 할게요.' : '미리보기라 흉내만 내요. 실제로는 일정과 브리핑을 읽고 답해요.',
+        body: what ? `미리보기라 흉내만 내요. 실제로는 붙인 것(${what})을 읽고 부탁한 대로 일정에 넣어요.` : lasting ? '알겠어요. 다음 브리핑부터 그렇게 할게요.' : '미리보기라 흉내만 내요. 실제로는 일정과 브리핑을 읽고 답해요.',
         createdAt: stamp(),
         ...(lasting ? { guide: { note: body.slice(0, 20), undone: false } } : {}),
       };

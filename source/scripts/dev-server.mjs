@@ -2,6 +2,7 @@
 // 카카오 대신 테스트 사용자를 고르는 화면이 뜬다. 끄면 데이터도 사라진다.
 //   npm run serve   또는   npx vite-node --script scripts/dev-server.mjs [포트] [화면 폴더] [--slow] [--seoul]
 //   서버 규칙이 화면과 같이 쓰는 src/lib/*.ts 를 가져와서 node 로 바로는 안 뜬다(vite-node 로 띄운다).
+//   --ai 이면 Claude 흉내: POST /__ai 로 다음 답(JSON)을 쌓고, GET /__ai 로 무엇을 보냈는지 본다(글과 사진·PDF 크기). 쌓은 것이 없으면 짧게 답한다
 //   --seoul 이면 사진을 서울에서 받는 흉내(/storage, 멈추기는 /__seoul?down=1), /__down?on=1 이면 서버가 끊긴 흉내
 import http from 'node:http';
 import fs from 'node:fs';
@@ -14,7 +15,18 @@ const port2 = Number(args[0] || 8787);
 const root = path.resolve(args[1] || 'dist');
 const port = port2;
 const site = `http://localhost:${port}/`;
-const props = { KAKAO_REST_KEY: 'DEV', SITE_URL: site };
+const ai = process.argv.includes('--ai') ? { queue: [], seen: [] } : null;
+const props = { KAKAO_REST_KEY: 'DEV', SITE_URL: site, ...(ai ? { ANTHROPIC_API_KEY: 'sk-dev' } : {}) };
+/** Claude 흉내 */
+const fakeClaude = async (r) => {
+  const body = JSON.parse(r.payload);
+  ai.seen.push(body.messages[0].content.map((b) => (b.type === 'text' ? b.text : `<${b.type} ${b.source.data.length}>`)));
+  await new Promise((ok) => setTimeout(ok, 1500));
+  const said = ai.queue.shift() ?? { reply: '네, 알겠어요.' };
+  const out = { seen: '', reply: '', needSearch: false, focus: '', saveGuide: false, newGuide: '', guideNote: '', adds: [], marks: [], ...said };
+  const text = body.output_config?.format ? JSON.stringify(out) : 'SKIP';
+  return { code: 200, text: JSON.stringify({ id: 'msg_dev', type: 'message', role: 'assistant', model: body.model, stop_reason: 'end_turn', content: [{ type: 'text', text }], usage: { input_tokens: 1, output_tokens: 1 } }) };
+};
 const pushes = [];
 const fakeFetch = (r) => {
   if (r.url === 'https://kauth.kakao.com/oauth/token') return { code: 200, text: JSON.stringify({ access_token: `at-${r.payload.code}` }) };
@@ -32,6 +44,7 @@ const seoul = process.argv.includes('--seoul') ? fakeSupabase({ url: site.replac
 const fresh = memoryService({
   supabase: seoul,
   fetch: (r) => {
+    if (ai && r.url.startsWith('https://api.anthropic.com/v1/messages')) return fakeClaude(r);
     if (r.url.startsWith('https://fcm.googleapis.com/') || r.url.startsWith('https://fcm') || /^https:\/\/(?!kauth|kapi)/.test(r.url)) {
       pushes.push(r);
       return { code: 201, text: '{}' };
@@ -56,6 +69,17 @@ http
     if (u.pathname === '/__down') {
       down = u.searchParams.get('on') === '1';
       return res.end(String(down));
+    }
+    if (ai && u.pathname === '/__ai') {
+      let body = '';
+      req.setEncoding('utf8');
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        if (req.method === 'POST') ai.queue.push(JSON.parse(body));
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(ai.seen));
+      });
+      return;
     }
     if (down && u.pathname.startsWith('/api')) return req.socket.destroy();
     if (req.method === 'POST' && u.pathname === '/api') {

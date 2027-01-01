@@ -7,9 +7,10 @@
 // 앱은 같은 규칙을 native-app 의 domain/Talk.kt 에 둔다.
 import type { Activity, ActivityKind } from './types';
 import { addDays, formatDay, todayLocal } from './dates';
+import type { AiAttached } from './aiAttach';
 
 /** 대화 탭(예전 이름 비서·알림)에서 AI 와 나눈 말(서버 aiChat). 둘이 쓰면 상대가 나눈 말도 온다 */
-export interface AiChatMsg {
+export interface AiChatMsg extends AiAttached {
   id: string;
   /** 'me' = 사람이 한 말(누가 했는지는 userId), 'ai' = 그 답 */
   role: 'me' | 'ai';
@@ -18,6 +19,8 @@ export interface AiChatMsg {
   /** 둘이 같이 보는 말 */
   shared?: boolean;
   body: string;
+  /** 글 없이 붙이기만 한 말(body 는 '사진 2장'처럼 옛 앱이 보일 글이라 그리지 않는다) */
+  bare?: boolean;
   createdAt: string;
   /** 이 답에서 내 지침에 담은 것 */
   guide?: { note: string; undone: boolean };

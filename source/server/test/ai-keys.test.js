@@ -369,6 +369,9 @@ describe('ChatGPT 로 부르기(aiJson·aiText)', () => {
       type: 'input_image',
       image_url: 'data:image/png;base64,AAAA',
     });
+    // PDF 는 input_file 로
+    await aiJson(env, { kind: 'x', system: 's', content: [{ type: 'document', title: '표.pdf', source: { type: 'base64', media_type: 'application/pdf', data: 'BBBB' } }], schema });
+    expect(seen[3].input[0].content[0]).toEqual({ type: 'input_file', filename: '표.pdf', file_data: 'data:application/pdf;base64,BBBB' });
   });
   it('오류는 Claude 와 같은 코드로', async () => {
     const env = (code, text = '{}') => ({
@@ -380,6 +383,8 @@ describe('ChatGPT 로 부르기(aiJson·aiText)', () => {
     expect(await go(env(401))).toBe('ai_not_configured');
     expect(await go(env(429))).toBe('ai_busy');
     expect(await go(env(400))).toBe('ai_failed');
+    const pdf = { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'BBBB' } };
+    expect(await aiText(env(400), { system: 's', content: [pdf] }).catch((x) => x.code)).toBe('ai_bad_file');
     expect(await go(env(200, JSON.stringify({ status: 'incomplete', output: [] })))).toBe('ai_failed');
     expect(
       await go(

@@ -444,3 +444,95 @@ describe('탭 달력에 날짜 맡기기', () => {
     expect((await marksOf(s, a)).a.period).toEqual(['2026-12-15', '2026-12-16']);
   });
 });
+
+describe('대화 탭에서 사진·PDF·동영상 보내기', () => {
+  const jpg = (n) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, n)]);
+  const pdf = Buffer.from('%PDF-1.4 가짜');
+  async function photo(s, t, n) {
+    const f = (await s.upload(`Bearer ${t}`, jpg(n))).data.id;
+    const th = (await s.upload(`Bearer ${t}`, jpg(n + 1))).data.id;
+    return { f, t: th, w: 1080, h: 2400 };
+  }
+  const b64 = (b) => b.toString('base64');
+
+  it('예약 달력과 시간표 두 장: AI 에게 그대로 보이고, 찾은 여덟 개를 넣고, 상대에게는 알림 하나만', async () => {
+    const s = setup('2027-01-01T01:00:00Z');
+    const { a, b } = await couple(s);
+    await s.call('setAiConsent', a, { on: true });
+    s.ai.length = 0;
+    const photos = [await photo(s, a, 1), await photo(s, a, 11)];
+    const yoga = [['05', '12:00', '인요가'], ['07', '07:00', '아쉬탕가 L1'], ['12', '12:00', '인요가'], ['14', '12:00', '싱잉볼 이완명상'], ['19', '12:00', '인요가'], ['21', '07:00', '아쉬탕가 L1'], ['26', '12:00', '인요가'], ['28', '12:00', '싱잉볼 이완명상']];
+    s.queue.push(answer({ seen: '요가명상세련 1월 예약 8개와 시간표', reply: '요가 예약 8개를 넣었어요.', adds: yoga.map(([d, at, title]) => add({ title, date: `2027-01-${d}`, startTime: at, endTime: at.replace(/^(..)/, (h) => String(Number(h) + 1).padStart(2, '0')), place: '요가명상세련 마곡나루점' })) }));
+    s.pushes.length = 0;
+    const r = await s.call('askAi', a, { id: 'msg_pic_01', text: '예약한 수업 일정에 넣어 줘', photos });
+    expect(r.error).toBeUndefined();
+    const sent = s.ai[0].messages[0].content;
+    expect(sent.filter((c) => c.type === 'image').map((c) => c.source.data)).toEqual([b64(jpg(1)), b64(jpg(11))]);
+    expect(sent.at(-1).text).toContain('[방금 한 말]\n예약한 수업 일정에 넣어 줘');
+    expect(sent.at(-1).text).toContain('사진 2장');
+    expect(r.data.mine).toMatchObject({ body: '예약한 수업 일정에 넣어 줘', photos });
+    expect(r.data.mine.bare).toBeUndefined();
+    expect(r.data.mine.seen).toBeUndefined();
+    expect(r.data.reply.added.items).toHaveLength(8);
+    const events = (await s.call('sync', b)).data.changes.events;
+    expect(events.find((e) => e.startDate === '2027-01-21')).toMatchObject({ title: '아쉬탕가 L1', startTime: '07:00', endTime: '08:00', place: '요가명상세련 마곡나루점' });
+    await s.settle();
+    expect(s.pushes).toHaveLength(1);
+    expect(JSON.stringify(s.pushes[0])).toContain('일정 8개를 추가했어요');
+
+    // 이어서 말하면 그때 읽은 내용을 글로 알고, 사진은 다시 보내지 않는다
+    s.queue.push(answer({ reply: '8개예요.' }));
+    await s.call('askAi', a, { id: 'msg_pic_02', text: '아까 몇 개였어?' });
+    expect(s.ai[1].messages[0].content).toHaveLength(1);
+    expect(s.ai[1].messages[0].content[0].text).toContain('읽은 내용: 요가명상세련 1월 예약 8개와 시간표');
+
+    // 상대도 사진을 볼 수 있고, 떨어진 사진으로 치워지지 않는다
+    await s.call('dropPhotos', a, { ids: [photos[0].f] });
+    expect((await s.download(`Bearer ${b}`, photos[0].f, 'photoInfo')).ok).toBe(true);
+
+    // 되돌리면 모두 빠지고 알림은 역시 하나
+    s.pushes.length = 0;
+    await s.call('undoAiAdd', a, { id: r.data.reply.id });
+    await s.settle();
+    expect(s.pushes).toHaveLength(1);
+    expect(JSON.stringify(s.pushes[0])).toContain('일정 8개를 지웠어요');
+  });
+
+  it('PDF 와 동영상 장면: 글 없이도 보낼 수 있고, 첨부를 모르는 앱에도 글이 보인다', async () => {
+    const s = setup();
+    const { a } = await solo(s);
+    await s.call('setAiConsent', a, { on: true });
+    s.ai.length = 0;
+    const id = (await s.upload(`Bearer ${a}`, pdf, 'application/pdf')).data.id;
+    const clip = { ms: 42000, photos: [await photo(s, a, 1), await photo(s, a, 11)] };
+    const files = [{ id, name: '항공권.pdf', size: pdf.length }];
+    s.queue.push(answer({ seen: 'x', reply: '항공권이네요. 일정에 넣을까요?' }));
+    const r = await s.call('askAi', a, { id: 'msg_pdf_01', text: '', files, clip });
+    expect(r.data.mine).toMatchObject({ body: '동영상 0:42 · PDF: 항공권.pdf', bare: true, files, clip });
+    const sent = s.ai[0].messages[0].content;
+    expect(sent.find((c) => c.type === 'document')).toEqual({ type: 'document', title: '항공권.pdf', source: { type: 'base64', media_type: 'application/pdf', data: b64(pdf) } });
+    // 장면은 작은 것으로
+    expect(sent.filter((c) => c.type === 'image').map((c) => c.source.data)).toEqual([b64(jpg(2)), b64(jpg(12))]);
+    expect((await s.download(`Bearer ${a}`, id)).ok).toBe(true);
+  });
+
+  it('빈 말·너무 많은 첨부는 받지 않고, 사라진 파일은 알려 준다. 실패한 말은 첨부 그대로 다시 보낸다', async () => {
+    const s = setup();
+    const { a } = await solo(s);
+    await s.call('setAiConsent', a, { on: true });
+    s.ai.length = 0;
+    expect((await s.call('askAi', a, { id: 'msg_bad_01', text: ' ' })).error).toBe('bad_input:text');
+    const p = await photo(s, a, 1);
+    expect((await s.call('askAi', a, { id: 'msg_bad_02', text: 'x', photos: Array(11).fill(p) })).error).toMatch(/^bad_input/);
+    expect((await s.call('askAi', a, { id: 'msg_bad_03', text: 'x', files: [1, 2].map((n) => ({ id: p.f, name: `${n}.pdf`, size: 6 * 1024 * 1024 })) })).error).toBe('bad_input:file');
+    const gone = { f: 'nofile_0000000001', t: 'nofile_0000000002', w: 1, h: 1 };
+    expect((await s.call('askAi', a, { id: 'msg_bad_04', text: 'x', photos: [gone] })).error).toBe('ai_bad_file');
+    expect(s.ai).toHaveLength(0);
+    s.queue.push({ content: [], stop: 'refusal' });
+    expect((await s.call('askAi', a, { id: 'msg_retry_1', text: '넣어 줘', photos: [p] })).error).toBe('ai_refused');
+    s.queue.push(answer({ reply: '네.' }));
+    const r = await s.call('askAi', a, { id: 'msg_retry_1', text: '넣어 줘' });
+    expect(r.data.mine.photos).toEqual([p]);
+    expect(s.ai[1].messages[0].content.some((c) => c.type === 'image')).toBe(true);
+  });
+});

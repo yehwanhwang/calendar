@@ -10,7 +10,12 @@ import { enablePush, pushState, type PushResult } from '../lib/push';
 import type { AiStatus } from '../lib/ai';
 import { addedLabel, buildTalk, groupLabel, isMineMsg, sortingNews, targetsOf, type AiAdded, type AiChatMsg, type AiNews } from '../lib/talk';
 import { talkBox, useTalkBox } from '../lib/talkBox';
+import { attachText, type AiAttached } from '../lib/aiAttach';
+import type { DiaryPhoto } from '../lib/types';
+import { AttachButton, AttachedView, AttachTray, useAiAttach } from './AiAttach';
 import { BotAvatar, Face } from './BotAvatar';
+import { Viewer } from './DiaryView';
+import { usePdf } from './PdfCard';
 import { Icon, Nav, SettingsButton } from './ui';
 
 const PUSH_TEXT: Partial<Record<PushResult, string>> = {
@@ -40,6 +45,7 @@ function when(iso: string, today: string): string {
  * 내가 AI 에게 한 말은 오른쪽, 상대가 AI 에게 한 말은 왼쪽(2026-12-21부터 둘이 같이 본다). 아래 입력 칸에서 브리핑에 답하거나 묻고, 앞으로도 지킬 말은 AI 가 내 지침에 담는다.
  * 상대가 한 일이 둘 이상 쌓였으면 열 때 AI 가 정리한 말풍선 하나로 보이고, 원래 카드는 '하나씩 보기'로 펼친다(서버 aiNews).
  * 말 속에 날짜가 정해진 약속·할 일이 있으면 AI 가 일정·할 일로 바로 넣고 답 아래에 보인다(누르면 그 일정·날짜, '되돌리기').
+ * 입력 칸 왼쪽 + 로 사진·동영상·PDF 를 붙여 부탁할 수 있다(AiAttach.tsx, 2027-01-01).
  * 줄기 규칙은 src/lib/talk.ts.
  */
 export function ActivityView() {
@@ -61,6 +67,9 @@ export function ActivityView() {
   const sortSince = sorting ?? (asked ? null : seenBefore.current);
   const [unfolded, setUnfolded] = useState<Record<string, boolean>>({});
   const [text, setText] = useState('');
+  const attach = useAiAttach();
+  const pdf = usePdf(undefined, () => {});
+  const [viewer, setViewer] = useState<{ photos: DiaryPhoto[]; start: number } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
@@ -93,13 +102,14 @@ export function ActivityView() {
     const wait = aiOn && ready !== false && sortSince !== null ? sortingNews(activity, partner, me?.role, sortSince, news) : null;
     return buildTalk(activity, chat, me?.userId, seenBefore.current, today, wait ? [...news, wait] : news);
   }, [activity, chat, me?.userId, me?.role, partner, today, news, aiOn, ready, sortSince]);
-  const waiting = chat.some((m) => m.sending);
+  const waitingFor = chat.find((m) => m.sending);
+  const waiting = !!waitingFor;
 
   // 처음과 새 말이 붙을 때 맨 아래로(위로 올려 읽는 중이면 그대로)
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items, waiting, unfolded]);
+  }, [items, waiting, unfolded, attach.list.length]);
 
   const turnOnPush = async () => {
     try {
@@ -121,11 +131,13 @@ export function ActivityView() {
   };
 
   const ask = useCallback(
-    async (id: string, body: string) => {
+    async (id: string, body: string, with_: AiAttached = {}) => {
+      const { photos, clip, files } = with_;
+      const attached: AiAttached = { ...(photos ? { photos } : {}), ...(clip ? { clip } : {}), ...(files ? { files } : {}) };
       stick.current = true;
-      setChat((list) => [...list.filter((m) => m.id !== id), { id, role: 'me', body, createdAt: list.find((m) => m.id === id)?.createdAt ?? new Date().toISOString(), sending: true }]);
+      setChat((list) => [...list.filter((m) => m.id !== id), { id, role: 'me', body: body || attachText(attached), ...(body ? {} : { bare: true }), ...attached, createdAt: list.find((m) => m.id === id)?.createdAt ?? new Date().toISOString(), sending: true }]);
       try {
-        const r = await repo.ai<{ mine: AiChatMsg; reply: AiChatMsg }>('askAi', { id, text: body });
+        const r = await repo.ai<{ mine: AiChatMsg; reply: AiChatMsg }>('askAi', { id, text: body, ...attached });
         setChat((list) => [...list.filter((m) => m.id !== id && m.id !== r.reply.id), r.mine, r.reply]);
         // AI 가 일정·할 일을 넣었으면 달력에도 바로 보이게
         if (r.reply.added?.items.length) await reload();
@@ -138,9 +150,9 @@ export function ActivityView() {
 
   const send = () => {
     const body = text.trim();
-    if (!body || waiting) return;
+    if ((!body && !attach.list.length) || waiting || attach.busy) return;
     setText('');
-    void ask(newId(), body);
+    void ask(newId(), body, attach.take());
   };
 
   const undo = async (m: AiChatMsg) => {
@@ -171,7 +183,7 @@ export function ActivityView() {
 
   // 입력 칸: AI 를 켜고 부를 키가 있어야 쓴다. 아니면 켜는 길 하나만
   const canAsk = aiOn && ready !== false;
-  const hint = alone || !partner ? '브리핑에 답하거나 물어보기' : 'AI 에게 말하기 · 둘이 같이 봐요';
+  const hint = attach.list.length ? '어떻게 할까요? 예: 일정에 넣어 줘' : alone || !partner ? '브리핑에 답하거나 물어보기' : 'AI 에게 말하기 · 둘이 같이 봐요';
 
   const aiBubble = (a: Activity) => {
     const day = a.eventDate ? (a.eventDate === today ? '오늘' : formatDay(a.eventDate)) : '';
@@ -300,6 +312,7 @@ export function ActivityView() {
     );
   };
 
+  const attached = (m: AiChatMsg) => <AttachedView m={m} opening={pdf.opening} onPhotos={(photos, start) => setViewer({ photos, start })} onPdf={(f) => void pdf.open(f)} />;
   const chatRow = (m: AiChatMsg) => {
     const mine = isMineMsg(m, me?.userId);
     const who = mine ? null : members.find((x) => x.userId === m.userId);
@@ -311,18 +324,20 @@ export function ActivityView() {
             <span className="author">
               <b>{who?.name ?? '상대방'}</b>
             </span>
-            <div className="bubble">{m.body}</div>
+            {attached(m)}
+            {!m.bare && <div className="bubble">{m.body}</div>}
             <span className="stamp">{when(m.createdAt, today)}</span>
           </div>
         </li>
       );
     return m.role === 'me' ? (
       <li key={m.id} className="mine">
-        <div className="bubble">{m.body}</div>
+        {attached(m)}
+        {!m.bare && <div className="bubble">{m.body}</div>}
         {m.failed ? (
           <span className="stamp talk-failed">
             {m.failed}{' '}
-            <button type="button" className="talk-retry" onClick={() => void ask(m.id, m.body)}>
+            <button type="button" className="talk-retry" onClick={() => void ask(m.id, m.bare ? '' : m.body, m)}>
               다시 보내기
             </button>
           </span>
@@ -443,6 +458,7 @@ export function ActivityView() {
                 <BotAvatar photo={bot.avatar} size={30} />
                 <div className="side-col">
                   <div className="bubble">
+                    {attachText(waitingFor) && '읽고 있어요 '}
                     <span className="typing">•••</span>
                   </div>
                 </div>
@@ -452,8 +468,10 @@ export function ActivityView() {
         )}
       </div>
 
+      {canAsk && <AttachTray list={attach.list} onRemove={attach.remove} />}
       {canAsk ? (
         <div className="composer talk-composer">
+          <AttachButton onMedia={attach.addMedia} onPdfs={(f) => void attach.addPdfs(f)} />
           <div className="composer-field">
             <textarea
               ref={inputRef}
@@ -464,6 +482,12 @@ export function ActivityView() {
               enterKeyHint="send"
               value={text}
               onChange={(e) => setText(e.target.value)}
+              onPaste={(e) => {
+                const imgs = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith('image/'));
+                if (!imgs.length) return;
+                e.preventDefault();
+                attach.addMedia(imgs);
+              }}
               onKeyDown={(e) => {
                 // 엔터로 보내기, Shift+엔터는 줄 바꿈. 한글 조합 중 엔터는 글자 확정이라 넘긴다
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
@@ -472,7 +496,7 @@ export function ActivityView() {
                 }
               }}
             />
-            <button type="button" className="send" disabled={!text.trim() || waiting} onClick={send} aria-label="보내기">
+            <button type="button" className="send" disabled={(!text.trim() && !attach.list.length) || waiting || attach.busy} onClick={send} aria-label="보내기">
               <Icon name="arrowUp" size={18} weight={2.6} />
             </button>
           </div>
@@ -485,6 +509,7 @@ export function ActivityView() {
           </button>
         </div>
       )}
+      {viewer && <Viewer photos={viewer.photos} start={viewer.start} onClose={() => setViewer(null)} />}
     </div>
   );
 }

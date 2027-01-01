@@ -2,7 +2,7 @@
 import { FULL_EDGE } from './photos';
 
 export const AI_CONSENT_TEXT =
-  'AI를 켜면, 요청한 내용(붙여 넣은 문자·캡처 사진)과 일정·탭 달력(생리 기록은 빼고) 요약·메모·일정 대화가 답을 만들기 위해 키를 넣은 AI(Claude 또는 ChatGPT)로 보내지고, 날씨·길 상황은 웹에서 찾아봐요. API로 보낸 내용은 답을 만드는 데만 쓰이고 학습에 쓰이지 않아요. 설정에서 언제든 끌 수 있어요.';
+  'AI를 켜면, 요청한 내용(붙여 넣은 문자, 보낸 사진·PDF·동영상 장면)과 일정·탭 달력(생리 기록은 빼고) 요약·메모·일정 대화가 답을 만들기 위해 키를 넣은 AI(Claude 또는 ChatGPT)로 보내지고, 날씨·길 상황은 웹에서 찾아봐요. API로 보낸 내용은 답을 만드는 데만 쓰이고 학습에 쓰이지 않아요. 설정에서 언제든 끌 수 있어요.';
 
 export const AI_ERRORS: Record<string, string> = {
   ai_not_configured: '설정 → AI → 내 AI 키에 Claude나 ChatGPT 키를 넣어 주세요.',
@@ -12,6 +12,7 @@ export const AI_ERRORS: Record<string, string> = {
   ai_limit: '오늘 AI를 많이 써서 내일 다시 쓸 수 있어요.',
   ai_busy: 'AI가 바빠요. 잠시 뒤에 다시 해 주세요.',
   ai_refused: '이 내용은 AI가 읽지 못했어요.',
+  ai_bad_file: '보낸 파일을 읽지 못했어요. 암호가 걸렸거나 너무 긴 파일일 수 있어요.',
   ai_failed: 'AI가 답을 만들지 못했어요. 다시 해 주세요.',
   'bad_input:images': '사진은 4장까지, 한 장에 5MB 까지 보낼 수 있어요.',
   'bad_input:text': '글이 너무 길어요. 필요한 부분만 붙여 넣어 주세요.',

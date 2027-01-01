@@ -308,7 +308,7 @@ fun EventScreen(screen: Screen.Event) {
 
 /** 아래에서 뜨는 창의 한 줄(글 복사·사진 저장·지우기, 사진·동영상·PDF 고르기) */
 @Composable
-private fun SheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color = LocalPalette.current.ink, onClick: () -> Unit) {
+internal fun SheetAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color = LocalPalette.current.ink, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -575,7 +575,7 @@ private fun AddItemsButton(items: List<String>, added: Boolean, onAdd: () -> Uni
  * 여러 장이면 두 장씩 정사각형으로.
  */
 @Composable
-private fun PhotoGrid(count: Int, ratioOf: ((Int) -> Float)? = null, cell: @Composable (Int, Modifier) -> Unit) {
+internal fun PhotoGrid(count: Int, ratioOf: ((Int) -> Float)? = null, cell: @Composable (Int, Modifier) -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     // 흰 캡처도 바탕과 구분되게 옅은 테두리
     val edge = Modifier.clip(shape).border(1.dp, LocalPalette.current.line, shape)
@@ -594,7 +594,7 @@ private fun PhotoGrid(count: Int, ratioOf: ((Int) -> Float)? = null, cell: @Comp
 
 /** 대화 속 PDF 하나: 이름과 크기(올리는 중·여는 중) */
 @Composable
-private fun PdfCard(name: String, sub: String, action: Modifier = Modifier, waiting: Boolean = false) {
+internal fun PdfCard(name: String, sub: String, action: Modifier = Modifier, waiting: Boolean = false) {
     val p = LocalPalette.current
     val shape = RoundedCornerShape(14.dp)
     Row(

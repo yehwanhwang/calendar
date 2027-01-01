@@ -33,7 +33,8 @@ object ChatPdfs {
     val opening: StateFlow<String?> = _opening
 
     private class Picked(val name: String, val bytes: ByteArray)
-    private class Refused(message: String) : Exception(message)
+    /** 까닭을 그대로 보여 줄 거절(너무 큼, PDF 아님 등). 대화 탭(AskDraft)도 쓴다 */
+    class Refused(message: String) : Exception(message)
 
     fun send(context: Context, eventId: String, uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -43,12 +44,7 @@ object ChatPdfs {
             for (uri in uris.take(PdfFile.PER_PICK)) {
                 val key = Dates.newId()
                 try {
-                    val pdf = withContext(Dispatchers.IO) { read(app, uri) }
-                    val size = pdf.bytes.size.toLong()
-                    _sending.update { it + Sending(key, eventId, pdf.name, size) }
-                    val file = ChatFile(Repo.uploadPdf(pdf.bytes), pdf.name, size)
-                    // 방금 올린 것은 다시 받지 않게 둔다. 못 두면 열 때 받는다
-                    withContext(Dispatchers.IO) { runCatching { local(app, file).apply { parentFile?.mkdirs() }.writeBytes(pdf.bytes) } }
+                    val file = upload(app, uri) { name, size -> _sending.update { it + Sending(key, eventId, name, size) } }
                     Repo.addComment(eventId, PdfFile.body(file.name), file = file)
                 } catch (e: CancellationException) {
                     throw e
@@ -59,6 +55,17 @@ object ChatPdfs {
                 }
             }
         }
+    }
+
+    /** 고른 PDF 하나를 읽어 올린다. onRead = 읽은 뒤 올리기 전에 이름·크기를 알려 준다 */
+    suspend fun upload(app: Context, uri: Uri, onRead: (String, Long) -> Unit): ChatFile {
+        val pdf = withContext(Dispatchers.IO) { read(app, uri) }
+        val size = pdf.bytes.size.toLong()
+        onRead(pdf.name, size)
+        val file = ChatFile(Repo.uploadPdf(pdf.bytes), pdf.name, size)
+        // 방금 올린 것은 다시 받지 않게 둔다. 못 두면 열 때 받는다
+        withContext(Dispatchers.IO) { runCatching { local(app, file).apply { parentFile?.mkdirs() }.writeBytes(pdf.bytes) } }
+        return file
     }
 
     private fun read(app: Context, uri: Uri): Picked {

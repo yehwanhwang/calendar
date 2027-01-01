@@ -16,6 +16,7 @@ import { PDF_MAX, pdfBody, pdfName } from '../src/lib/pdfFile.ts';
 import { mergeEvent } from '../src/lib/eventMerge.ts';
 import { REMIND_MAX, fitRemind, remindText, reminds } from '../src/lib/remind.ts';
 import { calTabsOf } from '../src/lib/calTabs.ts';
+import { attachIds } from '../src/lib/aiAttach.ts';
 import { VIDEO_MAX, VIDEO_TYPES, videoText } from '../src/lib/videoFile.ts';
 
 export { AppError };
@@ -451,7 +452,8 @@ export function createCoupleApp(env) {
         } else if (notifies(saved)) {
           if (!prev) {
             log(me, eventLog(saved, 'event_created'));
-            queuePush(me, { title: `${nim(me.name)}이 일정을 추가했어요`, body: `${saved.title} · ${fmtDay(saved.startDate)}`, url: where, tag: `event-${saved.id}` }, 'event');
+            // hush: 한꺼번에 여러 개를 넣는 쪽이 알림 하나로 모아 보낸다(features/ai-chat.js)
+            if (p.hush !== true) queuePush(me, { title: `${nim(me.name)}이 일정을 추가했어요`, body: `${saved.title} · ${fmtDay(saved.startDate)}`, url: where, tag: `event-${saved.id}` }, 'event');
           } else if (strip(prev) !== strip(saved)) {
             log(me, eventLog(saved, 'event_updated'));
             queuePush(me, { title: `${nim(me.name)}이 일정을 바꿨어요`, body: `${saved.title} · ${fmtDay(saved.startDate)}`, url: where, tag: `event-${saved.id}` }, 'event');
@@ -477,7 +479,7 @@ export function createCoupleApp(env) {
         // 할 일 목록이 비어 지워질 때는 알리지 않는다
         if (notifies(e) && !todoList) {
           log(me, eventLog(e, 'event_deleted'));
-          queuePush(me, { title: `${nim(me.name)}이 일정을 지웠어요`, body: `${e.title} · ${fmtDay(e.startDate)}`, url: './#/' }, 'event');
+          if (p.hush !== true) queuePush(me, { title: `${nim(me.name)}이 일정을 지웠어요`, body: `${e.title} · ${fmtDay(e.startDate)}`, url: './#/' }, 'event');
         }
         return { id: e.id };
       });
@@ -709,12 +711,12 @@ export function createCoupleApp(env) {
       return { removed: gone.length };
     },
 
-    /** 살아 있는 일정 대화에 붙은 PDF 인지 확인한다. 파일은 GET /file/{id} 가 바로 내준다(photo-upload.js) */
+    /** 살아 있는 일정 대화나 대화 탭에 붙은 PDF 인지 확인한다. 파일은 GET /file/{id} 가 바로 내준다(photo-upload.js) */
     fileInfo: async (p, who) => {
       requireMember(who);
       const fid = fileId(p.id);
-      const hit = live('comments').find((r) => r.data.file?.id === fid) ?? fail('not_found');
-      return { name: hit.data.file.name, size: hit.data.file.size };
+      const hit = live('comments').find((r) => r.data.file?.id === fid)?.data.file ?? live('aichat').flatMap((r) => r.data.files ?? []).find((f) => f.id === fid) ?? fail('not_found');
+      return { name: hit.name, size: hit.size };
     },
 
     /** 이 캘린더에 붙은 사진인지. 파일은 GET /photo/{id} 가 내준다(photo-upload.js) */
@@ -938,6 +940,8 @@ export function createCoupleApp(env) {
     const known = new Set();
     for (const r of live('diary')) for (const x of r.data.photos) known.add(x.f).add(x.t);
     for (const r of live('comments')) for (const f of photoFiles(r.data)) known.add(f);
+    // 대화 탭에서 AI 에게 보낸 사진·PDF(features/ai-chat.js). 말이 오래돼 치워지면 tidy 가 파일도 지운다
+    for (const r of live('aichat')) for (const f of attachIds(r.data)) known.add(f);
     for (const r of live('members')) if (r.data.avatar) known.add(r.data.avatar.f).add(r.data.avatar.t);
     // 일정 대화 AI 프사(features/prep.js setBotProfile)
     for (const r of live('members')) if (r.data.prefs?.bot?.avatar) known.add(r.data.prefs.bot.avatar.f).add(r.data.prefs.bot.avatar.t);
@@ -1207,7 +1211,7 @@ export function createCoupleApp(env) {
       .catch((e) => env.log(`뒤 작업 실패 ${e && (e.code || e.stack || e.message)}`));
     if (env.defer) env.defer(run);
   };
-  const ctx = { env, store, live, data, memberOf, requireMember, partnerOf, write, queuePush, pushTo, sendPushes, newKey, nowIso, fmtDay, nim, fail, text, id, date, fileId, log, logAi, eventLog, notifies, trashFiles, knownPhotos, planReminds, fns };
+  const ctx = { env, store, live, data, cleanPhotos, cleanFile, memberOf, requireMember, partnerOf, write, queuePush, pushTo, sendPushes, newKey, nowIso, fmtDay, nim, fail, text, id, date, fileId, log, logAi, eventLog, notifies, trashFiles, knownPhotos, planReminds, fns };
   // fns: 기능이 화면 함수(saveEvent 등)를 그대로 불러 같은 규칙·알림을 타게 한다(features/ai-chat.js 의 일정·할 일 넣기)
   for (const make of FEATURES) {
     const f = make(ctx);

@@ -150,6 +150,15 @@ object Photos {
         }.getOrNull()
     }
 
+    /** 동영상에서 뽑은 장면 하나를 캡처와 같은 크기로(화면 녹화의 글씨가 읽히게) */
+    fun prepareFrame(src: Bitmap): Prepared {
+        val (fs, ts) = com.vizney.calendar.domain.PhotoSize.chatScales(src.width, src.height)
+        val full = scaledBy(src, fs)
+        return Prepared(jpeg(full, 90), jpeg(scaledBy(src, ts), 82), full.width, full.height)
+    }
+
+    fun decode(jpeg: ByteArray): ImageBitmap? = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)?.asImageBitmap()
+
     private fun scaledBy(b: Bitmap, s: Float): Bitmap =
         if (s >= 1f) b else Bitmap.createScaledBitmap(b, maxOf(1, (b.width * s).roundToInt()), maxOf(1, (b.height * s).roundToInt()), true)
 

@@ -76,6 +76,7 @@ private val TEXT = mapOf(
     "ai_limit" to "오늘 AI를 많이 써서 내일 다시 쓸 수 있어요.",
     "ai_busy" to "AI가 바빠요. 잠시 뒤에 다시 해 주세요.",
     "ai_refused" to "이 내용은 AI가 읽지 못했어요.",
+    "ai_bad_file" to "보낸 파일을 읽지 못했어요. 암호가 걸렸거나 너무 긴 파일일 수 있어요.",
     "ai_failed" to "AI가 답을 만들지 못했어요. 다시 해 주세요.",
     "guide_changed" to "그 뒤로 지침이 바뀌어 되돌리지 못했어요. 설정 → 대화 속 AI 에서 고쳐 주세요.",
 )
@@ -97,6 +98,9 @@ object Api {
         .readTimeout(90, TimeUnit.SECONDS)
         .writeTimeout(90, TimeUnit.SECONDS)
         .build()
+    /** AI 가 사진·PDF 를 읽고 답하는 데는 오래 걸린다(서버 server/ai.js 의 MEDIA_TIMEOUT 에 웹 검색까지) */
+    private val patient by lazy { client.newBuilder().readTimeout(240, TimeUnit.SECONDS).build() }
+    private val SLOW = setOf("askAi")
     private val TEXT_PLAIN = "text/plain;charset=utf-8".toMediaType()
 
     suspend fun call(fn: String, p: JsonObject = JsonObject(emptyMap()), token: String? = null): JsonElement =
@@ -108,7 +112,7 @@ object Api {
             }.toString()
             val req = Request.Builder().url(BuildConfig.API_URL).post(body.toRequestBody(TEXT_PLAIN)).build()
             val (status, text) = try {
-                client.newCall(req).execute().use { it.code to (it.body?.string() ?: "") }
+                (if (fn in SLOW) patient else client).newCall(req).execute().use { it.code to (it.body?.string() ?: "") }
             } catch (e: IOException) {
                 throw ApiError("network")
             }
