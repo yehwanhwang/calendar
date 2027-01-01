@@ -1,0 +1,181 @@
+result=success run=254 sha=d1873a024cbd389a6e6429713771b50c632d86be ref=main mode=release
+----- 오류로 보이는 줄
+----- 끝부분
+카카오 키 해시: rIn/o2okwoRaDHpGhPbmfICYT98=
+
+Welcome to Gradle 9.8.2!
+
+Here are the highlights of this release:
+ - Java 27 support
+ - Maven mirror settings reuse
+ - Linked problem locations in build output
+
+For more details see https://docs.gradle.org/9.8.2/release-notes.html
+
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.8.2/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :app:generateDebugBuildConfig
+> Task :app:generateDebugResValues
+> Task :app:generateDebugResources
+> Task :app:processDebugGoogleServices
+> Task :app:packageDebugResources
+> Task :app:processDebugNavigationResources
+> Task :app:javaPreCompileDebug
+> Task :app:mapDebugSourceSetPaths
+> Task :app:checkDebugAarMetadata
+> Task :app:compileDebugNavigationResources
+> Task :app:parseDebugLocalResources
+> Task :app:createDebugCompatibleScreenManifests
+> Task :app:extractDeepLinksDebug
+> Task :app:generateDebugRFile
+> Task :app:mergeDebugResources
+> Task :app:processDebugMainManifest
+> Task :app:processDebugManifest
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :app:javaPreCompileDebugUnitTest
+> Task :app:mergeReleaseJniLibFolders
+> Task :app:processDebugManifestForPackage
+> Task :app:mergeReleaseNativeLibs
+
+> Task :app:stripReleaseDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libdatastore_shared_counter.so. Run with --info option to learn more.
+
+> Task :app:extractReleaseNativeSymbolTables
+> Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:generateReleaseBuildConfig
+> Task :app:checkReleaseDuplicateClasses
+> Task :app:generateReleaseResValues
+> Task :app:generateReleaseResources
+> Task :app:processReleaseGoogleServices
+> Task :app:packageReleaseResources
+> Task :app:processReleaseNavigationResources
+> Task :app:javaPreCompileRelease
+> Task :app:parseReleaseLocalResources
+> Task :app:mergeReleaseArtProfile
+> Task :app:generateReleaseRFile
+> Task :app:checkReleaseAarMetadata
+> Task :app:mapReleaseSourceSetPaths
+> Task :app:compileReleaseNavigationResources
+> Task :app:processDebugResources
+> Task :app:createReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksRelease
+> Task :app:processReleaseMainManifest
+> Task :app:processReleaseManifest
+> Task :app:processReleaseManifestForPackage
+> Task :app:extractProguardFiles
+> Task :app:mergeReleaseStartupProfile
+> Task :app:generateReleaseAssets UP-TO-DATE
+> Task :app:mergeReleaseAssets
+> Task :app:compressReleaseAssets
+> Task :app:extractReleaseVersionControlInfo
+> Task :app:mergeReleaseResources
+> Task :app:collectReleaseDependencies
+> Task :app:sdkReleaseDependencyData
+> Task :app:validateSigningRelease
+> Task :app:writeReleaseAppMetadata
+> Task :app:writeReleaseSigningConfigVersions
+> Task :app:configureReleaseDependencies
+> Task :app:parseReleaseIntegrityConfig
+> Task :app:processReleaseResources
+> Task :app:compileDebugKotlin
+> Task :app:compileReleaseKotlin
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/App.kt:26:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/PhotoSave.kt:96:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Photos.kt:98:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Push.kt:34:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Repo.kt:458:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Repo.kt:596:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Repo.kt:611:23 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Repo.kt:921:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Repo.kt:1043:48 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Repo.kt:1111:28 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Repo.kt:1131:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Repo.kt:1180:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/TalkBox.kt:77:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/CalendarScreen.kt:677:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/CalendarScreen.kt:811:25 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/CheckEdit.kt:86:46 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/DiaryScreen.kt:284:40 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/EditorScreen.kt:156:105 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/EditorScreen.kt:156:156 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/EditorScreen.kt:157:79 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/EventScreen.kt:193:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/Onboarding.kt:110:5 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/Onboarding.kt:319:5 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/OtherScreens.kt:547:86 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+
+> Task :app:compileDebugKotlin
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/App.kt:26:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/PhotoSave.kt:96:17 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Photos.kt:98:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Push.kt:34:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Repo.kt:458:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Repo.kt:596:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Repo.kt:611:23 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Repo.kt:921:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Repo.kt:1043:48 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Repo.kt:1111:28 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Repo.kt:1131:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/Repo.kt:1180:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/data/TalkBox.kt:77:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/CalendarScreen.kt:677:9 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/CalendarScreen.kt:811:25 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/CheckEdit.kt:86:46 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/DiaryScreen.kt:284:40 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/EditorScreen.kt:156:105 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/EditorScreen.kt:156:156 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/EditorScreen.kt:157:79 Unnecessary non-null assertion (!!) on a non-null receiver of type 'String'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/EventScreen.kt:193:13 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/Onboarding.kt:110:5 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/Onboarding.kt:319:5 Unused return value of 'runCatching'.
+w: file:///home/runner/work/calendar/calendar/native-app/app/src/main/java/com/vizney/calendar/ui/OtherScreens.kt:547:86 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+
+> Task :app:compileDebugJavaWithJavac
+> Task :app:processDebugJavaRes
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:bundleDebugClassesToCompileJar
+> Task :app:compileReleaseJavaWithJavac
+> Task :app:mergeReleaseGeneratedProguardFiles
+> Task :app:processReleaseJavaRes
+> Task :app:expandReleaseArtProfileWildcards
+> Task :app:mergeReleaseJavaResource
+> Task :app:generateReleaseLintVitalReportModel
+> Task :app:produceReleaseComposeMapping
+> Task :app:reportReleaseComposeMappingErrors
+> Task :app:compileDebugUnitTestKotlin
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes
+> Task :app:testDebugUnitTest
+> Task :app:minifyReleaseWithR8
+> Task :app:lintVitalAnalyzeRelease
+> Task :app:lintVitalReportRelease
+> Task :app:lintVitalRelease
+> Task :app:mergeReleaseComposeMapping
+> Task :app:buildReleasePreBundle
+> Task :app:compileReleaseArtProfile
+> Task :app:convertShrunkResourcesToBinaryRelease
+> Task :app:optimizeReleaseResources
+> Task :app:packageRelease
+> Task :app:createReleaseApkListingFileRedirect
+> Task :app:assembleRelease
+> Task :app:packageReleaseBundle
+> Task :app:signReleaseBundle
+> Task :app:produceReleaseBundleIdeListingFile
+> Task :app:createReleaseBundleListingFileRedirect
+> Task :app:bundleRelease
+
+[Incubating] Problems report is available at: file:///home/runner/work/calendar/calendar/native-app/build/reports/problems/problems-report.html
+
+Deprecated Gradle features were used in this build, making it incompatible with Gradle 10.
+
+You can use '--warning-mode all' to show the individual deprecation warnings and determine if they come from your own scripts or plugins.
+
+For more on this, please refer to https://docs.gradle.org/9.8.2/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
+
+BUILD SUCCESSFUL in 2m 42s
+89 actionable tasks: 89 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.8.2/userguide/configuration_cache_enabling.html
+플레이 서비스 계정이 없어 스토어에는 안 올려요.
